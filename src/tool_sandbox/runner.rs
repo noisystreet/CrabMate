@@ -28,7 +28,6 @@ fn default_command_timeout_secs() -> u64 {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SandboxToolRunnerConfig {
     pub command_max_output_len: usize,
-    pub weather_timeout_secs: u64,
     #[serde(default = "default_command_timeout_secs")]
     pub command_timeout_secs: u64,
     #[serde(default = "default_test_result_cache_enabled")]
@@ -53,7 +52,6 @@ impl SandboxToolRunnerConfig {
     pub fn from_agent_config(cfg: &AgentConfig) -> Self {
         Self {
             command_max_output_len: cfg.command_exec.command_max_output_len,
-            weather_timeout_secs: cfg.weather_tool.weather_timeout_secs,
             command_timeout_secs: cfg.command_exec.command_timeout_secs,
             test_result_cache_enabled: cfg.chat_queues_cache.test_result_cache_enabled,
             test_result_cache_max_entries: cfg.chat_queues_cache.test_result_cache_max_entries,
@@ -134,7 +132,6 @@ pub async fn tool_runner_internal_main() -> Result<(), String> {
         cfg: None,
         codebase_semantic_host: Some(code_host),
         command_max_output_len: snap.command_max_output_len,
-        weather_timeout_secs: snap.weather_timeout_secs,
         allowed_commands: allowed,
         working_dir: Path::new("/workspace"),
         path_scope: crate::cm_types::PathScope::SessionRoot,
@@ -184,10 +181,7 @@ async fn dispatch_tool_runner_kind(
             .ok_or_else(|| "sync_default 须提供非空 tool".to_string())?;
         return Ok(run_tool_async(tool, &inv.args_json, ctx).await);
     }
-    if matches!(
-        kind,
-        tool_names::GET_WEATHER | tool_names::WEB_SEARCH | tool_names::RUN_COMMAND
-    ) {
+    if matches!(kind, tool_names::WEB_SEARCH | tool_names::RUN_COMMAND) {
         return Ok(run_tool_async(kind, &inv.args_json, ctx).await);
     }
     if kind == tool_names::HTTP_FETCH {
@@ -197,7 +191,7 @@ async fn dispatch_tool_runner_kind(
         return Ok(run_tool_runner_http_request(inv, http));
     }
     Err(format!(
-        "未知的沙盒调用 kind: {:?}（支持 sync_default、get_weather、web_search、http_fetch、http_request、run_command）",
+        "未知的沙盒调用 kind: {:?}（支持 sync_default、web_search、http_fetch、http_request、run_command）",
         inv.kind
     ))
 }

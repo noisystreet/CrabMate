@@ -15,7 +15,6 @@ pub const SECTION_NAMES: &[&str] = &[
     "vendor_flags",
     "http_retry",
     "command_exec",
-    "weather",
     "web_search",
     "http_fetch",
     "per_plan_policy",
@@ -58,7 +57,6 @@ fn section_body(cfg: &AgentConfig, name: &str) -> Option<String> {
         "vendor_flags" => Some(vendor_flags_section(cfg)),
         "http_retry" => Some(http_retry_section(cfg)),
         "command_exec" => Some(command_exec_section(cfg)),
-        "weather" => Some(weather_section(cfg)),
         "web_search" => Some(web_search_section(cfg)),
         "http_fetch" => Some(http_fetch_section(cfg)),
         "per_plan_policy" => Some(per_plan_policy_section(cfg)),
@@ -174,13 +172,6 @@ fn command_exec_section(cfg: &AgentConfig) -> String {
         c.command_max_output_len,
         c.run_command_working_dir,
         c.allowed_commands.len(),
-    )
-}
-
-fn weather_section(cfg: &AgentConfig) -> String {
-    format!(
-        "weather_timeout_secs = {}\n",
-        cfg.weather_tool.weather_timeout_secs
     )
 }
 

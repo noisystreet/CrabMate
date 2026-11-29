@@ -5,13 +5,11 @@ use std::path::Path;
 use crate::cm_tool_result::{ToolFailureCategory, parse_tool_output};
 
 const TEST_COMMAND_MAX_OUTPUT_LEN: usize = 8192;
-const TEST_WEATHER_TIMEOUT_SECS: u64 = 15;
 pub(super) fn test_ctx<'a>(allowed_commands: &'a [String]) -> ToolContext<'a> {
     ToolContext {
         cfg: None,
         codebase_semantic_host: None,
         command_max_output_len: TEST_COMMAND_MAX_OUTPUT_LEN,
-        weather_timeout_secs: TEST_WEATHER_TIMEOUT_SECS,
         allowed_commands,
         working_dir: test_work_dir(),
         path_scope: crate::cm_types::PathScope::SessionRoot,
@@ -221,18 +219,6 @@ fn test_dispatch_string_cargo_check_workspace_no_cargo_toml() {
 }
 
 #[test]
-fn test_run_tool_get_weather_missing_param() {
-    let allowed = test_allowed_commands();
-    let ctx = test_ctx(&allowed);
-    let out = run_tool("get_weather", "{}", &ctx);
-    assert!(
-        out.contains("city") || out.contains("location"),
-        "缺少参数应提示，得到: {}",
-        out
-    );
-}
-
-#[test]
 fn test_run_tool_web_search_no_api_key() {
     let allowed = test_allowed_commands();
     let ctx = test_ctx(&allowed);
@@ -269,7 +255,6 @@ fn test_run_tool_code_nav_call_graph_sketch_smoke() {
 fn test_build_tools_names() {
     let tools = build_tools();
     let names: Vec<_> = tools.iter().map(|t| t.function.name.as_str()).collect();
-    assert!(names.contains(&"get_weather"));
     assert!(names.contains(&"web_search"));
     assert!(names.contains(&"http_fetch"));
     assert!(names.contains(&"http_request"));

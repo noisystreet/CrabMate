@@ -14,7 +14,7 @@ use crate::cm_tools::workspace::changelist::WorkspaceChangelist;
 /// 工具顶层分类（用于 `build_tools_filtered`、文档与后续按场景裁剪工具列表）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolCategory {
-    /// 基础工具：天气、联网搜索与受控 HTTP、文本/格式转换、日程与提醒等（不依赖「在仓库里写代码」）。
+    /// 基础工具：联网搜索与受控 HTTP、文本/格式转换、日程与提醒等（不依赖「在仓库里写代码」）。
     Basic,
     /// 开发工具：工作区文件、Git、Cargo/前端构建与测试、Lint、补丁、符号搜索、工作流等。
     Development,
@@ -36,7 +36,6 @@ pub struct ToolContext<'a> {
     /// 代码语义检索；主 Agent 路径由 `cm_internal` 注入。
     pub codebase_semantic_host: Option<&'a dyn CodebaseSemanticToolHost>,
     pub command_max_output_len: usize,
-    pub weather_timeout_secs: u64,
     pub allowed_commands: &'a [String],
     pub working_dir: &'a std::path::Path,
     pub web_search_timeout_secs: u64,
@@ -99,7 +98,6 @@ impl<'a> ToolContext<'a> {
             cfg: None,
             codebase_semantic_host: None,
             command_max_output_len,
-            weather_timeout_secs: 0,
             allowed_commands: &[],
             working_dir,
             web_search_timeout_secs: 0,
@@ -133,7 +131,6 @@ pub fn tool_context_for<'a>(
         cfg: Some(cfg),
         codebase_semantic_host: None,
         command_max_output_len: cfg.command_exec.command_max_output_len,
-        weather_timeout_secs: cfg.weather_tool.weather_timeout_secs,
         allowed_commands,
         working_dir,
         web_search_timeout_secs: cfg.web_search.web_search_timeout_secs,

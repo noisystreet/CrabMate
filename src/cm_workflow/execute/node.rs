@@ -38,7 +38,6 @@ async fn execute_node_tool_phase(
     let web_search_api_key = tool_exec_ctx.cfg_web_search_api_key.clone();
     let http_fetch_allowed_prefixes = tool_exec_ctx.cfg_http_fetch_allowed_prefixes.clone();
     let command_max_output_len = tool_exec_ctx.command_max_output_len;
-    let weather_timeout_secs = tool_exec_ctx.cfg_weather_timeout_secs;
     let ws_timeout = tool_exec_ctx.cfg_web_search_timeout_secs;
     let ws_max = tool_exec_ctx.cfg_web_search_max_results;
     let ws_proxy = tool_exec_ctx.cfg_web_search_proxy.clone();
@@ -71,7 +70,6 @@ async fn execute_node_tool_phase(
             cfg: None,
             codebase_semantic_host: None,
             command_max_output_len,
-            weather_timeout_secs,
             allowed_commands: &allowed,
             working_dir: &working_dir,
             path_scope: node_path_scope,
@@ -100,7 +98,6 @@ async fn execute_node_tool_phase(
                     cfg: None,
                     codebase_semantic_host: None,
                     command_max_output_len,
-                    weather_timeout_secs,
                     allowed_commands: &allowed,
                     working_dir: &working_dir,
                     path_scope: node_path_scope,
@@ -594,7 +591,6 @@ fn resolve_workflow_node_timeout_secs(
         tool_names::RUN_COMMAND | tool_names::PYTHON_SNIPPET_RUN => {
             Some(tool_exec_ctx.cfg_command_timeout_secs)
         }
-        tool_names::GET_WEATHER => Some(tool_exec_ctx.cfg_weather_timeout_secs),
         tool_names::WEB_SEARCH => {
             let provider =
                 crate::cm_config::WebSearchProvider::parse(&tool_exec_ctx.cfg_web_search_provider)

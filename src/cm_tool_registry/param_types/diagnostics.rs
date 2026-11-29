@@ -41,7 +41,7 @@ pub struct DiagnosticSummaryArgs {
 #[serde(deny_unknown_fields, default)]
 pub struct SelfConfigInfoArgs {
     /// 仅输出指定小节（`env_override`、`llm`、`sampling`、`vendor_flags`、`http_retry`、
-    /// `command_exec`、`weather`、`web_search`、`http_fetch`、`per_plan_policy`、`subagent`、
+    /// `command_exec`、`web_search`、`http_fetch`、`per_plan_policy`、`subagent`、
     /// `roles`、`workspace`、`web_api`、`context_pipeline`、`turn_budget`、`long_term_memory`、
     /// `conversation`、`mcp`、`tool_registry`、`sandbox`、`permission`）；缺省输出全部。
     ///

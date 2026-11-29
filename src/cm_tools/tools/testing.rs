@@ -35,7 +35,6 @@ pub(crate) fn test_ctx(working_dir: &Path) -> ToolContext<'_> {
         cfg: None,
         codebase_semantic_host: None,
         command_max_output_len: 1 << 20,
-        weather_timeout_secs: 5,
         allowed_commands: &[],
         working_dir,
         path_scope: crate::cm_types::PathScope::SessionRoot,

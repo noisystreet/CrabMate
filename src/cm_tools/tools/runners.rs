@@ -522,12 +522,6 @@ pub fn runner_search_in_files_try(args: &str, ctx: &ToolContext<'_>) -> Result<S
 
 // ── 转发参数较少、单独列出更直观的 runner ───────────────────
 
-/// `get_weather` 的 Typed runner：外部 API（Open-Meteo）失败显式成 `Err`。
-#[allow(clippy::result_large_err)]
-pub fn runner_get_weather_try(args: &str, ctx: &ToolContext<'_>) -> Result<String, ToolError> {
-    net::weather::run_try(args, ctx.weather_timeout_secs)
-}
-
 /// `web_search` 的 Typed runner：worbrow / Brave / Tavily 的失败分支显式成 `Err`。
 #[allow(clippy::result_large_err)]
 pub fn runner_web_search_try(args: &str, ctx: &ToolContext<'_>) -> Result<String, ToolError> {

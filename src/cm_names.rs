@@ -46,8 +46,6 @@ pub const ARCHIVE_UNPACK: &str = "archive_unpack";
 pub const ARCHIVE_LIST: &str = "archive_list";
 
 // --- `specs/basic_network.inc.rs` ---
-/// `get_weather`
-pub const GET_WEATHER: &str = "get_weather";
 /// `web_search`
 pub const WEB_SEARCH: &str = "web_search";
 /// `http_fetch`
@@ -232,7 +230,6 @@ pub static ALL: &[&str] = &[
     ARCHIVE_UNPACK,
     #[cfg(feature = "archive-tools")]
     ARCHIVE_LIST,
-    GET_WEATHER,
     WEB_SEARCH,
     HTTP_FETCH,
     HTTP_REQUEST,

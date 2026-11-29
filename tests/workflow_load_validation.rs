@@ -104,7 +104,6 @@ async fn validate_only_allows_mcp_proxy_tool_name() {
 fn workflow_config_from_cfg(cfg: &AgentConfig) -> WorkflowConfig {
     WorkflowConfig {
         command_timeout_secs: cfg.command_exec.command_timeout_secs,
-        weather_timeout_secs: cfg.weather_tool.weather_timeout_secs,
         web_search_timeout_secs: cfg.web_search.web_search_timeout_secs,
         web_search_provider: cfg.web_search.web_search_provider.as_str().to_string(),
         web_search_api_key: cfg

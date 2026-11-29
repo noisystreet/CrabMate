@@ -11,7 +11,6 @@ use crate::cm_names as tool_names;
 pub enum ToolExecutionClass {
     Workflow,
     CommandSpawnTimeout,
-    WeatherSpawnTimeout,
     WebSearchSpawnTimeout,
     HttpFetchSpawnTimeout,
     BlockingSync,
@@ -31,7 +30,6 @@ pub enum HandlerId {
     Delegate,
     RunCommand,
     TerminalSession,
-    GetWeather,
     WebSearch,
     HttpFetch,
     HttpRequest,
@@ -67,7 +65,6 @@ tool_dispatch_registry! {
     (tool_names::DELEGATE_TASK, true, Workflow, Delegate),
     (tool_names::RUN_COMMAND, true, CommandSpawnTimeout, RunCommand),
     (tool_names::TERMINAL_SESSION, true, CommandSpawnTimeout, TerminalSession),
-    (tool_names::GET_WEATHER, false, WeatherSpawnTimeout, GetWeather),
     (tool_names::WEB_SEARCH, false, WebSearchSpawnTimeout, WebSearch),
     (tool_names::HTTP_FETCH, false, HttpFetchSpawnTimeout, HttpFetch),
     (tool_names::HTTP_REQUEST, false, HttpFetchSpawnTimeout, HttpRequest),

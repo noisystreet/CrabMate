@@ -84,6 +84,25 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `--untracked-files=normal` is spelled out explicitly: `-z` does **not** imply `-uall`, so the
   `counts` semantics did not change.
 
+### Removed
+
+- **The built-in `get_weather` tool is gone, together with its config key (`BREAKING`).** It was one of the
+  two 2026-10-28 Typed-runner migrations and a fixed member of every parallel read-only batch, but it only
+  ever wrapped Open-Meteo behind a bespoke geocode+forecast pair of blocking calls — a use case `http_fetch`
+  already covers with an approval/prefix gate the model can reason about. Removed with it: the
+  `GetWeatherArgs` schema, `HandlerId::GetWeather` / `ToolExecutionClass::WeatherSpawnTimeout` (so
+  `tool_registry_parallel_wall_timeout_secs."weather_spawn_timeout"` is no longer read),
+  `execute_get_weather_web`, the `get_weather` sandbox runner kind, and the error codes
+  `weather_api_error` / `weather_client_failed` / `weather_city_not_found` / `weather_no_current_data`
+  (a caller that string-matched on them now gets the generic `unknown_tool` /「未知工具：get_weather」 instead of a body).
+  **`[agent] weather_timeout_secs` and `CM_WEATHER_TIMEOUT_SECS` are removed too** — the repo rejects
+  unknown keys by design, so an existing `weather_timeout_secs` in `config.toml` / `tools.toml` now
+  **fails startup**; delete the line before upgrading. `self_config_info`'s `sections` list loses
+  `weather` (unknown section names are ignored, so an old `["weather"]` filter degrades to empty output
+  rather than an error). Existing workflow files whose node says `tool_name: get_weather` now fail
+  load-time validation, exactly as a typo would. Workflows that only used weather for "what is the
+  weather in X" should call `http_fetch` against the geocoding/forecast endpoints instead.
+
 ### Changed
 
 - **`delegate_task` is now enabled by default (`subagent_enabled` defaults to `true`).** The bounded read-only

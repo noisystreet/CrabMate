@@ -59,7 +59,7 @@ fn parallel_sync_batch_mixed_readonly_http_and_search() {
     assert!(tool_calls_allow_parallel_sync_batch(
         &default_lookup(),
         &cfg,
-        &[tc("get_weather"), tc("web_search")]
+        &[tc("web_search"), tc("http_fetch")]
     ));
 }
 
@@ -151,10 +151,6 @@ fn parallel_tool_wall_timeout_secs_smoke() {
     assert!(cmd_budget >= 1);
     let fetch_budget = parallel_tool_wall_timeout_secs(&cfg, "http_fetch");
     assert!(fetch_budget >= cmd_budget);
-    assert_eq!(
-        parallel_tool_wall_timeout_secs(&cfg, "get_weather"),
-        cfg.weather_tool.weather_timeout_secs.max(1)
-    );
     // 默认 worbrow：外圈 = 内层超时 + 浏览器收尾宽限
     assert_eq!(
         parallel_tool_wall_timeout_secs(&cfg, "web_search"),

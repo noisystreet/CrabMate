@@ -29,7 +29,6 @@ use super::{
 #[derive(Clone, Copy)]
 enum ParallelToolKind {
     HttpFetch,
-    GetWeather,
     WebSearch,
     SyncDefault,
 }
@@ -62,7 +61,7 @@ fn parallel_readonly_log_batch_start(
 ) {
     info!(
         target: super::LOG_TARGET,
-        "并行执行工具批 count={} unique={} max_parallel={}（只读 SyncDefault + http_fetch + get_weather + web_search；构建锁类除外）",
+        "并行执行工具批 count={} unique={} max_parallel={}（只读 SyncDefault + http_fetch + web_search；构建锁类除外）",
         tool_calls.len(),
         dedup_count,
         parallel_max
@@ -157,7 +156,6 @@ async fn parallel_collect_unique_results(
         let cancel_flag = cancel.clone();
         let kind = match hl.id_for(name.as_str()) {
             HandlerId::HttpFetch => ParallelToolKind::HttpFetch,
-            HandlerId::GetWeather => ParallelToolKind::GetWeather,
             HandlerId::WebSearch => ParallelToolKind::WebSearch,
             _ => ParallelToolKind::SyncDefault,
         };
@@ -213,9 +211,7 @@ async fn parallel_collect_unique_results(
                         )
                         .await
                     }
-                    ParallelToolKind::GetWeather
-                    | ParallelToolKind::WebSearch
-                    | ParallelToolKind::SyncDefault => {
+                    ParallelToolKind::WebSearch | ParallelToolKind::SyncDefault => {
                         let mut workspace_changed_local = false;
                         let runtime = ToolRuntime {
                             workspace_changed: &mut workspace_changed_local,

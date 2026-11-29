@@ -142,7 +142,6 @@ pub(crate) struct WorkflowSemanticParams {
 #[allow(dead_code)]
 pub(crate) struct WorkflowToolExecCtx {
     pub(crate) cfg_command_timeout_secs: u64,
-    pub(crate) cfg_weather_timeout_secs: u64,
     pub(crate) cfg_web_search_timeout_secs: u64,
     pub(crate) cfg_web_search_provider: String,
     pub(crate) cfg_web_search_api_key: String,

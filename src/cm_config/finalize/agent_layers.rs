@@ -110,7 +110,6 @@ pub(super) struct FinalizeMidLayerScalars {
     pub(super) api_timeout_secs: u64,
     pub(super) api_max_retries: u32,
     pub(super) api_retry_delay_secs: u64,
-    pub(super) weather_timeout_secs: u64,
     pub(super) reflection_default_max_rounds: usize,
 }
 
@@ -141,7 +140,6 @@ pub(super) fn clamp_finalize_mid_layer_scalars(b: &ConfigBuilder) -> FinalizeMid
         api_timeout_secs: b.llm_http_retry.api_timeout_secs.unwrap_or(60).max(1),
         api_max_retries: b.llm_http_retry.api_max_retries.unwrap_or(2).min(10) as u32,
         api_retry_delay_secs: b.llm_http_retry.api_retry_delay_secs.unwrap_or(2).max(1),
-        weather_timeout_secs: b.weather_tool.weather_timeout_secs.unwrap_or(15).max(1),
         reflection_default_max_rounds: b
             .per_plan_policy
             .reflection_default_max_rounds

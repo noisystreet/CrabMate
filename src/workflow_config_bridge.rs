@@ -17,7 +17,6 @@ use crate::config::{AgentConfig, ExposeSecret};
 pub fn workflow_config_from(cfg: &AgentConfig) -> WorkflowConfig {
     WorkflowConfig {
         command_timeout_secs: cfg.command_exec.command_timeout_secs,
-        weather_timeout_secs: cfg.weather_tool.weather_timeout_secs,
         web_search_timeout_secs: cfg.web_search.web_search_timeout_secs,
         web_search_provider: cfg.web_search.web_search_provider.as_str().to_string(),
         web_search_api_key: cfg
@@ -79,7 +78,6 @@ mod tests {
         cfg.http_fetch.http_fetch_max_response_bytes = 4321;
         cfg.web_search.web_search_timeout_secs = 11;
         cfg.web_search.web_search_max_results = 5;
-        cfg.weather_tool.weather_timeout_secs = 13;
         cfg.chat_queues_cache.test_result_cache_enabled = true;
         cfg.codebase_semantic.codebase_semantic_top_k = 9;
         // S7：多根集合也必须搬过去——漏搬的表现是「节点内读同级仓仍被拒」，
@@ -100,7 +98,6 @@ mod tests {
         assert_eq!(wf.http_fetch_max_response_bytes, 4321);
         assert_eq!(wf.web_search_timeout_secs, 11);
         assert_eq!(wf.web_search_max_results, 5);
-        assert_eq!(wf.weather_timeout_secs, 13);
         assert!(wf.test_result_cache_enabled);
         assert_eq!(wf.codebase_semantic_top_k, 9);
     }

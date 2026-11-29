@@ -171,7 +171,6 @@ pub(super) struct AgentSection {
     pub(super) api_timeout_secs: Option<u64>,
     pub(super) api_max_retries: Option<u64>,
     pub(super) api_retry_delay_secs: Option<u64>,
-    pub(super) weather_timeout_secs: Option<u64>,
     pub(super) web_search_provider: Option<String>,
     pub(super) web_search_api_key: Option<String>,
     pub(super) web_search_timeout_secs: Option<u64>,

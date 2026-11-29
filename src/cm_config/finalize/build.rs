@@ -19,7 +19,6 @@ fn assemble_agent_config_from_finalize(
         llm_sampling: finalize_section_llm_sampling(mid),
         llm_vendor_flags: finalize_section_llm_vendor_flags(mid),
         llm_http_retry: finalize_section_llm_http_retry(mid),
-        weather_tool: finalize_section_weather_tool(mid),
         web_search: finalize_section_web_search(tail),
         http_fetch: finalize_section_http_fetch(tail),
         per_plan_policy: finalize_section_per_plan_policy(mid, tail),
@@ -116,12 +115,6 @@ fn finalize_section_llm_http_retry(mid: &FinalizeAfterRoles) -> types::LlmHttpRe
         api_timeout_secs: mid.api_timeout_secs,
         api_max_retries: mid.api_max_retries,
         api_retry_delay_secs: mid.api_retry_delay_secs,
-    }
-}
-
-fn finalize_section_weather_tool(mid: &FinalizeAfterRoles) -> types::WeatherToolConfig {
-    types::WeatherToolConfig {
-        weather_timeout_secs: mid.weather_timeout_secs,
     }
 }
 
