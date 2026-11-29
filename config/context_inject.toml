@@ -19,7 +19,7 @@ project_dependency_brief_inject_enabled = true
 project_dependency_brief_inject_max_chars = 4000
 # 注入**运行时环境快照**（OS/arch、会话工作区根、cwd、允许根数、工具链版本、权限等级）——
 # 让模型不必先调 `diagnostic_summary` 才知道自己在什么环境里（#1526）。
-# 注入点在每轮 `prepare`，但**内容未变则原地保留**（不重发，免得抢到消息末位被当成新指令）。
+# 注入点在每轮 `prepare`、位置是**消息开头**（开头连续 `system` 之后、首条真实 user 之前）；内容未变则原地保留。
 # `max_chars = 0` 关闭；`probe_cache_ttl_secs = 0` 表示不缓存外部探测结果。CM_RUNTIME_ENV_SNAPSHOT_*
 runtime_env_snapshot_enabled = true
 runtime_env_snapshot_max_chars = 2000

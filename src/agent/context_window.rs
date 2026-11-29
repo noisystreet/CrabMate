@@ -768,11 +768,12 @@ pub async fn prepare_messages_for_model(
         messages,
         hooks.paused_task_brief,
     );
-    // `#1526` A1b：运行时环境快照。与变更集 / 任务摘要同一位置，因此同样计入本轮 token 预算
-    // （在 `finalize_token_budget_compaction` 之前）。
+    // `#1526` A1b：运行时环境快照。**位置与变更集 / 任务摘要不同**——它插到**消息开头**
+    // （开头连续 system 之后、首条真实 user 之前），而不是追加到末尾；末尾那条 `role: user`
+    // 会被模型当成「最新一条用户发言」，于是每轮先应一句「环境快照已收到」。
     //
-    // 但**刷新节奏不同**：它只在正文内容变化时重建，未变则原地保留——每轮都 push 会把它顶到
-    // 消息末尾，模型当成「最新一条用户发言」，每轮先回一句「快照已收到」再干活。
+    // 刷新节奏也不同：只在正文内容变化时重建，未变则原地保留。仍安排在这里
+    // （`finalize_token_budget_compaction` 之前），因此计入本轮 token 预算。
     // 关闭时这个函数**仍会**剥掉旧条，不能提前 return 跳过它（#1475 的坑）。
     crate::context::context_bootstrap::runtime_env_snapshot::sync_runtime_env_snapshot_user_message(
         messages,
