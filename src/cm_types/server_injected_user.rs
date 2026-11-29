@@ -59,6 +59,26 @@ pub fn is_runtime_refreshed_injection(m: &Message) -> bool {
     // 它的落盘剥离由 `is_server_injected_user_message` 承担。
 }
 
+/// **出站**剔除判定：刷新型注入里，只有真正「不该让模型看见」的才剔。
+///
+/// [`is_runtime_refreshed_injection`] 是「运行时注入」的**全集**，它有三个消费者，
+/// 需要的是全集：①落盘剥离（`strip_runtime_refreshed_injections`）②找最后一条真实
+/// 用户发言（`last_user_query_for_memory` / `last_non_injection_user_index`）。
+///
+/// 而出站 filter（`messages_for_api_stripping_reasoning_skip_ui_separators`）要的是**子集**：
+/// 暂停任务摘要与续跑指令的全部意义就是让模型知道「上一步到哪了 / 该继续」，
+/// 把它们一并剔除会让 `#1386` L2 的 B/C 两步**静默失效**（实测见
+/// `cm_agent::task_state_tests::probe_runtime_refreshed_injection_reaches_vendor_body`，
+/// 该用例在修此缺陷前为红）。`#1475` / `#1526` 是同类坑的先例。
+///
+/// 因此**不要**把这两类从 [`is_runtime_refreshed_injection`] 移出——那会让上面两处
+/// 误把注入当真实用户发言；出站例外只在这里表达。
+pub fn is_excluded_from_vendor_body(m: &Message) -> bool {
+    is_runtime_refreshed_injection(m)
+        && !crate::cm_types::is_paused_task_injection(m)
+        && !crate::cm_types::is_auto_resume_injection(m)
+}
+
 /// 落盘 / 快照前剥离「运行时刷新类」注入（LTM / 变更集 / 暂停任务摘要）。
 ///
 /// 挂这里而不是各自实现：新增一类刷新型注入时只改 [`is_runtime_refreshed_injection`]，
@@ -113,6 +133,33 @@ mod tests {
         let mut persisted = vec![m];
         strip_orchestration_injected_users_for_conversation_store(&mut persisted);
         assert!(persisted.is_empty(), "落盘前必须剥离");
+    }
+
+    /// 出站剔除是「刷新型」的**真子集**：只有暂停任务摘要与续跑指令能出行，
+    /// 长期记忆 / 变更集等仍被剔除。
+    ///
+    /// 两个方向都钉：把 [`is_excluded_from_vendor_body`] 改成「全部放行」会让
+    /// LTM / 变更集的旧副本随请求外发；改成「直接复用全集」则 `#1386` L2 的 B/C
+    /// 两步重新静默失效。
+    #[test]
+    fn vendor_body_exclusion_is_a_subset_of_runtime_refreshed() {
+        let paused = Message::user_server_injection(CRABMATE_PAUSED_TASK_NAME, "任务摘要");
+        let resume = Message::user_server_injection(CRABMATE_AUTO_RESUME_NAME, "请继续");
+        let ltm = Message::user_server_injection(CRABMATE_LONG_TERM_MEMORY_NAME, "记忆");
+        let changelist =
+            Message::user_server_injection(CRABMATE_WORKSPACE_CHANGELIST_NAME, "变更集");
+
+        for m in [&paused, &resume] {
+            assert!(
+                is_runtime_refreshed_injection(m),
+                "仍须属刷新型：落盘剥离与「找真实用户发言」都靠它"
+            );
+            assert!(!is_excluded_from_vendor_body(m), "必须能到达模型");
+        }
+        for m in [&ltm, &changelist] {
+            assert!(is_runtime_refreshed_injection(m), "须仍属刷新型");
+            assert!(is_excluded_from_vendor_body(m), "仍须在出站时剔除");
+        }
     }
 
     /// 探针（`#1526` A1b「方向 A」可行性）：**只**登记 UI 隐藏、**不**登记

@@ -545,6 +545,10 @@ pub fn merge_reasoning_details_into_reasoning_content(msg: &mut Message) {
 
 /// 会话切片 → API 消息：**跳过** [`is_chat_ui_separator`] 与 [`is_long_term_memory_injection`]，并按策略剥离 `reasoning_content`（见 [`message_clone_stripping_reasoning_for_api`]）。
 ///
+/// 「运行时注入」不整体跳过：出站剔除走
+/// [`crate::cm_types::server_injected_user::is_excluded_from_vendor_body`] 判定的**子集**——
+/// 暂停任务摘要与续跑指令必须到达模型（`#1386` L2），其余刷新型注入照旧剔除。
+///
 /// 另：普通 **user** 正文中的显式 `/<skill-id>` 前缀在出站时剥离（存盘可保留原文供 UI；见 [`crate::cm_types::strip_explicit_skill_slash_prefix_for_model`]）。
 pub fn messages_for_api_stripping_reasoning_skip_ui_separators(
     messages: &[Message],
@@ -555,7 +559,7 @@ pub fn messages_for_api_stripping_reasoning_skip_ui_separators(
         .iter()
         .filter(|m| {
             !is_message_excluded_from_llm_context_except_memory(m)
-                && !crate::cm_types::server_injected_user::is_runtime_refreshed_injection(m)
+                && !crate::cm_types::server_injected_user::is_excluded_from_vendor_body(m)
         })
         .map(|m| {
             let mut out = message_clone_stripping_reasoning_for_api(
