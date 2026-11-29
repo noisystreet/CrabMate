@@ -25,14 +25,6 @@ use super::{
     emit_tool_call_summary_sse, trace_parallel_tool_child_span,
 };
 
-/// 并行执行时工具的分类，用于在构建 fut 前预分类，消除 if/else if/else 字符串比较。
-#[derive(Clone, Copy)]
-enum ParallelToolKind {
-    HttpFetch,
-    WebSearch,
-    SyncDefault,
-}
-
 /// 只读并行路径独有字段（与 [`ExecuteToolsCommonCtx`] 对齐切片）。
 struct ParallelUniqueBatchParts<'a> {
     tool_calls: &'a [ToolCall],
@@ -106,6 +98,24 @@ async fn parallel_prefetch_approval_failures(
     .await
 }
 
+/// 并行只读批里哪个执行通道要单独走 `dispatch_parallel_http_fetch` 预取路径。
+///
+/// 只有 `HttpFetch` 需要：它的审批 / 前缀闸门得在并发之前**预取**，其余通道一律走通用
+/// `dispatch_tool_call`。判定写成穷尽 `match`（**刻意不用 `_`**）：新增 `HandlerId` 变体时
+/// 这里编译失败，强制作者显式决定它走预取还是通用路径，而不是被兜底臂静默吞掉。
+fn parallel_dispatch_needs_http_prefetch(id: HandlerId) -> bool {
+    match id {
+        HandlerId::HttpFetch => true,
+        HandlerId::Workflow
+        | HandlerId::Delegate
+        | HandlerId::RunCommand
+        | HandlerId::TerminalSession
+        | HandlerId::WebSearch
+        | HandlerId::HttpRequest
+        | HandlerId::SyncDefault => false,
+    }
+}
+
 async fn parallel_collect_unique_results(
     parts: ParallelUniqueBatchParts<'_>,
     prefetch_failures: HashMap<(String, String), String>,
@@ -154,11 +164,7 @@ async fn parallel_collect_unique_results(
         let hl = handler_lookup.clone();
         let sb = Arc::clone(&sync_default_sandbox_backend);
         let cancel_flag = cancel.clone();
-        let kind = match hl.id_for(name.as_str()) {
-            HandlerId::HttpFetch => ParallelToolKind::HttpFetch,
-            HandlerId::WebSearch => ParallelToolKind::WebSearch,
-            _ => ParallelToolKind::SyncDefault,
-        };
+        let handler_id = hl.id_for(name.as_str());
         let constraint = step_executor_constraint;
         unique_futs.push(async move {
             if let Some(err) = prefetch_err {
@@ -196,68 +202,65 @@ async fn parallel_collect_unique_results(
                     crate::redact::tool_arguments_preview_for_log(&args_for_log)
                 );
                 let t_tool = Instant::now();
-                let outcome = match kind {
-                    ParallelToolKind::HttpFetch => {
-                        CrabmateParallelToolDispatch::dispatch_parallel_http_fetch(
-                            ParallelHttpFetchParams {
-                                cfg: &cfg,
+                let outcome = if parallel_dispatch_needs_http_prefetch(handler_id) {
+                    CrabmateParallelToolDispatch::dispatch_parallel_http_fetch(
+                        ParallelHttpFetchParams {
+                            cfg: &cfg,
+                            args: &args,
+                            effective_working_dir: wd.as_path(),
+                            read_file_turn_cache: rfc.clone(),
+                            workspace_changelist: wcl.clone(),
+                            long_term_memory: ltm.clone(),
+                            long_term_memory_scope_id: ltm_scope.clone(),
+                        },
+                    )
+                    .await
+                } else {
+                    let mut workspace_changed_local = false;
+                    let runtime = ToolRuntime {
+                        workspace_changed: &mut workspace_changed_local,
+                        ctx: web_tool_ctx,
+                    };
+                    let mut host = CrabmateParallelToolDispatch;
+                    host.dispatch_tool_call(
+                        name.as_str(),
+                        tool_registry::DispatchToolParams {
+                            // 并行只读批：子 Agent 委托**永久拒绝**（子回合不是无副作用操作）。
+                            delegation: Default::default(),
+                            runtime,
+                            call: tool_registry::DispatchToolCall {
+                                name: &name,
                                 args: &args,
+                                tc: &tc_owned,
+                            },
+                            workspace: tool_registry::DispatchToolWorkspace {
                                 effective_working_dir: wd.as_path(),
-                                read_file_turn_cache: rfc.clone(),
+                                workspace_is_set: true,
                                 workspace_changelist: wcl.clone(),
+                            },
+                            policy: tool_registry::DispatchToolPolicy {
+                                cfg: &cfg,
+                                turn_allow,
+                                handler_lookup: &hl,
+                                sync_default_sandbox_backend: &sb,
+                                permission,
+                            },
+                            obs: tool_registry::DispatchToolObs {
+                                sse_out_tx: None,
+                                sse_control_mirror: None,
+                                cancel: cancel_flag,
+                                // 并行只读批不含 `run_command`；后台任务仅串行路径开放。
+                                tool_jobs: None,
+                            },
+                            memory: tool_registry::DispatchToolMemory {
+                                read_file_turn_cache: rfc.clone(),
                                 long_term_memory: ltm.clone(),
                                 long_term_memory_scope_id: ltm_scope.clone(),
+                                mcp_turn: None,
                             },
-                        )
-                        .await
-                    }
-                    ParallelToolKind::WebSearch | ParallelToolKind::SyncDefault => {
-                        let mut workspace_changed_local = false;
-                        let runtime = ToolRuntime {
-                            workspace_changed: &mut workspace_changed_local,
-                            ctx: web_tool_ctx,
-                        };
-                        let mut host = CrabmateParallelToolDispatch;
-                        host.dispatch_tool_call(
-                            name.as_str(),
-                            tool_registry::DispatchToolParams {
-                                // 并行只读批：子 Agent 委托**永久拒绝**（子回合不是无副作用操作）。
-                                delegation: Default::default(),
-                                runtime,
-                                call: tool_registry::DispatchToolCall {
-                                    name: &name,
-                                    args: &args,
-                                    tc: &tc_owned,
-                                },
-                                workspace: tool_registry::DispatchToolWorkspace {
-                                    effective_working_dir: wd.as_path(),
-                                    workspace_is_set: true,
-                                    workspace_changelist: wcl.clone(),
-                                },
-                                policy: tool_registry::DispatchToolPolicy {
-                                    cfg: &cfg,
-                                    turn_allow,
-                                    handler_lookup: &hl,
-                                    sync_default_sandbox_backend: &sb,
-                                    permission,
-                                },
-                                obs: tool_registry::DispatchToolObs {
-                                    sse_out_tx: None,
-                                    sse_control_mirror: None,
-                                    cancel: cancel_flag,
-                                    // 并行只读批不含 `run_command`；后台任务仅串行路径开放。
-                                    tool_jobs: None,
-                                },
-                                memory: tool_registry::DispatchToolMemory {
-                                    read_file_turn_cache: rfc.clone(),
-                                    long_term_memory: ltm.clone(),
-                                    long_term_memory_scope_id: ltm_scope.clone(),
-                                    mcp_turn: None,
-                                },
-                            },
-                        )
-                        .await
-                    }
+                        },
+                    )
+                    .await
                 };
                 info!(
                     target: super::LOG_TARGET,
@@ -567,6 +570,32 @@ mod tests {
         let reparsed = crate::cm_tool_result::parse_tool_output("read_file", &outcome.output);
         assert!(!reparsed.ok, "退化为文本反推时也必须判失败");
         assert_eq!(reparsed.error_code.as_deref(), Some("timeout"));
+    }
+
+    /// 「哪些执行通道走并行预取」的判定要覆盖 `HandlerId` 的每个变体。
+    ///
+    /// 新变体的**编译期**兜底在 `parallel_dispatch_needs_http_prefetch` 的穷尽 `match` 里；
+    /// 本用例再钉住期望值，防止判定被改成 `matches!(..)` 或语义反转而无人察觉——
+    /// 两条 dispatch 分支本身要真发 HTTP、难以单测，把判定与执行分离才可测。
+    #[test]
+    fn only_http_fetch_uses_the_parallel_prefetch_path() {
+        let cases = [
+            (HandlerId::HttpFetch, true),
+            (HandlerId::WebSearch, false),
+            (HandlerId::SyncDefault, false),
+            (HandlerId::Workflow, false),
+            (HandlerId::Delegate, false),
+            (HandlerId::RunCommand, false),
+            (HandlerId::TerminalSession, false),
+            (HandlerId::HttpRequest, false),
+        ];
+        for (id, want) in cases {
+            assert_eq!(
+                parallel_dispatch_needs_http_prefetch(id),
+                want,
+                "通道 {id:?} 的并行预取判定不符"
+            );
+        }
     }
 
     fn tool_call(id: &str, name: &str, arguments: &str) -> ToolCall {
