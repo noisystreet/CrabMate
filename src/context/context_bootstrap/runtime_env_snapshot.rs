@@ -1,6 +1,11 @@
 //! 运行时环境快照：「我在什么环境里」的只读事实（`#1526` A1a 首轮注入，A1b 起改在 `prepare`
 //! 阶段注入、**内容变化才重建**）。
 //!
+//! **位置契约**：注入到**开头**（开头连续 `system` 之后、首条真实 user 之前），不追加到末尾——
+//! 末尾那条 `role: user` 会被模型当成「最新一条用户发言」，于是每轮先应一句「环境快照已收到」。
+//! 实证参考 SWE-agent `config/default.yaml`：`working_dir` 在首条 instance（user）模板里一次给出，
+//! 后续每步只有 `OBSERVATION`。
+//!
 //! **为什么需要**：全仓原本只有 `diagnostic_summary` 输出 `std::env::consts::OS`，而它是**工具返回**
 //! ——模型得先想到去调才知道。默认可见之后，它就不会写出 Windows 路径、假设机器上没有的工具链、
 //! 或把「进程 cwd」与「会话工作区根」当成同一件事。
@@ -79,7 +84,7 @@ pub fn sync_runtime_env_snapshot_user_message(
         messages.retain(|m| !crate::cm_types::is_runtime_env_snapshot_injection(m));
         return;
     };
-    // 已有唯一一条且正文逐字相同 ⇒ 原样留着，不 strip、不 push（位置不动才不会抢末位）。
+    // 已有唯一一条且正文逐字相同 ⇒ 原样留着，不 strip、不重插。
     if has_unchanged_snapshot(messages, &body) {
         return;
     }
@@ -87,15 +92,38 @@ pub fn sync_runtime_env_snapshot_user_message(
     if messages.is_empty() {
         return;
     }
-    messages.push(crate::cm_types::Message {
-        role: "user".to_string(),
-        content: Some(body.into()),
-        reasoning_content: None,
-        reasoning_details: None,
-        tool_calls: None,
-        name: Some(crate::cm_types::CRABMATE_RUNTIME_ENV_SNAPSHOT_NAME.to_string()),
-        tool_call_id: None,
-    });
+    // 注入到**开头**（首条真实 user 之前），而不是末尾。
+    // 末尾那条 `role: user` 会被模型当成「最新一条用户发言」，于是每轮先应一句
+    // 「环境快照已收到」再干活；放开头它只是会话起点的事实陈述。
+    // 实证：SWE-agent 把 `working_dir` 放进首条 instance（user）模板，后续每步只有 OBSERVATION。
+    let at = snapshot_insert_index(messages);
+    messages.insert(
+        at,
+        crate::cm_types::Message {
+            role: "user".to_string(),
+            content: Some(body.into()),
+            reasoning_content: None,
+            reasoning_details: None,
+            tool_calls: None,
+            name: Some(crate::cm_types::CRABMATE_RUNTIME_ENV_SNAPSHOT_NAME.to_string()),
+            tool_call_id: None,
+        },
+    );
+}
+
+/// 快照插入位置：最后一条**开头连续** `system` 之后。
+///
+/// **只**跨越开头连续的 system，不碰中段/末尾的临时 system——`system_execution_constraint_hint`
+/// 会 push 到末尾，若按「最后一个 system」定位会把快照顶到它后面，等于又回到抢末位。
+///
+/// role 用 `trim().eq_ignore_ascii_case` 判定，与 [`crate::cm_types`] 里
+/// `role_is_system_for_vendor` 同一口径；精确比较会在 role 写成 `System` 时把快照插到
+/// system prompt **之前**。
+fn snapshot_insert_index(messages: &[crate::cm_types::Message]) -> usize {
+    messages
+        .iter()
+        .position(|m| !m.role.trim().eq_ignore_ascii_case("system"))
+        .unwrap_or(messages.len())
 }
 
 /// 是否已有一条正文与 `body` 逐字相同的快照。
@@ -376,17 +404,26 @@ mod tests {
         assert_eq!(messages.len(), 1, "预算 0 同样视为关闭");
     }
 
-    /// 正文未变时**原地保留**：快照不被挪到末尾，也就不会成为「最新一条 user 发言」。
+    /// 正文未变时**原地保留**：不重插、也不挪位置。
     ///
     /// 回归守卫（`#1526` 后续）：旧实现每轮 `retain` + `push`，快照恒落在消息末尾，模型把它
-    /// 当成当前指令，每轮先回一句「环境快照已收到」再干活 —— worker3 会话实测 23% 的中招率。
+    /// 当成当前指令，每轮先回一句「环境快照已收到」再干活 —— worker3 会话 47 条 assistant 里
+    /// 有 11 条如此，且全部集中在同一个长回合（第 9 个 turn）的连续迭代中。
     #[test]
     fn unchanged_snapshot_keeps_its_original_position() {
         let root = std::env::current_dir().expect("cwd");
         let cfg = cfg_with(true, 2000);
-        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        // 真实会话形状：system 打头，其后是首条真实 user。
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("sys"),
+            crate::cm_types::Message::user_only("hi"),
+        ];
         sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
-        assert_eq!(messages.len(), 2, "首轮应注入一条");
+        assert_eq!(messages.len(), 3, "首轮应注入一条");
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
+            "快照应插在 system 之后、首条真实 user 之前"
+        );
         let first_body = crate::cm_types::message_content_as_str(&messages[1].content)
             .expect("快照正文")
             .to_string();
@@ -395,10 +432,10 @@ mod tests {
         messages.push(crate::cm_types::Message::user_only("继续"));
         sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
 
-        assert_eq!(messages.len(), 3, "内容未变不应新增快照条");
+        assert_eq!(messages.len(), 4, "内容未变不应新增快照条");
         assert!(
             crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
-            "快照应留在原位（索引 1），而不是被挪到末尾"
+            "快照应留在原位（索引 1），不得被挪动"
         );
         assert_eq!(
             crate::cm_types::message_content_as_str(&messages[1].content).expect("正文"),
@@ -406,17 +443,20 @@ mod tests {
             "未变化时正文不得被重写"
         );
         assert!(
-            !crate::cm_types::is_runtime_env_snapshot_injection(&messages[2]),
+            !crate::cm_types::is_runtime_env_snapshot_injection(messages.last().expect("非空")),
             "末位应是真实用户消息，而不是快照"
         );
     }
 
-    /// 正文变化（会话级权限等级切换）时才重建，且重建后仍只留一条。
+    /// 正文变化（会话级权限等级切换）时才重建，且重建后仍只留一条、仍落在开头。
     #[test]
     fn changed_snapshot_is_rebuilt_once() {
         let root = std::env::current_dir().expect("cwd");
         let cfg = cfg_with(true, 4000);
-        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("sys"),
+            crate::cm_types::Message::user_only("hi"),
+        ];
         sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
         let before = crate::cm_types::message_content_as_str(&messages[1].content)
             .expect("正文")
@@ -437,11 +477,10 @@ mod tests {
             after.contains("权限等级（本会话生效）: read"),
             "应换成会话级等级: {after}"
         );
-        // 「变了就重建」的另一半语义：重建走 strip + push，因此落在末尾。
-        // 与 `unchanged_snapshot_keeps_its_original_position` 互为对照——未变才原地保留。
+        // 「变了就重建」的重建结果**仍在开头**，不是被顶到末尾。
         assert!(
-            crate::cm_types::is_runtime_env_snapshot_injection(messages.last().expect("非空")),
-            "内容变化后应重建到末尾"
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
+            "重建后应仍在开头位置"
         );
     }
 
@@ -452,10 +491,14 @@ mod tests {
     fn duplicate_snapshots_collapse_to_one() {
         let root = std::env::current_dir().expect("cwd");
         let cfg = cfg_with(true, 2000);
-        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("sys"),
+            crate::cm_types::Message::user_only("hi"),
+        ];
         sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+        // 复制 index 1 的快照，构造「历史里残留两条」。
         messages.push(messages[1].clone());
-        assert_eq!(messages.len(), 3, "构造出两条同内容快照");
+        assert_eq!(messages.len(), 4, "构造出两条同内容快照");
 
         sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
 
@@ -464,6 +507,76 @@ mod tests {
             .filter(|m| crate::cm_types::is_runtime_env_snapshot_injection(m))
             .count();
         assert_eq!(shots, 1, "重复快照应收敛成一条");
+    }
+
+    /// 位置契约：快照落在**首条真实 user 之前**，且不在末位。
+    ///
+    /// 这是本次改动的核心——末尾那条 `role: user` 会被模型当成「最新一条用户发言」，
+    /// 于是每轮先回一句「环境快照已收到」。放开头它只是会话起点的事实陈述。
+    #[test]
+    fn snapshot_goes_before_first_real_user() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 2000);
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("sys"),
+            crate::cm_types::Message::user_only("真实提问"),
+        ];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+
+        assert_eq!(messages.len(), 3);
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
+            "快照应紧跟 system"
+        );
+        assert_eq!(
+            crate::cm_types::message_content_as_str(&messages[2].content),
+            Some("真实提问"),
+            "首条真实 user 应留在快照之后"
+        );
+        assert!(
+            !crate::cm_types::is_runtime_env_snapshot_injection(messages.last().expect("非空")),
+            "末位不得是快照"
+        );
+    }
+
+    /// 开头有多条 system 时，快照插在**最后一条之后**，不得插进 system 之间。
+    #[test]
+    fn snapshot_goes_after_all_leading_systems() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 2000);
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("base"),
+            crate::cm_types::Message::system_only("increment"),
+            crate::cm_types::Message::user_only("真实提问"),
+        ];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[0].role, "system", "system prompt 应仍在最前");
+        assert_eq!(messages[1].role, "system", "第二条 system 不得被插断");
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[2]),
+            "快照应插在全部开头 system 之后"
+        );
+    }
+
+    /// 没有 system 头时插到 index 0（仍在首条真实 user 之前）。
+    #[test]
+    fn snapshot_at_head_when_no_system_prefix() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 2000);
+        let mut messages = vec![crate::cm_types::Message::user_only("真实提问")];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+
+        assert_eq!(messages.len(), 2);
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[0]),
+            "无 system 头时应插到最前"
+        );
+        assert_eq!(
+            crate::cm_types::message_content_as_str(&messages[1].content),
+            Some("真实提问")
+        );
     }
 
     /// 会话级生效权限优先于进程默认——A1b 相对 A1a 的唯一语义增量。
@@ -489,9 +602,16 @@ mod tests {
     }
 
     fn snapshot_body(root: &Path, cfg: &AgentConfig, level: Option<&str>) -> String {
-        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        let mut messages = vec![
+            crate::cm_types::Message::system_only("sys"),
+            crate::cm_types::Message::user_only("hi"),
+        ];
         sync_runtime_env_snapshot_user_message(&mut messages, Some(root), cfg, level);
-        assert_eq!(messages.len(), 2, "应注入一条快照");
+        assert_eq!(messages.len(), 3, "应注入一条快照");
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
+            "快照应插在 system 之后"
+        );
         crate::cm_types::message_content_as_str(&messages[1].content)
             .expect("快照正文")
             .to_string()
