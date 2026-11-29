@@ -24,7 +24,7 @@ pub fn project_scan_needs_spawn_blocking(cfg: &AgentConfig) -> bool {
                 .project_dependency_brief_inject_max_chars
                 > 0)
     // 运行时环境快照**不在此判定内**：`#1526` A1b 起它不再进首轮注入，改由
-    // `prepare_messages_for_model` 每轮构建（阻塞成本由 `PROBE_CACHE` 的 TTL 兜住）。
+    // `prepare_messages_for_model` 注入且内容变化才重建（阻塞成本由 `PROBE_CACHE` 的 TTL 兜住）。
 }
 
 /// 首轮「工作区上下文」`user` 条正文（无则 `None`）。`memory_snippet` 仅 Web 新会话传入；CLI 传 `None`。

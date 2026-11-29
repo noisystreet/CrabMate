@@ -336,8 +336,8 @@ pub fn is_paused_task_injection(m: &Message) -> bool {
     m.role == "user" && m.name.as_deref() == Some(CRABMATE_PAUSED_TASK_NAME)
 }
 
-/// `#1526` A1b：运行时环境快照（`user.name`）。由 `prepare_messages_for_model` **每轮**刷新，
-/// 因此落盘前剥离（`strip_orchestration_injected_users_for_conversation_store`）。
+/// `#1526` A1b：运行时环境快照（`user.name`）。由 `prepare_messages_for_model` 在**内容变化时**
+/// 重建（未变化保留原条，免得抢末位），因此落盘前剥离（`strip_orchestration_injected_users_for_conversation_store`）。
 ///
 /// **刻意不登记进 `is_runtime_refreshed_injection`**：那个判定同时挂在落盘剥离**和**出站
 /// filter（[`messages_for_api_stripping_reasoning_skip_ui_separators`]）上，登记后正文会被

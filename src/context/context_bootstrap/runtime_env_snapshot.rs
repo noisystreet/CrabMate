@@ -1,12 +1,15 @@
-//! 运行时环境快照：「我在什么环境里」的只读事实（#1526 A1a 首轮注入，A1b 起改为每轮刷新）。
+//! 运行时环境快照：「我在什么环境里」的只读事实（`#1526` A1a 首轮注入，A1b 起改在 `prepare`
+//! 阶段注入、**内容变化才重建**）。
 //!
 //! **为什么需要**：全仓原本只有 `diagnostic_summary` 输出 `std::env::consts::OS`，而它是**工具返回**
 //! ——模型得先想到去调才知道。默认可见之后，它就不会写出 Windows 路径、假设机器上没有的工具链、
 //! 或把「进程 cwd」与「会话工作区根」当成同一件事。
 //!
 //! **脱敏是本模块的硬约束**（快照会随请求发往第三方网关）：
-//! - `cwd` 与工作区根：会话根内给相对路径，根外**只留末段**（`basename`）——`/home/<user>/…`
-//!   等于把账户名带出去。
+//! - `cwd` 与工作区根：会话根内给相对路径，根外给「（工作区外）+ 末段」——上级目录
+//!   （`/home/<user>/…`）等于把账户名带出去；而**只留裸末段**会与工作区根同名（`cwd` 在
+//!   `…/instances/server`、根在 `…/crabmate/server` 时两边都叫 `server`），模型会误判
+//!   「cwd 就是根」，因此标注不可省。
 //! - 允许根只报**数量**，不列路径。
 //! - 不含主机名、不含任何环境变量取值。
 //!
@@ -52,10 +55,12 @@ pub fn build_runtime_env_snapshot_markdown(
     Some(out)
 }
 
-/// 供 `prepare_messages_for_model`：先移除旧条，再视需要插入最新快照（`#1526` A1b）。
+/// 供 `prepare_messages_for_model`：**内容变了才重建**，未变化则原地保留（`#1526` A1b）。
 ///
-/// **每轮刷新**的语义与「内容未变」无关——重建后正文逐字相同、位置相同，
-/// 出站 body 序列不变，前缀缓存不受影响，因此不做内容去重。
+/// **为什么不每轮重发**：重建点是「追加到消息末尾」，而末尾那条 `role: user` 会被模型当成
+/// 「最新一条用户发言」，于是它每轮先回一句「环境快照已收到」再干活；实测 worker3 会话里
+/// 23% 的 assistant 回复被这句占了开头，还出现过一次它自己调和 `cwd` 与根矛盾的废话。
+/// 正文逐字未变时保留原条，快照就不再抢末位。
 ///
 /// 关闭（`_enabled = false` / `max_chars = 0`）时**仍会 strip 旧条**：旧副本留着会与
 /// 当前配置各说一套（这正是 `#1475` 的坑）。
@@ -65,14 +70,20 @@ pub fn sync_runtime_env_snapshot_user_message(
     cfg: &AgentConfig,
     session_permission_level: Option<&str>,
 ) {
-    messages.retain(|m| !crate::cm_types::is_runtime_env_snapshot_injection(m));
     let root = workspace_root
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new(""));
+    // 关闭也要走 retain：提前 return 会留下过期副本（#1475）。
     let Some(body) = build_runtime_env_snapshot_markdown(root, cfg, session_permission_level)
     else {
+        messages.retain(|m| !crate::cm_types::is_runtime_env_snapshot_injection(m));
         return;
     };
+    // 已有唯一一条且正文逐字相同 ⇒ 原样留着，不 strip、不 push（位置不动才不会抢末位）。
+    if has_unchanged_snapshot(messages, &body) {
+        return;
+    }
+    messages.retain(|m| !crate::cm_types::is_runtime_env_snapshot_injection(m));
     if messages.is_empty() {
         return;
     }
@@ -87,6 +98,23 @@ pub fn sync_runtime_env_snapshot_user_message(
     });
 }
 
+/// 是否已有一条正文与 `body` 逐字相同的快照。
+///
+/// 多于一条时一律返回 `false`（交给调用方统一 strip + push 收敛成一条）——重复本身
+/// 就是需要重建的信号，不该因为「其中一条对得上」而放过。
+fn has_unchanged_snapshot(messages: &[crate::cm_types::Message], body: &str) -> bool {
+    let mut existing = messages
+        .iter()
+        .filter(|m| crate::cm_types::is_runtime_env_snapshot_injection(m));
+    let Some(first) = existing.next() else {
+        return false;
+    };
+    if existing.next().is_some() {
+        return false;
+    }
+    crate::cm_types::message_content_as_str(&first.content).is_some_and(|c| c == body)
+}
+
 fn render_body(
     workspace_root: &Path,
     cfg: &AgentConfig,
@@ -95,7 +123,7 @@ fn render_body(
 ) -> String {
     let root = Some(workspace_root).filter(|p| !p.as_os_str().is_empty());
     let mut lines = vec![
-        "## 运行时环境快照（每轮刷新；只读事实）".to_string(),
+        "## 运行时环境快照（内容变化时刷新；只读事实）".to_string(),
         String::new(),
         format!(
             "- 平台: {} / {}",
@@ -129,7 +157,8 @@ fn render_body(
     ));
     lines.push(String::new());
     lines.push(
-        "路径已脱敏：会话根内用相对路径，根外只留末段；不含主机名与环境变量取值。".to_string(),
+        "路径已脱敏：会话根内用相对路径，根外标注「（工作区外）」+ 末段；不含主机名与环境变量取值。"
+            .to_string(),
     );
     lines.join("\n")
 }
@@ -143,12 +172,16 @@ fn workspace_root_label(root: &Path) -> String {
     format!("./（{}）", basename_or_unknown(root))
 }
 
-/// `path` 相对 `root` 的展示形态；不在根内则退化为末段。
+/// `path` 相对 `root` 的展示形态；不在根内则标注「（工作区外）」+ 末段。
+///
+/// **不能**只留裸末段：`cwd` 在 `…/instances/server`、根在 `…/crabmate/server` 时两边都叫
+/// `server`，模型会把 cwd 误认成工作区根（worker3 的 `worker3` 则因看不出归属而多花一句话
+/// 去调和）。标注既保住脱敏（上级目录仍不外发），又把「这不是根」说明白。
 fn display_in_root(path: &Path, root: &Path) -> String {
     match path.strip_prefix(root) {
         Ok(rest) if rest.as_os_str().is_empty() => ".".to_string(),
         Ok(rest) => format!("./{}", rest.display()),
-        Err(_) => basename_or_unknown(path),
+        Err(_) => format!("（工作区外）{}", basename_or_unknown(path)),
     }
 }
 
@@ -224,7 +257,7 @@ mod tests {
         );
     }
 
-    /// 脱敏口径：会话根内的路径给相对形态，根外**只留末段**（账户名不得外发）。
+    /// 脱敏口径：会话根内的路径给相对形态，根外**只留末段**且标注「（工作区外）」。
     ///
     /// 这是本模块唯一不可逆的约束（快照发往第三方网关），故单独钉住。
     #[test]
@@ -237,10 +270,29 @@ mod tests {
         );
         // 根外：只保留末段，`/home/alice/...` 里的 `alice` 不得出现。
         let outside = display_in_root(Path::new("/home/alice/secret"), &root);
-        assert_eq!(outside, "secret");
+        assert_eq!(outside, "（工作区外）secret");
         assert!(
             !outside.contains("alice"),
             "根外路径泄露了上级目录: {outside}"
+        );
+    }
+
+    /// 根外路径必须带「工作区外」标注，不能与同名的工作区根混淆。
+    ///
+    /// 实测事故：`cwd=/…/instances/server` 与 `root=/…/crabmate/server` 在「只留末段」
+    /// 的旧口径下都渲染成 `server`，模型据此认定「cwd 就是工作区根」。
+    #[test]
+    fn outside_root_is_marked_so_it_cannot_pass_as_the_root() {
+        let root = PathBuf::from("/home/gzz/crabmate/server");
+        let cwd = PathBuf::from("/home/gzz/.local/state/crabmate/instances/server");
+        let shown = display_in_root(&cwd, &root);
+        assert_eq!(shown, "（工作区外）server", "根外必须标注，否则与根同名");
+        // 与「根自身」的展示形态必须可区分。
+        assert_ne!(shown, ".", "根外不得渲染成 `.`");
+        assert_ne!(shown, "server", "根外不得是裸末段");
+        assert!(
+            !shown.contains("gzz") && !shown.contains(".local"),
+            "不得带出上级目录: {shown}"
         );
     }
 
@@ -322,6 +374,96 @@ mod tests {
             None,
         );
         assert_eq!(messages.len(), 1, "预算 0 同样视为关闭");
+    }
+
+    /// 正文未变时**原地保留**：快照不被挪到末尾，也就不会成为「最新一条 user 发言」。
+    ///
+    /// 回归守卫（`#1526` 后续）：旧实现每轮 `retain` + `push`，快照恒落在消息末尾，模型把它
+    /// 当成当前指令，每轮先回一句「环境快照已收到」再干活 —— worker3 会话实测 23% 的中招率。
+    #[test]
+    fn unchanged_snapshot_keeps_its_original_position() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 2000);
+        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+        assert_eq!(messages.len(), 2, "首轮应注入一条");
+        let first_body = crate::cm_types::message_content_as_str(&messages[1].content)
+            .expect("快照正文")
+            .to_string();
+
+        // 模拟下一轮：真实用户消息追加到末尾之后，再同步一次。
+        messages.push(crate::cm_types::Message::user_only("继续"));
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+
+        assert_eq!(messages.len(), 3, "内容未变不应新增快照条");
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(&messages[1]),
+            "快照应留在原位（索引 1），而不是被挪到末尾"
+        );
+        assert_eq!(
+            crate::cm_types::message_content_as_str(&messages[1].content).expect("正文"),
+            first_body,
+            "未变化时正文不得被重写"
+        );
+        assert!(
+            !crate::cm_types::is_runtime_env_snapshot_injection(&messages[2]),
+            "末位应是真实用户消息，而不是快照"
+        );
+    }
+
+    /// 正文变化（会话级权限等级切换）时才重建，且重建后仍只留一条。
+    #[test]
+    fn changed_snapshot_is_rebuilt_once() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 4000);
+        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+        let before = crate::cm_types::message_content_as_str(&messages[1].content)
+            .expect("正文")
+            .to_string();
+
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, Some("read"));
+
+        let shots: Vec<_> = messages
+            .iter()
+            .filter(|m| crate::cm_types::is_runtime_env_snapshot_injection(m))
+            .collect();
+        assert_eq!(shots.len(), 1, "重建不得堆叠出第二条");
+        let after = crate::cm_types::message_content_as_str(&shots[0].content)
+            .expect("正文")
+            .to_string();
+        assert_ne!(before, after, "正文应随权限等级变化");
+        assert!(
+            after.contains("权限等级（本会话生效）: read"),
+            "应换成会话级等级: {after}"
+        );
+        // 「变了就重建」的另一半语义：重建走 strip + push，因此落在末尾。
+        // 与 `unchanged_snapshot_keeps_its_original_position` 互为对照——未变才原地保留。
+        assert!(
+            crate::cm_types::is_runtime_env_snapshot_injection(messages.last().expect("非空")),
+            "内容变化后应重建到末尾"
+        );
+    }
+
+    /// 历史里残留两条快照时收敛为一条。
+    ///
+    /// `has_unchanged_snapshot` 不能因为「其中一条对得上」就放过——重复本身就是重建信号。
+    #[test]
+    fn duplicate_snapshots_collapse_to_one() {
+        let root = std::env::current_dir().expect("cwd");
+        let cfg = cfg_with(true, 2000);
+        let mut messages = vec![crate::cm_types::Message::user_only("hi")];
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+        messages.push(messages[1].clone());
+        assert_eq!(messages.len(), 3, "构造出两条同内容快照");
+
+        sync_runtime_env_snapshot_user_message(&mut messages, Some(&root), &cfg, None);
+
+        let shots = messages
+            .iter()
+            .filter(|m| crate::cm_types::is_runtime_env_snapshot_injection(m))
+            .count();
+        assert_eq!(shots, 1, "重复快照应收敛成一条");
     }
 
     /// 会话级生效权限优先于进程默认——A1b 相对 A1a 的唯一语义增量。
