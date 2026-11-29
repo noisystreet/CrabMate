@@ -7,6 +7,39 @@ fn context_summary_covers_anchors(summary: &str, anchors: &[&str]) -> bool {
         .all(|a| !a.is_empty() && summary.contains(*a))
 }
 
+/// 探针（`#1386` L2 出站修复的配套）：**摘要 transcript 不得包含尾部注入**。
+///
+/// 出站侧自 `is_excluded_from_vendor_body` 起会放行暂停任务摘要与续跑指令，因此必须确认
+/// 它们不会被摘要请求“抄进”长期摘要文本。安全性来自两点，本用例一起钉住：
+/// ① [`build_transcript_middle`] 只取 `messages[1..len-tail]`，而注入位于尾部；
+/// ② 调用方 `requested_tail` 经 `clamp(4, 64)` 并对齐完整回合组 ⇒ 尾部至少保留 4 条。
+///
+/// 若将来把注入挪到中段、或把 tail 放宽到 0，本用例会红。
+#[test]
+fn summary_transcript_excludes_tail_injections() {
+    let mut messages = vec![Message::system_only("s")];
+    for i in 0..8 {
+        messages.push(Message::user_only(format!("u{i}")));
+    }
+    // 真实 prepare 也是「retain 旧条 + push 新条」⇒ 注入位于最末。
+    messages.push(Message::user_server_injection(
+        crate::cm_types::CRABMATE_PAUSED_TASK_NAME,
+        "PAUSED_TASK_SECRET_MARKER",
+    ));
+
+    let transcript =
+        build_transcript_middle(&messages, 4, 100_000).expect("消息足够多时应产出 transcript");
+    assert!(
+        !transcript.contains("PAUSED_TASK_SECRET_MARKER"),
+        "尾部注入不得进入摘要 transcript：{transcript}"
+    );
+    // 反向断言：中段真实内容确实被纳入，否则上一条是空转
+    assert!(
+        transcript.contains("u3"),
+        "中段真实消息应在 transcript 内：{transcript}"
+    );
+}
+
 #[test]
 fn budget_pressure_tightens_sync_pipeline_char_budget() {
     let mut cfg = crate::config::load_config(None).expect("embed default");
