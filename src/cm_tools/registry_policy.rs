@@ -23,7 +23,6 @@ fn execution_class_parallel_wall_key(class: ToolExecutionClass) -> &'static str 
     match class {
         ToolExecutionClass::Workflow => "workflow",
         ToolExecutionClass::CommandSpawnTimeout => "command_spawn_timeout",
-        ToolExecutionClass::WeatherSpawnTimeout => "weather_spawn_timeout",
         ToolExecutionClass::WebSearchSpawnTimeout => "web_search_spawn_timeout",
         ToolExecutionClass::HttpFetchSpawnTimeout => "http_fetch_spawn_timeout",
         ToolExecutionClass::BlockingSync => "blocking_sync",
@@ -48,7 +47,6 @@ pub fn parallel_tool_wall_timeout_secs(cfg: &AgentConfig, tool_name: &str) -> u6
             .http_fetch_timeout_secs
             .max(1)
             .max(cfg.command_exec.command_timeout_secs.max(1)),
-        WeatherSpawnTimeout => cfg.weather_tool.weather_timeout_secs.max(1),
         WebSearchSpawnTimeout => web_search_outer_wall_secs(cfg),
         CommandSpawnTimeout => cfg.command_exec.command_timeout_secs.max(1),
         Workflow | BlockingSync => cfg.command_exec.command_timeout_secs.max(1),
@@ -199,10 +197,7 @@ fn parallel_batch_eligible_tool(
     }
     matches!(
         handler_lookup.id_for(name),
-        HandlerId::SyncDefault
-            | HandlerId::HttpFetch
-            | HandlerId::GetWeather
-            | HandlerId::WebSearch
+        HandlerId::SyncDefault | HandlerId::HttpFetch | HandlerId::WebSearch
     )
 }
 

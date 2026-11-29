@@ -257,7 +257,6 @@ async fn workflow_execute_dag_body(p: WorkflowExecuteDagParams<'_>) -> (String, 
         Some(caps) if caps.outbound_denied() => Vec::new(),
         _ => cfg.http_fetch_allowed_prefixes.clone(),
     };
-    let weather_timeout_secs = cfg.weather_timeout_secs;
     let command_timeout_secs = cfg.command_timeout_secs;
     let web_search_timeout_secs = cfg.web_search_timeout_secs;
     let web_search_provider = cfg.web_search_provider.clone();
@@ -269,7 +268,6 @@ async fn workflow_execute_dag_body(p: WorkflowExecuteDagParams<'_>) -> (String, 
 
     let tool_exec_ctx = WorkflowToolExecCtx {
         cfg_command_timeout_secs: command_timeout_secs,
-        cfg_weather_timeout_secs: weather_timeout_secs,
         cfg_web_search_timeout_secs: web_search_timeout_secs,
         cfg_web_search_provider: web_search_provider,
         cfg_web_search_api_key: web_search_api_key,

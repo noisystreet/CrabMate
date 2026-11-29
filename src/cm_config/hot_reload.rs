@@ -35,7 +35,6 @@ pub fn apply_hot_reload_config_subset(dst: &mut AgentConfig, src: &AgentConfig) 
     dst.llm_sampling.clone_from(&src.llm_sampling);
     dst.llm_vendor_flags.clone_from(&src.llm_vendor_flags);
     dst.llm_http_retry.clone_from(&src.llm_http_retry);
-    dst.weather_tool.clone_from(&src.weather_tool);
     dst.web_search.clone_from(&src.web_search);
     dst.http_fetch.clone_from(&src.http_fetch);
     dst.per_plan_policy.clone_from(&src.per_plan_policy);

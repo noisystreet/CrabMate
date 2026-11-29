@@ -11,7 +11,7 @@ use crate::cm_tools::tools::command::RunCommandError;
 use crate::cm_tools::tools::{tool_args_validate, workspace_image_chat_hint};
 
 /// 执行本地工具并返回结果字符串。
-/// `ToolContext` 聚合 `run_command`、`get_weather`、`web_search` 等工具所需的配置项。
+/// `ToolContext` 聚合 `run_command`、`web_search` 等工具所需的配置项。
 pub fn run_tool(name: &str, args_json: &str, ctx: &ToolContext<'_>) -> String {
     let (spec, args_eff) = match prepare_builtin_dispatch(name, args_json) {
         Ok(v) => v,

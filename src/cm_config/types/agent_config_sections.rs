@@ -30,11 +30,6 @@ pub struct CommandExecConfig {
 }
 
 #[derive(Debug, Clone)]
-pub struct WeatherToolConfig {
-    pub weather_timeout_secs: u64,
-}
-
-#[derive(Debug, Clone)]
 pub struct WebSearchConfigSection {
     pub web_search_provider: WebSearchProvider,
     pub web_search_api_key: SecretString,

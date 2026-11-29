@@ -56,8 +56,6 @@ diagnostic_summary.include_workspace_paths
 env_var_check.names
 env_var_check.show_length
 env_var_check.show_prefix_chars
-get_weather.city
-get_weather.location
 glob_files.include_hidden
 glob_files.max_depth
 glob_files.max_results

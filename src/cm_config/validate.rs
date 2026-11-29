@@ -99,12 +99,6 @@ fn u64_range_rows_a1() -> &'static [U64RangeRow] {
             u64::MAX,
         ),
         (
-            "weather_timeout_secs",
-            |b| b.weather_tool.weather_timeout_secs,
-            1,
-            u64::MAX,
-        ),
-        (
             "web_search_timeout_secs",
             |b| b.web_search.web_search_timeout_secs,
             1,

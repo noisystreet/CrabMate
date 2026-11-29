@@ -19,8 +19,8 @@ pub use self::basic::{
     BackgroundJobAction, BackgroundJobArgs, BackgroundJobCancelArgs, BackgroundJobWaitArgs,
     BackgroundJobWaitUntil, CodeStatsArgs, CodeStatsFormat, CoverageReportArgs,
     CoverageReportFormat, DateCalcArgs, DateCalcMode, DependencyGraphArgs, DependencyGraphFormat,
-    DependencyGraphKind, EnvVarCheckArgs, GetWeatherArgs, JsonFormatArgs, JsonFormatMode,
-    MarkdownCheckLinksArgs, MarkdownCheckLinksOutputFormat, RegexTestArgs, WebSearchArgs,
+    DependencyGraphKind, EnvVarCheckArgs, JsonFormatArgs, JsonFormatMode, MarkdownCheckLinksArgs,
+    MarkdownCheckLinksOutputFormat, RegexTestArgs, WebSearchArgs,
 };
 pub use self::delegation::DelegateTaskArgs;
 

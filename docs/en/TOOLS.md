@@ -25,7 +25,7 @@ This document describes built-in tools, common function-calling JSON examples, a
     see **`docs/en/SSE_PROTOCOL.md`**), and **`retryable`** (heuristic with `error_code`,
     not a guarantee). **Parallel read-only batches** use the same wall-clock as serial **`dispatch_tool`**
     (`tool_registry::parallel_tool_wall_timeout_secs`;
-  e.g. **`http_fetch`** uses **`max(http_fetch_timeout_secs, command_timeout_secs)`**, **`get_weather` / `web_search`** use their own timeouts,
+  e.g. **`http_fetch`** uses **`max(http_fetch_timeout_secs, command_timeout_secs)`**, **`web_search`** uses its own timeout,
     others often **`command_timeout_secs`**);
     on timeout the text mentions timeout and **`tool_result.error_code`** is **`timeout`**. Before each model request,
     if over **`tool_message_max_chars`**,
@@ -83,12 +83,12 @@ This document describes built-in tools, common function-calling JSON examples, a
 ```
 
 **Optional Docker sandbox** (`sync_default_tool_sandbox_mode = docker`):
-  **SyncDefault** and **`run_command` / `run_executable` / `get_weather` / `web_search` / `http_fetch` / `http_request`** run in a **one-shot Docker
+  **SyncDefault** and **`run_command` / `run_executable` / `web_search` / `http_fetch` / `http_request`** run in a **one-shot Docker
   container** (bollard → Engine API) after host approval/allowlist;
   **`workflow_execute`** and **MCP** stay on the host. Requires reachable **Docker daemon** and non-empty
     **`sync_default_tool_sandbox_docker_image`** with the CLIs you need (`git`, `rg`, `cargo`, …)
     and **same CPU arch** as the host `crabmate` binary (mounted read-only; repo ships no fixed image). Default **no network** (`docker_network` empty);
-  for weather/search/HTTP egress set **`sync_default_tool_sandbox_docker_network`** (e.g. `bridge`). Steps, sample Dockerfile, env, and safety notes:
+  for search/HTTP egress set **`sync_default_tool_sandbox_docker_network`** (e.g. `bridge`). Steps, sample Dockerfile, env, and safety notes:
     [`docs/en/CONFIGURATION.md`](CONFIGURATION.md) § SyncDefault Docker sandbox.
 
 ## Built-in tools (model-callable)
@@ -129,7 +129,6 @@ This document describes built-in tools, common function-calling JSON examples, a
     still uses `execve`. Drop **`bash`/`sh`** from the allowlist to forbid arbitrary scripts. First **`terminal_session` `exec`** follows the same rule.
 
 - **Many built-in tools; the model picks as needed**:
-  - `get_weather`: Weather by city/region ([Open-Meteo](https://open-meteo.com/), no key).
   - `web_search`: **Web search**. Default **`web_search_provider = worbrow`** ([worbrow](https://crates.io/crates/worbrow)
     **≥0.2.0** drives local **Firefox / Chrome/Edge** headless; engine chain **bing→duckduckgo**; **no API key**; alias `browser`;
     results may include quality flags such as ads/dictionary). Optional **`brave`** ([Brave Search API](https://brave.com/search/api/))
@@ -156,8 +155,8 @@ This document describes built-in tools, common function-calling JSON examples, a
     to override the embed (empty = all URLs need approval). `http_request` uses the same list. **Failure error codes**:
       `http_fetch` / `http_request` failure bodies carry an explicit first-line marker `错误[code]：` (server-classified precisely)
       — connect/DNS failures are **`http_network_error`**, request timeouts **`http_timeout`** (envelope `retryable=true`),
-    response-body read failures **`http_body_read_error`**; `get_weather` network/API failures are **`weather_api_error`**,
-      `web_search` **`web_search_api_error`**, and both timeouts are **`timeout`**.
+    response-body read failures **`http_body_read_error`**; `web_search` network/API failures are **`web_search_api_error`**,
+      and its timeout is **`timeout`**.
   - `http_request`: **POST / PUT / PATCH / DELETE** (optional `json_body`). Same `http_fetch_allowed_prefixes` rules (`"*"` = any http/https);
     unmatched URLs use the same **Web SSE** approval path (**permanent key** `http_request:<METHOD>:<URL>` vs `http_fetch:`). **`workflow_execute`
       nodes** still require a prefix match (no approval on sync path). Returns status, Content-Type, redirects,
@@ -316,7 +315,7 @@ This document describes built-in tools, common function-calling JSON examples, a
   - `self_config_info`: Read-only query of the **runtime-merged self config** (env overrides, hot reload, Web key injection all applied),
     so the model can answer “self-config” questions (model, `api_base`, sampling, timeouts, workspace roots, …):
     LLM gateway (`model`/`api_base`/`auth_mode`/`planner_model`/`executor_model`), sampling (`max_tokens`/`temperature`/`context_tokens`/`seed`),
-    vendor flags, HTTP retry, command exec (timeout/output cap/allowlist count), weather, web search (provider / whether `api_key` **is set**),
+    vendor flags, HTTP retry, command exec (timeout/output cap/allowlist count), web search (provider / whether `api_key` **is set**),
       controlled HTTP fetch, plan policy, roles (default agent role/session mode/role count), workspace roots (allowed roots/pool/current session),
       Web API (whether Bearer **is set**/required/CORS), context pipeline, turn budget, long-term memory,
     conversation store path, MCP, tool registry policy, sandbox. Optional `sections` array limits output (e.g. `llm`, `sampling`, `web_search`, …);

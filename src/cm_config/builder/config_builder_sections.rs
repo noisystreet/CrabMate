@@ -63,11 +63,6 @@ pub(crate) struct ConfigBuilderLlmHttpRetry {
 }
 
 #[derive(Default)]
-pub(crate) struct ConfigBuilderWeatherTool {
-    pub(crate) weather_timeout_secs: Option<u64>,
-}
-
-#[derive(Default)]
 pub(crate) struct ConfigBuilderWebSearch {
     pub(crate) web_search_provider_str: Option<String>,
     pub(crate) web_search_api_key: Option<String>,
@@ -356,7 +351,6 @@ pub(crate) struct ConfigBuilder {
     pub(crate) llm_sampling: ConfigBuilderLlmSampling,
     pub(crate) llm_vendor: ConfigBuilderLlmVendor,
     pub(crate) llm_http_retry: ConfigBuilderLlmHttpRetry,
-    pub(crate) weather_tool: ConfigBuilderWeatherTool,
     pub(crate) web_search: ConfigBuilderWebSearch,
     pub(crate) http_fetch: ConfigBuilderHttpFetch,
     pub(crate) per_plan_policy: ConfigBuilderPerPlanPolicy,

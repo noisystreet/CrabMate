@@ -1,4 +1,4 @@
-//! 四个出站工具入口：`http_fetch` / `http_request` / `get_weather` / `web_search`。
+//! 出站工具入口：`http_fetch` / `http_request` / `web_search`。
 //!
 //! 原为 `execute_http_tools.inc.rs`，现为真子模块（#1198）。网络闸门与阻塞池封装在
 //! 兄弟模块 [`gate`](super::gate)，本文件只负责各工具的参数解析与调用编排。
@@ -124,58 +124,6 @@ pub(in crate::tool_host::tool_registry::execute) async fn execute_http_request_i
         .unwrap_or_else(|e| e.message)
     })
     .await;
-    (s, None)
-}
-
-pub(in crate::tool_host::tool_registry::execute) async fn execute_get_weather_web(
-    env: &ToolExecEnv<'_>,
-    effective_working_dir: &Path,
-    workspace_is_set: bool,
-    name: &str,
-    args: &str,
-) -> (String, Option<serde_json::Value>) {
-    let cfg = env.cfg;
-    if let Some(out) = dispatch_non_sync_tool_to_docker(
-        env,
-        effective_working_dir,
-        workspace_is_set,
-        crate::cm_names::GET_WEATHER,
-        args,
-        crate::tool_sandbox::write_runner_config_json(cfg.as_ref()),
-    )
-    .await
-    {
-        return out;
-    }
-    let name_in = name.to_string();
-    let weather_timeout = cfg.weather_tool.weather_timeout_secs;
-    let cfg = Arc::clone(cfg);
-    let work_dir = effective_working_dir.to_path_buf();
-    let args_owned = args.to_string();
-    let handle = tokio::task::spawn_blocking(move || {
-        let ctx = tools::tool_context_for(
-            cfg.as_ref(),
-            cfg.command_exec.allowed_commands.as_ref(),
-            work_dir.as_path(),
-        );
-        tools::run_tool(&name_in, &args_owned, &ctx)
-    });
-    let s = match tokio::time::timeout(Duration::from_secs(weather_timeout), handle).await {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            error!(
-                target: "crabmate",
-                "工具执行异常 tool={} error={:?}",
-                name,
-                e
-            );
-            format!("工具执行异常：{:?}", e)
-        }
-        Err(_) => {
-            error!(target: "crabmate", "天气请求超时 tool={}", name);
-            format!("天气请求超时（{} 秒）", weather_timeout)
-        }
-    };
     (s, None)
 }
 

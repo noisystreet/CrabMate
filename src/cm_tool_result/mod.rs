@@ -536,7 +536,9 @@ mod tests {
         assert!(tool_error_retryable_heuristic(Some("http_timeout")));
         assert!(tool_error_retryable_heuristic(Some("timeout")));
         assert!(!tool_error_retryable_heuristic(Some("http_network_error")));
-        assert!(!tool_error_retryable_heuristic(Some("weather_api_error")));
+        assert!(!tool_error_retryable_heuristic(Some(
+            "web_search_api_error"
+        )));
     }
 
     #[test]

@@ -2,7 +2,6 @@
 #[derive(Debug, Clone)]
 pub struct WorkflowConfig {
     pub command_timeout_secs: u64,
-    pub weather_timeout_secs: u64,
     pub web_search_timeout_secs: u64,
     pub web_search_provider: String,
     pub web_search_api_key: String,

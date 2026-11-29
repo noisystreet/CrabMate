@@ -213,9 +213,6 @@ impl ConfigBuilder {
         retry.api_timeout_secs = agent.api_timeout_secs.or(retry.api_timeout_secs);
         retry.api_max_retries = agent.api_max_retries.or(retry.api_max_retries);
         retry.api_retry_delay_secs = agent.api_retry_delay_secs.or(retry.api_retry_delay_secs);
-        self.weather_tool.weather_timeout_secs = agent
-            .weather_timeout_secs
-            .or(self.weather_tool.weather_timeout_secs);
         let ws = &mut self.web_search;
         ws.web_search_timeout_secs = agent.web_search_timeout_secs.or(ws.web_search_timeout_secs);
         ws.web_search_max_results = agent.web_search_max_results.or(ws.web_search_max_results);

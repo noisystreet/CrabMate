@@ -15,6 +15,5 @@ pub(in crate::tool_host::tool_registry::execute) use gate::{
     spawn_blocking_http_tool,
 };
 pub(in crate::tool_host::tool_registry::execute) use tools::{
-    execute_get_weather_web, execute_http_fetch_impl, execute_http_request_impl,
-    execute_web_search_web,
+    execute_http_fetch_impl, execute_http_request_impl, execute_web_search_web,
 };

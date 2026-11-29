@@ -1,15 +1,7 @@
-//! `basic` 族入参：weather / web_search / regex / date / json / env / background jobs / markdown / code_stats / dependency_graph / coverage。
+//! `basic` 族入参：web_search / regex / date / json / env / background jobs / markdown / code_stats / dependency_graph / coverage。
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-/// `weather::run_try` 入参（`city` 与 `location` 二选一，至少 2 字符由 runner 校验）。
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields, default)]
-pub struct GetWeatherArgs {
-    pub city: Option<String>,
-    pub location: Option<String>,
-}
 
 /// `web_search::run_try` 入参。
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

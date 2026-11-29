@@ -7,8 +7,8 @@ pub use agent_config_sections::{
     LongTermMemoryConfig, McpClientConfig, PerPlanPolicyConfig, PermissionConfig,
     RolesPromptsConfig, SessionUiConfig, SessionWorkspaceChangelistConfig, SkillsConfigSection,
     SubagentConfig, SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig,
-    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WeatherToolConfig,
-    WebApiConfig, WebSearchConfigSection, WorkspaceRootsConfig,
+    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig,
+    WebSearchConfigSection, WorkspaceRootsConfig,
 };
 
 pub use crate::cm_types::llm_config::{
@@ -247,7 +247,6 @@ pub struct AgentConfig {
     pub llm_sampling: LlmSamplingConfig,
     pub llm_vendor_flags: LlmVendorFlagsConfig,
     pub llm_http_retry: LlmHttpRetryConfig,
-    pub weather_tool: WeatherToolConfig,
     pub web_search: WebSearchConfigSection,
     pub http_fetch: HttpFetchConfigSection,
     pub per_plan_policy: PerPlanPolicyConfig,

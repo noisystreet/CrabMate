@@ -259,7 +259,6 @@ mod tests {
             cfg: None,
             codebase_semantic_host: None,
             command_max_output_len: 30_000,
-            weather_timeout_secs: 0,
             allowed_commands: &[],
             working_dir: root,
             path_scope: crate::cm_types::PathScope::SessionRoot,

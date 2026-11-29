@@ -12,7 +12,7 @@ Default settings are merged from seven embedded TOML fragments under **`config/`
     **`GET /workspace/profile`**);
   **`tools`** **`[agent]`** covers **`run_command`** allowlist/timeouts/working dir, **`tool_message_*`**,
     **`read_file_turn_cache_*`**, **`test_result_cache_*`**, **`session_workspace_changelist_*`**,
-    **`codebase_semantic_*`** (the **`codebase_semantic_search`** tool), weather/search/**`http_fetch_*`**, **`tool_call_explain_*`**, **`mcp_*`**, etc.;
+    **`codebase_semantic_*`** (the **`codebase_semantic_search`** tool), search/**`http_fetch_*`**, **`tool_call_explain_*`**, **`mcp_*`**, etc.;
   **`sandbox`** is **SyncDefault Docker** **`sync_default_tool_sandbox_*`**; **`planning`** is planning/reflection/orchestration;
     **`memory`** is **`long_term_memory_*`**. A separate embedded catalog **`config/llm_vendors.toml`** (not merged into **`[agent]`**)
     lists OpenAI-compatible vendor matchers, common **`models`**, and outbound capabilities (`fold_system_into_user`, `image_url_content_parts`,
@@ -643,7 +643,7 @@ Max “please rewrite” user injections when the plan is invalid; when exhauste
 ### Modes
 
 - **`none` (default)**: **`SyncDefault`** and **`run_command`** run on host **`spawn_blocking`**.
-- **`docker`**: After allowlist/approval on host, **SyncDefault**, **`run_command`**, **`run_executable`**, **`get_weather`**, **`web_search`**,
+- **`docker`**: After allowlist/approval on host, **SyncDefault**, **`run_command`**, **`run_executable`**, **`web_search`**,
   **`http_fetch`**, **`http_request`** run in ephemeral containers via **bollard** (like `docker run --rm -i`): workspace at **`/workspace`**,
   read-only host **`crabmate`** at **`/crabmate`**, internal **`crabmate tool-runner-internal`**. **`workflow_execute`** and **`mcp__*`** stay on host.
 
@@ -684,7 +684,7 @@ Env: `CM_SYNC_DEFAULT_TOOL_SANDBOX_MODE`, `CM_SYNC_DEFAULT_TOOL_SANDBOX_DOCKER_I
 ### Network
 
 - **Empty network**: **`none`**—no egress (local tools only).
-- **`bridge`** (etc.): outbound for weather/search/http tools—use carefully on untrusted workspaces.
+- **`bridge`** (etc.): outbound for search/http tools—use carefully on untrusted workspaces.
 
 ### Timeout & user
 
@@ -890,7 +890,7 @@ The `/btw` side-channel reuses the same readonly compaction path (`prepare_reado
 
 ## Readonly tool parallelism (`parallel_readonly_tools_max`)
 
-Caps concurrent readonly tools: eligible batch includes **`SyncDefault`**, **`http_fetch`** (GET/HEAD), **`get_weather`**,
+Caps concurrent readonly tools: eligible batch includes **`SyncDefault`**, **`http_fetch`** (GET/HEAD),
   **`web_search`** (not **`http_request`**, **`run_command`**, MCP). Build-lock tools (**`cargo_*`**, **`npm_*`**) force serial batch.
 
 ## HTTP client

@@ -700,10 +700,6 @@ async fn dispatch_tool_inner(p: &mut DispatchToolParams<'_>) -> ToolRunOutcome {
                 .await,
             )
         }
-        HandlerId::GetWeather => wrap(
-            execute_get_weather_web(&env, effective_working_dir, workspace_is_set, name, args)
-                .await,
-        ),
         HandlerId::WebSearch => wrap(
             execute_web_search_web(&env, effective_working_dir, workspace_is_set, name, args).await,
         ),

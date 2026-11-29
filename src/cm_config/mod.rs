@@ -80,8 +80,8 @@ pub use types::{
     McpClientConfig, PerPlanPolicyConfig, PermissionConfig, RolesPromptsConfig, ScheduledAgentTask,
     SessionUiConfig, SessionWorkspaceChangelistConfig, SkillsConfigSection,
     SyncDefaultToolSandboxMode, SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig,
-    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WeatherToolConfig,
-    WebApiConfig, WebSearchConfigSection, WebSearchProvider, WorkspaceRootsConfig,
+    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig,
+    WebSearchConfigSection, WebSearchProvider, WorkspaceRootsConfig,
 };
 
 /// 进程内共享的 [`AgentConfig`]（`serve` / `repl` / `chat` / `bench`）；热重载时 `write` 更新，回合开始时 `read`+`clone` 得快照传入 `run_agent_turn`。
@@ -464,8 +464,6 @@ mod hot_reload_tests {
         let mut src = dst.clone();
         src.llm.model = "hot-reload-model-snapshot".to_string();
         src.session_ui.max_message_history = src.session_ui.max_message_history.saturating_add(3);
-        src.weather_tool.weather_timeout_secs =
-            src.weather_tool.weather_timeout_secs.saturating_add(11);
         src.conversation_persistence.conversation_store_sqlite_path =
             "/tmp/ignored_on_hot_reload.sqlite".to_string();
         apply_hot_reload_config_subset(&mut dst, &src);
@@ -477,10 +475,6 @@ mod hot_reload_tests {
         assert_eq!(
             dst.session_ui.max_message_history,
             src.session_ui.max_message_history
-        );
-        assert_eq!(
-            dst.weather_tool.weather_timeout_secs,
-            src.weather_tool.weather_timeout_secs
         );
     }
 
