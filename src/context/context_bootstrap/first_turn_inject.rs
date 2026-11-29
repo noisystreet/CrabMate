@@ -66,8 +66,8 @@ pub fn build_first_turn_user_context_markdown(
             .project_dependency_brief_inject_max_chars,
     );
     // 运行时环境快照（#1526）**不在这里注入**：A1b 起改由 `prepare_messages_for_model`
-    // 每轮刷新（见 `runtime_env_snapshot::sync_runtime_env_snapshot_user_message`）。
-    // 首轮若仍内嵌一份，会与每轮那条并存；而内嵌的那份随「首轮工作区画像」持久化、永不更新。
+    // 注入、且**内容变化才重建**（见 `runtime_env_snapshot::sync_runtime_env_snapshot_user_message`）。
+    // 首轮若仍内嵌一份，会与注入那条并存；而内嵌的那份随「首轮工作区画像」持久化、永不更新。
     if !want_dep && memory_snippet.is_none() && living_snippet.is_none() {
         return None;
     }
@@ -120,7 +120,7 @@ mod tests {
     use super::*;
 
     /// 回归守卫：运行时环境快照**不再**进首轮合并正文（`#1526` A1b 起改由
-    /// `prepare_messages_for_model` 每轮刷新）。内嵌一份会与每轮那条并存，
+    /// `prepare_messages_for_model` 注入、内容变化才重建）。内嵌一份会与注入那条并存，
     /// 且它会随「首轮工作区画像」持久化、永不更新。
     #[test]
     fn env_snapshot_no_longer_rides_on_first_turn() {

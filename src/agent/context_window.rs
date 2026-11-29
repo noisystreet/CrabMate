@@ -721,7 +721,7 @@ pub struct PrepareMessagesForModelHooks<'a> {
     pub workspace_changelist: Option<&'a crate::workspace::changelist::WorkspaceChangelist>,
     /// `#1455` B 步：跨回合任务状态摘要（`render_task_brief` 的产物，`None` = 不注入）。
     pub paused_task_brief: Option<&'a str>,
-    /// `#1526` A1b：本会话工作区根（每轮刷新的运行时环境快照用）；`None` = 不带路径信息。
+    /// `#1526` A1b：本会话工作区根（运行时环境快照用）；`None` = 不带路径信息。
     pub workspace_root: Option<&'a std::path::Path>,
     /// `#1526` A1b：本会话**实际生效**的权限等级（可能被角色 / 上限钳制）。
     /// `None` 时快照回退到 `cfg.permission.permission_level`（进程默认）。
@@ -768,9 +768,11 @@ pub async fn prepare_messages_for_model(
         messages,
         hooks.paused_task_brief,
     );
-    // `#1526` A1b：运行时环境快照。与变更集 / 任务摘要同一位置、同一刷新节奏，
-    // 因此同样计入本轮 token 预算（在 `finalize_token_budget_compaction` 之前）。
+    // `#1526` A1b：运行时环境快照。与变更集 / 任务摘要同一位置，因此同样计入本轮 token 预算
+    // （在 `finalize_token_budget_compaction` 之前）。
     //
+    // 但**刷新节奏不同**：它只在正文内容变化时重建，未变则原地保留——每轮都 push 会把它顶到
+    // 消息末尾，模型当成「最新一条用户发言」，每轮先回一句「快照已收到」再干活。
     // 关闭时这个函数**仍会**剥掉旧条，不能提前 return 跳过它（#1475 的坑）。
     crate::context::context_bootstrap::runtime_env_snapshot::sync_runtime_env_snapshot_user_message(
         messages,

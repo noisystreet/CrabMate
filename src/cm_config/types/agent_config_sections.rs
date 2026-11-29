@@ -344,7 +344,8 @@ pub struct ContextBootstrapInjectConfig {
     pub project_profile_inject_max_chars: usize,
     pub project_dependency_brief_inject_enabled: bool,
     pub project_dependency_brief_inject_max_chars: usize,
-    /// 首轮注入运行时环境快照（OS/arch、工作区根、cwd、工具链版本、日期、权限等级）——#1526 A1a。
+    /// 注入运行时环境快照（OS/arch、工作区根、cwd、允许根数、工具链版本、权限等级）——`#1526`。
+    /// 注入点在 `prepare` 阶段，正文**内容变化时**才重建（A1a 首轮注入已废弃）。
     pub runtime_env_snapshot_enabled: bool,
     /// 快照正文上限（`0` = 关闭；与 `_enabled` 构成双闸，同其它注入项）。
     pub runtime_env_snapshot_max_chars: usize,
