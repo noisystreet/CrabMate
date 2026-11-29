@@ -103,9 +103,9 @@ Rust 写的 AI Agent，调用 **OpenAI 兼容** `chat/completions` 后端（Deep
 | Area | Entry points | Focus |
 |------|--------------|-------|
 | Workspace switching & paths | `src/web/workspace/`, `src/cm_tool_fs/path.rs`, `src/cm_tool_fs/fs.rs`, `src/cm_tools/tools/file/path.rs` | Normalization, no unauthorized arbitrary directories, `..` / symlink handling; Linux already uses `openat2` `RESOLVE_IN_ROOT` on some paths — residual TOCTOU is documented in `path_workspace` / `workspace_fs` and must not be softened. |
-| Command execution | `src/tools/command.rs`, allowlist config, `run_command` in `tool_registry` | Allowlisted commands only; `..` / absolute-path argument rejections stay as-is unless intentionally changed *and* documented. |
-| HTTP fetching | `src/tools/http_fetch.rs`, `http_fetch` / `http_request`, `http_fetch_allowed_prefixes` | Conservative prefixes; approval semantics for unmatched URLs (including the `http_request` METHOD key) must match the docs. |
-| File read/write tools | `src/tools/file.rs` and friends | `resolve_for_read` / `resolve_for_write` semantics must not be bypassed. |
+| Command execution | `src/cm_tools/tools/command/`, allowlist config, `run_command` in `tool_registry` | Allowlisted commands only; `..` / absolute-path argument rejections stay as-is unless intentionally changed *and* documented. |
+| HTTP fetching | `src/cm_tools/tools/http_fetch/`, `http_fetch` / `http_request`, `http_fetch_allowed_prefixes` | Conservative prefixes; approval semantics for unmatched URLs (including the `http_request` METHOD key) must match the docs. |
+| File read/write tools | `src/cm_tools/tools/file/` and friends | `resolve_for_read` / `resolve_for_write` semantics must not be bypassed. |
 
 **不要**用弱化注释或文档里的安全说明掩盖未缓解的路径；已知缺口记在 `docs/待办清单.md`。
 
@@ -132,18 +132,19 @@ Rust 写的 AI Agent，调用 **OpenAI 兼容** `chat/completions` 后端（Deep
 
 - **路由与请求体**：`src/lib.rs` 的 `/chat`、`/chat/stream` 及其 JSON 字段。
 - **SSE 线协议**：`src/cm_sse_protocol/`（根重导出 `crate::sse`）、`SSE_PROTOCOL_VERSION`、payload 类型、错误码、`data:` 分帧。
-  权威表 `docs/SSE协议.md`，对齐 Client 的 `parser_v2.rs` / `sse_dispatch/types.rs`。
-- **`sse/line.rs`（`classify_agent_sse_line`）故意没有生产消费者**——它是单实现语义的锚点，**不要**当死代码清理；
+  权威表 `docs/SSE协议.md`，对齐 Client 仓的 `frontend/src/api/chat_stream/sse_parser.rs`（`parser_v2` 模块）
+  / `frontend/src/sse_dispatch/mod.rs`。
+- **`src/cm_sse_protocol/sse/line.rs`（`classify_agent_sse_line`）故意没有生产消费者**——它是单实现语义的锚点，**不要**当死代码清理；
   要么与 Web 消费者保持一致，要么在代码注释与 `docs/SSE协议.md` 两处写明有意分歧。
-- 字段增删改名 ⇒ serde 类型 + Client `parser_v2.rs` + `sse_dispatch/types.rs` + 协议文档；控制面分发顺序或新顶层键 ⇒
-  `control_classify.rs` + `fixtures/sse_ag_ui_golden.jsonl` + Client `parser_v2.rs`，并跑
+- 字段增删改名 ⇒ serde 类型 + Client `parser_v2`（`sse_parser.rs`）+ `frontend/src/sse_dispatch/mod.rs` + 协议文档；
+  控制面分发顺序或新顶层键 ⇒ `control_classify.rs` + `fixtures/sse_ag_ui_golden.jsonl` + Client `parser_v2`，并跑
   `cargo test --lib golden_ag_ui_classify_matches_expected`（及 Client 仓对应 golden）。新错误码 ⇒ 前端展示 / 重试路径，
   且响应体不得含密钥。
 - **本仓没有 `frontend/` 源码**：UI 检查在 Client 仓（`make frontend-check` / `make frontend`），契约钉 `client-contract-v*`。
 
 ### 4.9 工具注册 / Tool registry (`src/cm_tools/`)
 
-- **Args 与 spec 同源**（#1157 已迁移）：`cm_tool_registry/param_types/` 写 Args（`Deserialize + JsonSchema`），
+- **Args 与 spec 同源**（#1157 已迁移）：`src/cm_tool_registry/param_types/` 写 Args（`Deserialize + JsonSchema`），
   `specs/*.inc.rs` 用 `builtin_tool!` 声明一行，执行体是 `src/cm_tools/tools/runners.rs` 的 `runner_*` 薄包装。别再手抄 `ToolSpec` 的 `parameters`。
 - **`name` 必须用 `src/cm_names.rs`（`crate::cm_names`）的常量（绝不写字面量）并同时加进 `tool_names::ALL`**——
   `all_tool_names_match_specs` 会拦住漏加。同步 `README.md` + `docs/工具说明.md`。
@@ -168,7 +169,7 @@ D2.2 之后同进程 `chat` / `repl` / `tui` 已硬删。现存面：本仓运�
 - 每加一个能力先判断是否**天生只属于一个面**；**不是**就让 ops CLI / `crabmate-tui` / Web 都能到达（差异只在交互与呈现）。
 - **是**天生的可以只做一个面，但**数据模型、工具执行与配置键仍属共享层**（`agent/`、契约类型），以便其余面接入。
 - 与 UI 无关的规则放可复用模块（`agent/`、`types`、`sse::protocol`、`tool_registry`、`runtime/` 非 UI 部分）；
-  session / export 形状已在 `runtime/workspace_session`、`runtime/chat_export`，扩展同一套契约。
+  session / export 形状已在 `src/runtime/workspace_session.rs`、`src/cm_chat_export/`，扩展同一套契约。
 
 ## 5. Git 与 GitHub 协作 / Git & GitHub flow
 
