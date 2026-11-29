@@ -104,19 +104,20 @@ fn runtime_refreshed_strip_removes_paused_brief() {
     assert_eq!(messages.len(), 1, "落盘剥离后不应残留注入条");
 }
 
-/// 探针（`#1526` A1b 前置）：运行时刷新类注入**必须**出现在出站 body 里。
+/// 回归守卫（原 `#1526` A1b 探针；2026-11 修复后解除 `#[ignore]`）：
+/// 暂停任务摘要**必须**出现在出站 body 里，同时落盘前仍被剥离。
 ///
-/// `messages_for_api_stripping_reasoning_skip_ui_separators` 的 filter 里有
-/// `!is_runtime_refreshed_injection(m)`，而出站唯一路径
-/// （`cm_llm::api::stream_chat` → `conversation_messages_to_vendor_body`）必过它。
-/// 若本断言失败，说明注入条「进得了 messages、进不了请求体」，
-/// 那么任何照此范式新增的同类注入（含 A1b 运行时环境快照）都对模型无效。
+/// **修复前**：出站 filter 直接套 `!is_runtime_refreshed_injection(m)`，而暂停摘要按设计
+/// 登记在该集合里（`docs/design/agent_autonomy_enhancement.md` §L2 B 步
+/// 「暂停摘要注入（≤800 字符、运行时刷新、不落盘）」），于是出现
+/// 「进得了 messages、进不了请求体」——`#1386` L2 的 B/C 两步对模型静默失效。
 ///
-/// **实测结论（2026-11 核对）**：本断言**当前为红**——body 只剩 `["s", "hi"]`，
-/// 注入条整条消失（不是被 normalize 合并）。故先 `#[ignore]`，避免把已知缺陷带进 CI；
-/// 等注入宿主方案定稿（改成「UI 隐藏 + 落盘剥离、但不登记 runtime_refreshed」，
-/// 或调整出站 filter）后去掉 `#[ignore]`，即成为回归守卫。
-#[ignore = "已知缺陷：runtime_refreshed 注入被出站 filter 整体剔除（#1526 A1b 决策中）"]
+/// **修复**：出站改判
+/// [`crate::cm_types::server_injected_user::is_excluded_from_vendor_body`]（刷新型的**子集**），
+/// `is_runtime_refreshed_injection` 的成员**保持不变**——因此落盘剥离、以及
+/// 「找最后一条真实用户发言」（LTM 检索 / 经验沉淀）两处语义都不受影响。
+///
+/// 落盘侧由同文件 `runtime_refreshed_strip_removes_paused_brief` 另行钉住。
 #[test]
 fn probe_runtime_refreshed_injection_reaches_vendor_body() {
     let mut messages = vec![
