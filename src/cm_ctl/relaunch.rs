@@ -31,7 +31,8 @@ pub(crate) fn args_from_record(
 ) -> UpArgs {
     UpArgs {
         name: rec.name.clone(),
-        // 记录里没有工作区 = 该实例本来就是待绑定态，重启后仍是待绑定（不回填，见 #1183 §2 ②）。
+        // 记录为空 = 待绑定；运行期绑定已由 `ops::restart_record` 从实例目录的
+        // `.workspace-bound` 读回（#1183 §2 ②），这里只消费结果。
         workspace: rec.workspace.clone(),
         serve_config: resolved
             .and_then(|r| r.serve_config.clone())

@@ -157,6 +157,9 @@ pub async fn workspace_set_handler(
 pub(crate) async fn apply_workspace_override(http: &AppStateHttpCore, path_str: &str) {
     let mut guard = http.workspace_override.write().await;
     *guard = Some(path_str.to_string());
+    // ctl 拉起的实例：把绑定值落盘，restart / supervise 才能恢复（见 `binding`）。
+    // 在放锁前写：同一实例的绑定写入按请求顺序串行，不会出现内存与文件不一致。
+    super::binding::persist(path_str).await;
     drop(guard);
     if path_str.trim().is_empty() {
         let default_ws = {
@@ -207,6 +210,7 @@ async fn set_workspace_from_raw_path(
     // None 表示“从未设置过”；Some("") 表示“显式选择默认目录”；Some("...") 表示指定路径（存规范绝对路径）
     if raw.is_empty() {
         *guard = Some(String::new());
+        super::binding::persist("").await;
         drop(guard);
         let default_ws = {
             let cfg = http.cfg.read().await;
@@ -233,6 +237,7 @@ async fn set_workspace_from_raw_path(
     let path_str = canon.display().to_string();
     drop(cfg);
     *guard = Some(path_str.clone());
+    super::binding::persist(&path_str).await;
     drop(guard);
     crate::web::sync_chat_runtime_paths_for_workspace(http, std::path::Path::new(&path_str)).await;
     Ok(Json(serde_json::json!({ "ok": true, "path": path_str })))

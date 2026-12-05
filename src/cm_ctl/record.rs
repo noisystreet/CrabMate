@@ -4,7 +4,7 @@
 //! 应消费 `ctl ls --json`，状态文件只用于断线后仍可读（ctl 未运行时也能看到上次状态）。
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -250,6 +250,35 @@ pub fn remove(path: &Path) -> Result<(), CtlError> {
     }
 }
 
+/// 运行时工作区绑定的文件名（落在实例 home 下）。
+///
+/// 状态记录只在启动时写一次 `workspace`；「声明省略 workspace ⇒ 待绑定」的实例，
+/// 运行期 client 绑定/复位的值只有子 serve 知道。把它写回实例目录，`restart` 与
+/// `supervise` 重建启动规格时才能恢复，而不是把用户选过的目录丢掉。
+pub const WORKSPACE_BINDING_FILE: &str = ".workspace-bound";
+
+/// 实例 home 下的工作区绑定文件路径。
+pub fn workspace_binding_path(home: &Path) -> PathBuf {
+    home.join(WORKSPACE_BINDING_FILE)
+}
+
+/// 读取运行时绑定的工作区（JSON 字符串）；缺失或损坏一律视为「未绑定」。
+pub fn read_workspace_binding(home: &Path) -> Option<String> {
+    let bytes = fs::read(workspace_binding_path(home)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// 删除绑定文件（`prune` 回收记录时用）；不存在也算成功。
+pub fn remove_workspace_binding(home: &Path) {
+    let path = workspace_binding_path(home);
+    if let Err(e) = fs::remove_file(&path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        // 删不掉就可能让同名实例重建时读回旧绑定，至少留下可定位的告警。
+        log::warn!("删除工作区绑定失败 path={} err={e}", path.display());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +360,32 @@ mod tests {
         let s = serde_json::to_string(&rec).expect("序列化");
         assert!(s.contains("\"stopped\""));
         assert!(!rec.wants_running());
+    }
+
+    #[test]
+    fn workspace_binding_roundtrip_and_removal() {
+        let dir = tempdir("binding");
+        assert_eq!(read_workspace_binding(&dir), None, "缺失时视为未绑定");
+
+        let path = workspace_binding_path(&dir);
+        fs::write(&path, serde_json::to_vec("/tmp/proj").expect("序列化")).expect("写绑定");
+        assert_eq!(read_workspace_binding(&dir).as_deref(), Some("/tmp/proj"));
+
+        // 空字符串是合法值（client 复位到默认目录），不能被当成「未绑定」。
+        fs::write(&path, serde_json::to_vec("").expect("序列化")).expect("写空绑定");
+        assert_eq!(read_workspace_binding(&dir).as_deref(), Some(""));
+
+        remove_workspace_binding(&dir);
+        assert_eq!(read_workspace_binding(&dir), None);
+        remove_workspace_binding(&dir); // 幂等
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_workspace_binding_is_ignored() {
+        let dir = tempdir("binding");
+        fs::write(workspace_binding_path(&dir), b"not-json").expect("写坏文件");
+        assert_eq!(read_workspace_binding(&dir), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -202,7 +202,7 @@ fn step_for_decl(
     profiles_file: &ProfilesFile,
     profiles_path: &Path,
 ) -> Result<Step, CtlError> {
-    let workspace = decl.workspace_path()?.map(|p| p.display().to_string());
+    let declared_workspace = decl.workspace_path()?.map(|p| p.display().to_string());
     // profile 在**计划阶段**就解析：引用不到立刻报错，而不是等到 spawn 才发现
     let resolved = match decl.profile.as_deref() {
         Some(profile) => Some(profiles::resolve(
@@ -225,13 +225,17 @@ fn step_for_decl(
         return start_step(
             name,
             decl,
-            workspace.as_deref(),
+            declared_workspace.as_deref(),
             None,
             resolved.as_ref(),
             false,
             "尚无实例记录".to_string(),
         );
     };
+
+    // 声明省略 workspace（待绑定）时沿用记录里的实际绑定；`query::ls` 已从实例 home
+    // 的绑定文件回填，故客户端运行期绑定/复位的值不会被收敛重置。
+    let workspace = declared_workspace.as_deref().or(rec.workspace.as_deref());
 
     // 用户显式 `down` 过的实例：声明不得越过用户意图把它拉起来
     if rec.desired_state == DesiredState::Stopped {
@@ -255,7 +259,7 @@ fn step_for_decl(
         return start_step(
             name,
             decl,
-            workspace.as_deref(),
+            workspace,
             rec.port,
             resolved.as_ref(),
             true,
@@ -273,7 +277,7 @@ fn step_for_decl(
     start_step(
         name,
         decl,
-        workspace.as_deref(),
+        workspace,
         rec.port,
         resolved.as_ref(),
         true,

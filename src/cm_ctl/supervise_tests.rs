@@ -77,6 +77,69 @@ fn declared_without_record_plans_start() {
 }
 
 #[test]
+fn pending_declaration_uses_persisted_workspace() {
+    let tmp = tempdir("pending_ws");
+    let ctx = ctx_at(&tmp);
+    ctx.paths.ensure_dirs().expect("建目录");
+
+    let mut rec = InstanceRecord::new("a");
+    rec.state = InstanceState::Stopped;
+    rec.workspace = None; // 待绑定：记录里没有工作区
+    let path = ctx.paths.record_path("a").expect("记录路径");
+    record::write_atomic(&path, &rec).expect("写记录");
+
+    let home = ctx.paths.instance_home("a");
+    std::fs::create_dir_all(&home).expect("建实例目录");
+    std::fs::write(record::workspace_binding_path(&home), br#""/tmp/bound""#).expect("写绑定");
+
+    let mut d = decl("", true, Some(8080));
+    d.workspace = None; // 声明也省略 workspace
+    let steps = plan(&ctx, &file_with(&[("a", d)])).expect("计划");
+    match &steps[0] {
+        Step::Start { spec, .. } => {
+            assert_eq!(
+                spec.workspace.as_deref(),
+                Some("/tmp/bound"),
+                "收敛应沿用运行期绑定的工作区"
+            );
+        }
+        other => panic!("期望 Start，实际 {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// 记录里有启动值、绑定文件更新时，声明省略 workspace 的收敛必须用绑定值。
+#[test]
+fn declaration_without_workspace_prefers_binding_over_record() {
+    let tmp = tempdir("pending_ws_override");
+    let ctx = ctx_at(&tmp);
+    ctx.paths.ensure_dirs().expect("建目录");
+
+    let mut rec = InstanceRecord::new("a");
+    rec.state = InstanceState::Stopped;
+    rec.workspace = Some("/a".to_string()); // 启动值
+    let path = ctx.paths.record_path("a").expect("记录路径");
+    record::write_atomic(&path, &rec).expect("写记录");
+
+    let home = ctx.paths.instance_home("a");
+    std::fs::create_dir_all(&home).expect("建实例目录");
+    std::fs::write(record::workspace_binding_path(&home), br#""/b""#).expect("写绑定");
+
+    let mut d = decl("", true, Some(8080));
+    d.workspace = None; // 声明也省略 workspace
+    let steps = plan(&ctx, &file_with(&[("a", d)])).expect("计划");
+    match &steps[0] {
+        Step::Start { spec, .. } => assert_eq!(
+            spec.workspace.as_deref(),
+            Some("/b"),
+            "运行期绑定应优先于记录里的启动值"
+        ),
+        other => panic!("期望 Start，实际 {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
 fn cli_owned_instance_outside_declarations_is_never_stopped() {
     // 关键安全断言：删声明不得杀掉人工 up 的实例
     let tmp = tempdir("keep_cli");
