@@ -632,29 +632,40 @@ fn finish_stopped(path: &Path, rec: &mut InstanceRecord) -> Result<(), CtlError>
 /// 不顺延，见那里的注释），于是合法重启会被自己上一代还没消失的进程挡下。
 const PORT_RELEASE_BUDGET: Duration = Duration::from_secs(5);
 
-/// 等到 `port` 真的可绑定；超时才报 `port_in_use`。
-fn wait_port_released(name: &str, port: u16, budget: Duration) -> Result<(), CtlError> {
-    let deadline = std::time::Instant::now() + budget;
-    loop {
-        if PortPool::is_free(port) {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(CtlError::conflict(
-                "port_in_use",
-                format!(
-                    "实例 {name} 已停止，但端口 {port}（127.0.0.1）在 {}s 内仍未释放；\
-                     请稍后重试 `crabmatectl restart {name}`",
-                    budget.as_secs()
-                ),
-            ));
-        }
-        std::thread::sleep(POLL);
-    }
+/// 重启起点：有记录就用记录；没有记录（从未启动 / 已 prune）则必须有声明，
+/// 返回一份空白记录让 [`super::relaunch::plan_restart`] 走「按声明重建」分支。
+fn restart_record(ctx: &Ctx, name: &str, path: &Path) -> Result<(InstanceRecord, bool), CtlError> {
+    let Some(rec) = record::read_optional(path)? else {
+        // 没有记录 = 从未启动：规格只能来自声明，声明也没有才算不存在。
+        super::relaunch::ensure_declared(&ctx.paths.instances_file(), name)?;
+        return Ok((InstanceRecord::new(name), true));
+    };
+    Ok((rec, false))
 }
 
-/// 重启：**优先按声明**重建启动规格，记录只作未声明实例的回落；先 down 再 up。
+/// 声明在 `ensure_declared` 与读声明之间消失/损坏时，回落出来的空规格不能用来起实例。
+fn ensure_fresh_plan_from_declaration(
+    ctx: &Ctx,
+    name: &str,
+    starting_fresh: bool,
+    declared: bool,
+) -> Result<(), CtlError> {
+    if starting_fresh && !declared {
+        return Err(CtlError::general(
+            "instance_not_found",
+            format!(
+                "实例 {name} 的声明在启动前消失或不可用；请检查 {}",
+                ctx.paths.instances_file().display()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// 重启：**优先按声明**重建启动规格，记录只作未声明实例的回落；有记录时先 down 再 up。
 ///
+/// 没有状态记录时等价于 `start`（与 `systemctl restart` 对未运行单元的行为一致）：
+/// 只要声明存在就按声明直接拉起，只有「既无记录也无声明」才报 `instance_not_found`。
 /// 规格为什么必须按声明重建、以及记录这一路的 env 为什么恢复不了，见
 /// [`super::relaunch::plan_restart`] 与 `docs/命令行与路由.md` 关键语义第 14 条。
 pub fn restart(
@@ -665,12 +676,7 @@ pub fn restart(
 ) -> Result<UpOutcome, CtlError> {
     paths::validate_name(name)?;
     let path = ctx.record_path(name)?;
-    let Some(rec) = record::read_optional(&path)? else {
-        return Err(CtlError::general(
-            "instance_not_found",
-            format!("实例 {name} 不存在；请先 `crabmatectl start {name} ...`"),
-        ));
-    };
+    let (rec, starting_fresh) = restart_record(ctx, name, &path)?;
     // 规格必须在 `down` **之前**算完：声明里若出现敏感 env 或坏 profile 名，宁可这次
     // 什么都不做，也别先把实例停掉再报错。
     let plan = super::relaunch::load_restart_plan(
@@ -679,14 +685,35 @@ pub fn restart(
         &ctx.paths.profiles_file(),
         timeout,
     )?;
+    ensure_fresh_plan_from_declaration(ctx, name, starting_fresh, plan.declared)?;
+    execute_restart(ctx, name, starting_fresh, grace, plan)
+}
 
-    down(ctx, name, grace)?;
-    // 端口不随 `down` 同步归还（见 [`PORT_RELEASE_BUDGET`]）：这里必须先等到它真的空闲，
-    // 否则 `up` 的显式端口预检会把刚停掉的自己判成 `port_in_use`。
-    if let Some(port) = plan.args.port {
-        wait_port_released(name, port, PORT_RELEASE_BUDGET)?;
+/// 执行一次重启（或首次启动）：有旧记录先 `down` 并等端口让出，随后 `up`，最后补提示。
+fn execute_restart(
+    ctx: &Ctx,
+    name: &str,
+    starting_fresh: bool,
+    grace: Duration,
+    plan: super::relaunch::RestartPlan,
+) -> Result<UpOutcome, CtlError> {
+    if !starting_fresh {
+        down(ctx, name, grace)?;
+        // 端口不随 `down` 同步归还（见 [`PORT_RELEASE_BUDGET`]）：这里必须先等到它真的空闲，
+        // 否则 `up` 的显式端口预检会把刚停掉的自己判成 `port_in_use`。
+        if let Some(port) = plan.args.port {
+            readiness::wait_port_released(name, port, PORT_RELEASE_BUDGET)?;
+        }
     }
     let mut out = up(ctx, &plan.args)?;
+    // 极端竞态：`restart_record` 与 `up` 之间别的 ctl 起好了同名实例并被复用，
+    // 此时「此前没有运行记录」不成立。
+    if starting_fresh && !out.already_running {
+        out.warnings.insert(
+            0,
+            format!("实例 {name} 此前没有运行记录：本次按 instances.toml 的声明直接启动"),
+        );
+    }
     out.warnings.extend(plan.notes);
     Ok(out)
 }
@@ -831,32 +858,6 @@ mod tests {
             "错误信息应点出端口号，便于定位：{}",
             err.message
         );
-        drop(held);
-    }
-
-    /// `down` 之后端口未必立刻归还（SIGKILL 与内核关 socket 是异步的）：必须*等*，
-    /// 而不是探一次就放弃。CI 上 `socket_status_and_restart_drive_a_lane` 曾因此偶发
-    /// `port_in_use`。
-    #[test]
-    fn wait_port_released_waits_for_the_holder_to_vanish() {
-        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("绑定随机端口");
-        let port = held.local_addr().expect("取本地地址").port();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(250));
-            drop(held);
-        });
-        wait_port_released("x", port, Duration::from_secs(5)).expect("占用解除后应等到空闲");
-    }
-
-    /// 占用一直不解除：等满预算后仍要给出 `port_in_use`（带端口号，便于定位）。
-    #[test]
-    fn wait_port_released_times_out_with_port_in_use() {
-        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("绑定随机端口");
-        let port = held.local_addr().expect("取本地地址").port();
-        let err = wait_port_released("x", port, Duration::from_millis(200))
-            .expect_err("占用一直不解除应报错");
-        assert_eq!(err.error_code, "port_in_use");
-        assert!(err.message.contains(&port.to_string()), "{}", err.message);
         drop(held);
     }
 

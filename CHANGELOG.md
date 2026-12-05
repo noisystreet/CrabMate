@@ -105,6 +105,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`crabmatectl restart` now starts a declared instance that has never been started.** A missing state
+  record used to fail with `instance_not_found` and pointed at `start`, which required repeating
+  `--workspace`; `restart` now rebuilds the spec from `instances.toml` and launches it, matching
+  `systemctl restart` semantics for an inactive unit. Only "no record *and* no declaration" still fails
+  with `instance_not_found`. Instances started this way are recorded as `cli`-owned.
 - **`delegate_task` is now enabled by default (`subagent_enabled` defaults to `true`).** The bounded read-only
   sub-agent shipped off-by-default, which in practice meant most deployments never reached it. Flipping the
   default is **not** a widening of the permission surface: sub-tasks can only use the `is_readonly_tool` subset,

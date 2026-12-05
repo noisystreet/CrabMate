@@ -4,6 +4,7 @@
 //! 拆测试是保持该上限的手段；测试路径仍是 `cm_ctl::run::tests`。
 
 use super::*;
+use crate::cm_ctl::ops;
 use crate::cm_ctl::paths::CtlPaths;
 use crate::cm_ctl::port_pool::PortPool;
 use crate::cm_ctl::supervise::{StartSpec, Step, plan};
@@ -276,6 +277,40 @@ fn ensure_declared_rejects_unknown_name() {
     let e = ensure_declared(&decl, Some("nope")).expect_err("应报错");
     assert_eq!(e.error_code, "not_declared");
     assert!(e.message.contains("nope"), "{}", e.message);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 无记录但声明存在：`ops::restart` 退化为「按声明启动」，不再要求先 `start`。
+/// 用不存在的 workspace 让 `up` 在 spawn 前失败（`bad_workspace`），不必真拉起 serve。
+#[test]
+fn restart_without_record_starts_from_declaration() {
+    let dir = std::env::temp_dir().join(format!(
+        "cm_ctl_restart_declared_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    let ctx = ctx_at(&dir);
+    let decl = dir.join("config").join("instances.toml");
+    std::fs::write(&decl, "[instances.fresh]\nworkspace = \"/nonexistent\"\n").expect("写声明");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&decl, std::fs::Permissions::from_mode(0o600)).expect("权限");
+
+    let e = ops::restart(
+        &ctx,
+        "fresh",
+        Duration::from_millis(50),
+        Duration::from_millis(100),
+    )
+    .expect_err("workspace 不存在应在 up 前被拒绝");
+    assert_eq!(
+        e.error_code, "bad_workspace",
+        "不该是 instance_not_found：{e:?}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

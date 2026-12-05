@@ -58,6 +58,11 @@ pub(crate) fn args_from_record(
 #[derive(Debug)]
 pub(crate) struct RestartPlan {
     pub args: UpArgs,
+    /// 规格是否由声明重建（`false` = 回落到状态记录）。
+    ///
+    /// `restart` 在没有记录的路径上用它兜住「声明在两次读之间消失」：那时回落出来的
+    /// 是空规格，起一个同名但无 workspace / config 的实例比报错危险得多。
+    pub declared: bool,
     /// 进 `UpOutcome::warnings`（由 `render` 打到 stderr）。
     ///
     /// 「哪些 env 不会再注入」只能靠它说清：状态记录只存**变量名**，丢掉的值无法回读，
@@ -90,7 +95,11 @@ pub(crate) fn plan_restart(
                     .to_string(),
             );
         }
-        return Ok(RestartPlan { args, notes });
+        return Ok(RestartPlan {
+            args,
+            declared: false,
+            notes,
+        });
     };
 
     // 声明省略 `workspace` = 待绑定（#1183）；但实例运行期可能已被 client
@@ -127,7 +136,11 @@ pub(crate) fn plan_restart(
     if let Some(note) = profile_drift_note(rec, &args) {
         notes.push(note);
     }
-    Ok(RestartPlan { args, notes })
+    Ok(RestartPlan {
+        args,
+        declared: true,
+        notes,
+    })
 }
 
 /// `restart` 的入口：读声明与 profiles，产出 [`RestartPlan`]。
@@ -154,6 +167,24 @@ pub(crate) fn load_restart_plan(
         plan.notes.insert(0, note);
     }
     Ok(plan)
+}
+
+/// 没有状态记录时确认声明存在：这是 `restart` 唯一可用的规格来源。
+///
+/// 与 [`declared_entry`] 的降级路径不同——这里没有记录可回落，吞掉读盘错误只会让
+/// `restart` 用一个空规格拉起同名实例，那比直接报错危险得多。
+pub(crate) fn ensure_declared(instances_path: &Path, name: &str) -> Result<(), CtlError> {
+    let file = instances::load_optional(instances_path)?;
+    if file.instances.contains_key(name) {
+        return Ok(());
+    }
+    Err(CtlError::general(
+        "instance_not_found",
+        format!(
+            "实例 {name} 不存在：既没有状态记录，也不在 {} 里；请先 `crabmatectl add {name}`",
+            instances_path.display()
+        ),
+    ))
 }
 
 /// 从声明文件取同名条目；文件本身不可用时**不阻断**重启。
@@ -231,7 +262,11 @@ fn looks_like_credential(key: &str) -> bool {
 }
 
 /// profile 变了先说一句：`restart` 已按声明生效，别让人以为还是旧的那份。
+///
+/// 从未启动过的实例（`restart` 无记录时合成的空白记录，`started_at` 为空）
+/// 没有「旧 profile」可比：这时报「（无）→ dev」不是漂移，只是首次按声明生效。
 fn profile_drift_note(rec: &InstanceRecord, args: &UpArgs) -> Option<String> {
+    rec.started_at.as_ref()?;
     if rec.profile == args.profile {
         return None;
     }
@@ -431,6 +466,28 @@ mod tests {
         assert_eq!(plan.args.env, env, "profile 解析结果就是最终 env");
     }
 
+    /// 首次按声明启动（无记录 → 空白记录）没有「旧 profile」可比，
+    /// 不该被报成一次 `（无）→ dev` 的漂移。
+    #[test]
+    fn first_start_from_declaration_reports_no_profile_drift() {
+        let rec = InstanceRecord::new("a");
+        assert!(rec.started_at.is_none(), "空白记录本就没有启动时间");
+
+        let plan = plan_restart(
+            &rec,
+            Some(&declaration(Some("dev"), None)),
+            None,
+            Duration::from_secs(5),
+        )
+        .expect("应成功");
+
+        assert!(
+            !plan.notes.iter().any(|n| n.contains("profile")),
+            "首次启动不该出现 profile 漂移提示：{:?}",
+            plan.notes
+        );
+    }
+
     /// 声明省略 `workspace` 是「待绑定」，但运行期可能已被 client 绑定过：
     /// 重启不能把已绑定的目录丢掉（那是把运行时状态偷换回声明状态）。
     #[test]
@@ -521,6 +578,8 @@ mod tests {
     #[test]
     fn disabled_and_profile_drift_are_flagged() {
         let mut rec = InstanceRecord::new("a");
+        // 漂移的前提是「曾经起过」：空白记录（`started_at = None`）不算漂移。
+        rec.started_at = Some("2026-01-01T00:00:00Z".to_string());
         rec.profile = Some("dev".to_string());
         let mut decl = declaration(Some("prod"), None);
         decl.enabled = false;
@@ -540,6 +599,32 @@ mod tests {
             "{:?}",
             plan.notes
         );
+    }
+
+    /// 没有状态记录时声明是唯一规格来源：声明在就放行（`restart` 即启动），
+    /// 不在就必须报 `instance_not_found`——不能凭空起一个空规格的同名实例。
+    #[test]
+    fn ensure_declared_requires_a_matching_declaration() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!(
+            "cm_relaunch_ensure_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        let instances = dir.join("instances.toml");
+        std::fs::write(&instances, "[instances.a]\n").expect("写声明");
+        std::fs::set_permissions(&instances, std::fs::Permissions::from_mode(0o600))
+            .expect("声明必须 0600");
+
+        ensure_declared(&instances, "a").expect("声明存在应放行");
+        let err = ensure_declared(&instances, "b").expect_err("没有声明应拒绝");
+        assert_eq!(err.error_code, "instance_not_found");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// 声明里出现敏感键：在 `down` **之前**就报错。擦边用例——修复前要等到 spawn

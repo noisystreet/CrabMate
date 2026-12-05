@@ -54,6 +54,35 @@ pub fn parse_addr(host: &str, port: u16) -> Result<SocketAddr, super::CtlError> 
         .map_err(|e| super::CtlError::usage("bad_addr", format!("无法解析监听地址 {text}：{e}")))
 }
 
+/// 等到 `port` 真的可绑定；超时才报 `port_in_use`。
+///
+/// `down` 返回时 `SIGKILL` 只代表信号已投递，进程退出与内核关闭监听套接字都是异步的；
+/// `restart` 的显式端口预检是**硬**检查（被占即失败、不顺延），所以必须等到上一代
+/// 进程真的放手，否则合法重启会被自己挡下。
+pub(crate) fn wait_port_released(
+    name: &str,
+    port: u16,
+    budget: Duration,
+) -> Result<(), super::CtlError> {
+    let deadline = Instant::now() + budget;
+    loop {
+        if super::port_pool::PortPool::is_free(port) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(super::CtlError::conflict(
+                "port_in_use",
+                format!(
+                    "实例 {name} 已停止，但端口 {port}（127.0.0.1）在 {}s 内仍未释放；\
+                     请稍后重试 `crabmatectl restart {name}`",
+                    budget.as_secs()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +128,32 @@ mod tests {
             t0.elapsed() < Duration::from_secs(2),
             "应快速判死而不是等满超时"
         );
+    }
+
+    /// `down` 之后端口未必立刻归还（SIGKILL 与内核关 socket 是异步的）：必须*等*，
+    /// 而不是探一次就放弃。CI 上 `socket_status_and_restart_drive_a_lane` 曾因此偶发
+    /// `port_in_use`。
+    #[test]
+    fn wait_port_released_waits_for_the_holder_to_vanish() {
+        let held = TcpListener::bind(("127.0.0.1", 0)).expect("绑定随机端口");
+        let port = held.local_addr().expect("取本地地址").port();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            drop(held);
+        });
+        wait_port_released("x", port, Duration::from_secs(5)).expect("占用解除后应等到空闲");
+    }
+
+    /// 占用一直不解除：等满预算后仍要给出 `port_in_use`（带端口号，便于定位）。
+    #[test]
+    fn wait_port_released_times_out_with_port_in_use() {
+        let held = TcpListener::bind(("127.0.0.1", 0)).expect("绑定随机端口");
+        let port = held.local_addr().expect("取本地地址").port();
+        let err = wait_port_released("x", port, Duration::from_millis(200))
+            .expect_err("占用一直不解除应报错");
+        assert_eq!(err.error_code, "port_in_use");
+        assert!(err.message.contains(&port.to_string()), "{}", err.message);
+        drop(held);
     }
 
     #[test]
