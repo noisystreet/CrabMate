@@ -26,7 +26,7 @@
 | 方案 | 否决理由 |
 |---|---|
 | 只给 `workspace` 加 `#[serde(default)]` | 空串会先通过 TOML、再被 `validate` 拒（`bad_instances_entry`），症状相同但报错更晚、更难定位 |
-| ctl 记住 client 设过的值并回填 | 见 §2 ②：把运行时状态伪装成声明状态，作者语义含混 |
+| 把 client 设过的值**写回 `instances.toml`** | 把运行时状态伪装成声明状态，作者语义含混（§2 ② 只把绑定落成 ctl 管理的实例缓存，不改声明） |
 | 不做「未设置即拒绝」 | 见 §2 ③：`serve` 会在 `run_command_working_dir` 上跑命令，用户以为没选目录、实际已经在一个目录里动手 |
 
 ## 2. 已定语义
@@ -41,13 +41,19 @@
 - `None`（待绑定）与 `Some("")`（显式选默认目录）继续区分
 - 换工作区 = **换实例**；原地换必须先 `POST /workspace {"path": ""}` 显式复位
 
-### ② 接受无人值守退化 —— 不回填
+### ② 运行期绑定持久化到实例目录 —— 不写回声明
 
-`--restart on-failure` 或 ctl 重启后，实例回到待绑定态，等 client 重新设置。
+`--restart on-failure` 或 ctl 重启后，实例仍回到「声明省略 workspace」的形态。为了让用户选过的目录不丢：
 
-- 不做「ctl 记录并回填」：那等于 client 发一次、ctl 永久记住，绕回「声明带工作区」，只是作者从人换成了 client
-- 代价明示：崩溃恢复**不自愈**（实例能起来，但不能干活，直到 client 设置工作区）
-- 将来要自愈，正解是 client 经 socket `add` 把工作区写进声明，而不是让 ctl 记住运行时值
+- 子 `serve` 在 `POST /workspace` 成功后，把新值写到 ctl 注入的实例绑定文件
+  （`<state>/instances/<name>/.workspace-bound`，路径经 `CRABMATECTL_WORKSPACE_FILE` 传入；
+  非 ctl 直启的 `serve` 没有该变量，不落任何文件）
+- `crabmatectl restart` / `supervise` 重建启动规格时读取该绑定值；它比记录里的启动值新，
+  空串复位也覆盖，声明显式写了 workspace 时仍由声明优先；`ls` / `status` 也回填显示
+- **不写回 `instances.toml`**：声明仍是作者的输入；绑定只是 ctl 管理的实例缓存，`prune` 回收记录时一并删除
+- 边界：首次启动仍是待绑定，直到 client 设置一次；此后崩溃恢复可自愈，不再需要 client 重设
+- 边界：复位（空串）也落盘——否则旧路径会在重启后复活；ctl 没有「用配置默认目录」的启动参数，
+  重建时按待绑定处理，等 client 再设置
 
 ### ③ 未设置时工具必须拒绝
 
@@ -96,12 +102,13 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 声明（无 workspace）─► up / spawn（不传 --workspace，带 --workspace-unset）
                     ─► ready（工作区待绑定）
                           │
-        client POST /workspace ─┘─► 已绑定（进程内状态，不写回声明）
+        client POST /workspace ─┘─► 已绑定（进程内状态 + 实例目录 .workspace-bound）
                           │
-进程崩溃 ─► restart on-failure ─► 重新 ready ─► 待绑定（不回填，等 client）
+进程崩溃 ─► restart on-failure ─► 读回 .workspace-bound ─► 恢复原工作区
 ```
 
-`InstanceRecord` 只增一个字段表达「启动时是否带工作区」，用于 `ls` / `status` / `--dry-run` 显示，**不作为恢复来源**。
+`InstanceRecord.workspace` 只在启动时写；运行期绑定另存 `.workspace-bound`，`restart` / `supervise`
+在记录为空时读回它，`ls` / `status` 回填显示。声明是输入，绑定是 ctl 管理的缓存。
 
 ## 4. 现状核对（基线 `main` @ `0b9081f2`）
 
@@ -122,7 +129,8 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 1. `src/cm_ctl/instances.rs`：`Declaration.workspace: Option<String>`；`validate` 去掉「缺少 workspace」（`:206-211`）
 2. `src/cm_ctl/ops.rs`：`prepare_up` 不再要求工作区（现在报 `bad_workspace`）
 3. `src/cm_ctl/spawn.rs`：`build_args` 无工作区时不加 `--workspace`，改加 `--workspace-unset`（`:146-147`）
-4. `src/cm_ctl/record.rs`：新增字段（只增）表达工作区来源
+4. `src/cm_ctl/record.rs`：`InstanceRecord.workspace` 保持「启动时值」；运行期绑定另存 `.workspace-bound`
+   （`spawn` 注入 `CRABMATECTL_WORKSPACE_FILE`，`query` / `relaunch` / `supervise` 读回）
 5. `control.rs::list`、`ops::status`、`supervise --dry-run`：待绑定显示为 `workspace: null`，不得显示成默认目录
 
 ### web / CLI 侧
@@ -169,7 +177,7 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 - 第二次设**不同**工作区 → 409 `WORKSPACE_ALREADY_SET`，原绑定不变
 - 同值重复设 → 幂等成功
 - **待绑定时任一工具返回 `WORKSPACE_NOT_SET`**，且 `Some("")` 不受影响（两条对照测试）
-- `--restart on-failure` 重启后仍待绑定（断言不回填）
+- `--restart on-failure` 重启后恢复运行期绑定（`restart` / `supervise` 读回 `.workspace-bound`）
 - **`serve` 直启（不带 `--workspace-unset`）行为不变**：不设置也能用 `run_command_working_dir`（对照测试，防 §2 ④ 被误伤）
 - `cargo test` 全量 + `pre-commit run --all-files` 绿；文档同步 `README.md`、[命令行与路由](../命令行与路由.md)、`CHANGELOG.md`
 

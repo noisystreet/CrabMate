@@ -69,6 +69,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **A workspace changed at runtime on a ctl-managed instance is now persisted and restored (#1183).**
+  The declaration may omit `workspace` (the Client binds it after startup), and an instance may also be
+  started with an explicit workspace; in both cases a later `POST /workspace` only lived in the child's
+  memory, so a `restart` / `supervise` rebuild dropped the user's latest choice (back to "pending", or
+  back to the startup value stored in the record). The child `serve` now writes each successful
+  `POST /workspace` value — including the empty-string reset — to
+  `<state>/instances/<name>/.workspace-bound` (path injected by ctl via
+  `CRABMATECTL_WORKSPACE_FILE`; a directly launched `serve` has no such variable and writes nothing).
+  The file is written atomically and is treated as newer than `InstanceRecord.workspace` by
+  `restart` / `supervise` / `ls` / `status`; a declaration that names a workspace still wins. The value
+  is **not** written into `instances.toml` — the declaration stays the author's input — and `prune`
+  removes the binding along with the record so a re-created instance cannot resurrect it.
+
 - **`/workspace/git` returned paths from outside the workspace root when `status.relativePaths`
   was off (#1498).** The old root-vs-outside test was "path starts with `../`", which silently
   depended on `git status` emitting cwd-relative paths. With `status.relativePaths=false`

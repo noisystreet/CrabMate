@@ -15,6 +15,20 @@ use super::paths;
 use super::probe::{self, Observed, Probe};
 use super::record::{self, InstanceRecord};
 
+/// 用子 serve 运行期落盘的绑定值覆盖状态记录里的启动值。
+///
+/// 绑定文件只在 `POST /workspace` 成功后写入，因此它一定比记录里的启动值新；只要文件
+/// 存在就以它为准（空串复位也覆盖）。`ls` / `status` 据此显示实际绑定，`restart` 与
+/// `supervise` 据此重建启动规格；声明显式写了 workspace 时仍由声明优先。
+pub(crate) fn with_runtime_workspace(ctx: &Ctx, mut rec: InstanceRecord) -> InstanceRecord {
+    if let Ok(home) = ctx.paths.instance_home_checked(&rec.name)
+        && let Some(bound) = record::read_workspace_binding(&home)
+    {
+        rec.workspace = Some(bound);
+    }
+    rec
+}
+
 /// 列出全部实例（含派生观测态）。
 pub fn ls(ctx: &Ctx) -> Result<Vec<(InstanceRecord, Probe)>, CtlError> {
     let mut out = Vec::new();
@@ -24,6 +38,7 @@ pub fn ls(ctx: &Ctx) -> Result<Vec<(InstanceRecord, Probe)>, CtlError> {
             // 坏记录不应让整个 ls 失败
             Ok(None) | Err(_) => continue,
         };
+        let rec = with_runtime_workspace(ctx, rec);
         let p = probe::observe(&rec);
         out.push((rec, p));
     }
@@ -35,7 +50,7 @@ pub fn ls(ctx: &Ctx) -> Result<Vec<(InstanceRecord, Probe)>, CtlError> {
 pub fn status(ctx: &Ctx, name: &str) -> Result<(InstanceRecord, Probe), CtlError> {
     paths::validate_name(name)?;
     let path = ctx.record_path(name)?;
-    let rec = record::read_required(&path)?;
+    let rec = with_runtime_workspace(ctx, record::read_required(&path)?);
     let p = probe::observe(&rec);
     Ok((rec, p))
 }
@@ -75,8 +90,9 @@ pub struct PruneItem {
 /// [`guard`]：`Observed::Stale` 同时盖住「PID 被复用」与「进程活着但端口不通」，
 /// 只有后者不能清。跳过要**逐条报出来**，否则用户只会看到「没清掉」而不知为何。
 ///
-/// **只删状态记录**：实例目录（会话库、上传）与日志不在这里回收，那是 `gc` 的
-/// 职责（见 `docs/命令行与路由.md`）。
+/// **只删状态记录与运行期工作区绑定**：实例目录（会话库、上传）与日志不在这里回收，
+/// 那是 `gc` 的职责（见 `docs/命令行与路由.md`）。绑定文件必须一起删，否则同名实例
+/// 重新创建后会被旧绑定「复活」。
 pub fn prune(ctx: &Ctx, dry_run: bool, force: bool) -> Result<Vec<PruneItem>, CtlError> {
     let mut out = Vec::new();
     for (rec, p) in ls(ctx)? {
@@ -87,6 +103,7 @@ pub fn prune(ctx: &Ctx, dry_run: bool, force: bool) -> Result<Vec<PruneItem>, Ct
         if refused.is_none() && !dry_run {
             let path = ctx.record_path(&rec.name)?;
             record::remove(&path)?;
+            record::remove_workspace_binding(&ctx.paths.instance_home(&rec.name));
         }
         out.push(PruneItem {
             name: rec.name,
@@ -160,6 +177,68 @@ mod tests {
         let ctx = ctx_at(&tmp);
         let err = logs(&ctx, "nope", 10).expect_err("应报无日志");
         assert_eq!(err.error_code, "log_not_found");
+    }
+
+    #[test]
+    fn ls_and_status_hydrate_runtime_workspace() {
+        let tmp = tempdir("ws_hydrate");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("pending-one");
+        rec.state = InstanceState::Stopped;
+        rec.workspace = None;
+        let path = ctx.paths.record_path("pending-one").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("pending-one");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        std::fs::write(record::workspace_binding_path(&home), br#""/tmp/proj""#).expect("写绑定");
+
+        let (got, _) = status(&ctx, "pending-one").expect("status");
+        assert_eq!(
+            got.workspace.as_deref(),
+            Some("/tmp/proj"),
+            "status 应回填绑定"
+        );
+        let all = ls(&ctx).expect("ls");
+        assert_eq!(
+            all[0].0.workspace.as_deref(),
+            Some("/tmp/proj"),
+            "ls 应回填绑定"
+        );
+
+        // prune 回收记录时必须一并删掉绑定，否则同名实例重建会「复活」旧工作区。
+        prune(&ctx, false, false).expect("prune");
+        assert_eq!(record::read_workspace_binding(&home), None);
+    }
+
+    /// 记录里有启动值（如 ctl `-w /a`）时，运行期绑定仍应优先：客户端「复位 → 设 /b」
+    /// 之后重启要回 /b，复位（空串）也要覆盖启动值。
+    #[test]
+    fn runtime_binding_overrides_startup_workspace() {
+        let tmp = tempdir("ws_override");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("started-with-a");
+        rec.state = InstanceState::Stopped;
+        rec.workspace = Some("/a".to_string());
+        let path = ctx.paths.record_path("started-with-a").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("started-with-a");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        let binding = record::workspace_binding_path(&home);
+        std::fs::write(&binding, br#""/b""#).expect("写绑定");
+
+        let (got, _) = status(&ctx, "started-with-a").expect("status");
+        assert_eq!(got.workspace.as_deref(), Some("/b"), "绑定应覆盖启动值");
+
+        // 复位（空串）同样要覆盖启动值，否则 restart 会回到 /a。
+        std::fs::write(&binding, br#""""#).expect("写复位绑定");
+        let (got, _) = status(&ctx, "started-with-a").expect("status");
+        assert_eq!(got.workspace.as_deref(), Some(""), "复位绑定应覆盖启动值");
     }
 
     use crate::test_fixtures::tempdir;

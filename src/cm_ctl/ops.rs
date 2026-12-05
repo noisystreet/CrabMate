@@ -640,7 +640,9 @@ fn restart_record(ctx: &Ctx, name: &str, path: &Path) -> Result<(InstanceRecord,
         super::relaunch::ensure_declared(&ctx.paths.instances_file(), name)?;
         return Ok((InstanceRecord::new(name), true));
     };
-    Ok((rec, false))
+    // 记录里的 workspace 只是启动值；客户端运行期绑定/复位的值更新，落在实例 home
+    // 的绑定文件里。复用 `query` 的回填逻辑，restart 才不会把用户最后一次选择丢掉。
+    Ok((super::query::with_runtime_workspace(ctx, rec), false))
 }
 
 /// 声明在 `ensure_declared` 与读声明之间消失/损坏时，回落出来的空规格不能用来起实例。
@@ -904,3 +906,7 @@ mod tests {
 
     use crate::test_fixtures::tempdir;
 }
+
+#[cfg(test)]
+#[path = "ops_restart_tests.rs"]
+mod restart_tests;

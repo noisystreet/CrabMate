@@ -322,6 +322,12 @@ pub fn spawn_serve(spec: &SpawnSpec) -> Result<Spawned, CtlError> {
         .current_dir(&spec.home)
         .env_clear()
         .envs(&env)
+        // 运行时工作区绑定的落盘位置：serve 在 `POST /workspace` 后写入，ctl 重建启动规格时读回。
+        // 属 ctl 内部契约（不是用户可声明的环境），故不记进 `env_keys`。
+        .env(
+            "CRABMATECTL_WORKSPACE_FILE",
+            super::record::workspace_binding_path(&spec.home),
+        )
         // 子进程不读终端输入，避免抢占调用方的 stdin
         .stdin(Stdio::null())
         .stdout(stdout)
