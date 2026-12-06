@@ -175,6 +175,11 @@ fn render_schema(schema: SchemaDecl) -> Value {
         SchemaDecl::OneOfRefs(names) => json!({
             "oneOf": names.iter().map(|name| schema_ref(name)).collect::<Vec<_>>()
         }),
+        SchemaDecl::StrEnumArray(values) => json!({
+            "type": "array",
+            "items": string_enum_schema(values)
+        }),
+        SchemaDecl::Inline(build) => build(),
     }
 }
 

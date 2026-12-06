@@ -7,8 +7,6 @@ mod openapi_helpers;
 mod openapi_paths;
 mod openapi_paths_chat_stream;
 mod openapi_paths_session_state;
-mod openapi_paths_tool_jobs;
-mod openapi_paths_tools;
 mod openapi_paths_user_data;
 mod openapi_paths_user_data_mcp;
 mod route_render;

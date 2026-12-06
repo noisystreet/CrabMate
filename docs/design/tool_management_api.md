@@ -103,7 +103,7 @@
   `parallel_wall_timeout_overrides_count`，[self_config_info.rs](../../src/cm_tools/tools/diagnostics/self_config_info.rs#L266-L273)），
   25 字段里的策略集合与超时表全部不可见。
 - **文档漂移（双缺口）**：[`docs/命令行与路由.md`](../命令行与路由.md) 自称路由真源，但其受保护 API 鉴权矩阵与路由表**均无 `/tools/jobs/*`**；
-  该端点契约目前只存在于 `docs/openapi.json` 快照、[openapi_paths_tool_jobs.rs](../../src/web/openapi/openapi_paths_tool_jobs.rs)
+  该端点契约目前只存在于 `docs/openapi.json` 快照、[routes/decl/tool_jobs.rs](../../src/web/routes/decl/tool_jobs.rs)
   与 `docs/命令行契约.md`。
 - **错误码缺口**：[error_codes.rs](../../src/cm_api_contract/error_codes.rs) 共 23 条常量，**无任何 `TOOL_*` / `PLUGIN_*` / `SKILLS_*`**；
   `SKILL_INVOKE_FAILED` 只以字面量出现在 handler 与 `命令行契约.md` 表中，未登记为常量。

@@ -20,6 +20,8 @@ mod memory;
 mod skills;
 mod system;
 mod tasks;
+mod tool_jobs;
+mod tools;
 mod workspace;
 
 pub(crate) use config::decls as config_decls;
@@ -27,6 +29,8 @@ pub(crate) use memory::decls as memory_decls;
 pub(crate) use skills::decls as skills_decls;
 pub(crate) use system::decls as system_decls;
 pub(crate) use tasks::decls as tasks_decls;
+pub(crate) use tool_jobs::decls as tool_job_decls;
+pub(crate) use tools::decls as tools_decls;
 pub(crate) use workspace::decls as workspace_decls;
 
 /// HTTP 方法。渲染时小写，与 axum `.route(.., get(..))` / OpenAPI 键一致。
@@ -109,6 +113,10 @@ pub(crate) enum SchemaDecl {
     Bool,
     /// `{ "type": "string", "format": "binary" }`：二进制上传 / 下载（图片、zip、octet-stream）。
     Binary,
+    /// `{ "type": "array", "items": { "type": "string", "enum": [...] } }`（可重复的过滤参数）。
+    StrEnumArray(&'static [&'static str]),
+    /// 原样 schema。用于尚未具名化的响应体；**不得**内含 `$ref`（引用检查拿不到）。
+    Inline(fn() -> serde_json::Value),
 }
 
 impl SchemaDecl {
@@ -118,7 +126,13 @@ impl SchemaDecl {
         match self {
             Self::Ref(name) => out.push(name),
             Self::OneOfRefs(names) => out.extend_from_slice(names),
-            Self::Object | Self::Str | Self::StrEnum(_) | Self::Bool | Self::Binary => {}
+            Self::Object
+            | Self::Str
+            | Self::StrEnum(_)
+            | Self::Bool
+            | Self::Binary
+            | Self::StrEnumArray(_)
+            | Self::Inline(_) => {}
             Self::StrEnumDefault { .. } | Self::Integer { .. } => {}
         }
     }
@@ -132,6 +146,8 @@ pub(crate) enum ParamLocation {
     Query,
     /// 路径参数（如 `/memory/{id}` 的 `id`）。
     Path,
+    /// 请求头（如 `/tools/jobs/*` 的 `X-Workspace-Root`）。
+    Header,
 }
 
 impl ParamLocation {
@@ -139,6 +155,7 @@ impl ParamLocation {
         match self {
             Self::Query => "query",
             Self::Path => "path",
+            Self::Header => "header",
         }
     }
 }
@@ -268,5 +285,7 @@ pub(crate) fn all() -> Vec<&'static RouteDecl> {
     out.extend(skills_decls());
     out.extend(tasks_decls());
     out.extend(config_decls());
+    out.extend(tool_job_decls());
+    out.extend(tools_decls());
     out
 }
