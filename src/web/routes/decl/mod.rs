@@ -25,6 +25,7 @@ mod tasks;
 mod tool_jobs;
 mod tools;
 mod uploads;
+mod user_data;
 mod workspace;
 
 pub(crate) use chat::decls as chat_decls;
@@ -37,6 +38,7 @@ pub(crate) use tasks::decls as tasks_decls;
 pub(crate) use tool_jobs::decls as tool_job_decls;
 pub(crate) use tools::decls as tools_decls;
 pub(crate) use uploads::decls as uploads_decls;
+pub(crate) use user_data::decls as user_data_decls;
 pub(crate) use workspace::decls as workspace_decls;
 
 /// HTTP 方法。渲染时小写，与 axum `.route(.., get(..))` / OpenAPI 键一致。
@@ -123,6 +125,8 @@ pub(crate) enum SchemaDecl {
     Binary,
     /// `{ "type": "array", "items": { "type": "string", "enum": [...] } }`（可重复的过滤参数）。
     StrEnumArray(&'static [&'static str]),
+    /// `{ "type": "array", "items": { "$ref": ... } }`。
+    ArrayRef(&'static str),
     /// 原样 schema。用于尚未具名化的响应体；**不得**内含 `$ref`（引用检查拿不到）。
     Inline(fn() -> serde_json::Value),
 }
@@ -133,6 +137,7 @@ impl SchemaDecl {
     pub(crate) fn collect_refs(&self, out: &mut Vec<&'static str>) {
         match self {
             Self::Ref(name) => out.push(name),
+            Self::ArrayRef(name) => out.push(name),
             Self::OneOfRefs(names) => out.extend_from_slice(names),
             Self::Object
             | Self::Str
@@ -300,5 +305,6 @@ pub(crate) fn all() -> Vec<&'static RouteDecl> {
     out.extend(tools_decls());
     out.extend(uploads_decls());
     out.extend(github_decls());
+    out.extend(user_data_decls());
     out
 }

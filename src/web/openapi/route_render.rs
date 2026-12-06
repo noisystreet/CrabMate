@@ -180,6 +180,10 @@ fn render_schema(schema: SchemaDecl) -> Value {
             "type": "array",
             "items": string_enum_schema(values)
         }),
+        SchemaDecl::ArrayRef(name) => json!({
+            "type": "array",
+            "items": schema_ref(name)
+        }),
         SchemaDecl::Inline(build) => build(),
     }
 }

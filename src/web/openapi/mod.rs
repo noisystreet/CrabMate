@@ -5,8 +5,6 @@ mod openapi_components;
 mod openapi_components_user_data;
 mod openapi_helpers;
 mod openapi_paths;
-mod openapi_paths_user_data;
-mod openapi_paths_user_data_mcp;
 mod route_render;
 #[cfg(test)]
 mod route_table;

@@ -1,8 +1,8 @@
 //! OpenAPI 片段里与内容无关的共用样板（`#1240`）。
 //!
-//! 9 个 `openapi_paths_*` 分片里，`security` 数组逐字重复了 71 次、`content` 外壳
-//! 重复了 80 余次；任何一处措辞或键名调整都要改十几遍。这里只抽**骨架**——
-//! 具体 path、schema、description 仍留在各分片，保持「读一个文件就知道该组端点长什么样」。
+//! 手写 `openapi_paths_*` 分片里，`security` 数组与 `content` 外壳曾逐字重复几十次；
+//! 任何一处措辞或键名调整都要改十几遍。这里只抽**骨架**——具体 path、schema、
+//! description 仍留在各分片；`routes/decl` 声明表复用同一套渲染 helper。
 //!
 //! **契约零变化**：`build_openapi_spec()` 的返回值必须与抽样板前逐字段相同
 //! （`docs/openapi.json` 快照测试会拦住任何漂移）。
@@ -19,9 +19,4 @@ pub(super) fn protected_security() -> Value {
 /// 响应 / 请求体的 `content` 外壳：`{ "application/json": { "schema": <schema> } }`。
 pub(super) fn json_content(schema: Value) -> Value {
     json!({ "application/json": { "schema": schema } })
-}
-
-/// `text/plain` 响应体：handler 返回 `(StatusCode, String)` 时的 axum 线型。
-pub(super) fn text_content() -> Value {
-    json!({ "text/plain": { "schema": { "type": "string" } } })
 }

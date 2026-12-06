@@ -3,11 +3,9 @@
 use serde_json::Value;
 
 use super::fragment_merge::merge_object_fragments;
-use super::{openapi_paths_user_data, openapi_paths_user_data_mcp};
 
 pub(super) fn openapi_paths_value() -> Value {
-    // 大部分分组已迁入声明表（`web/routes/decl`），由渲染器生成；
-    // 剩余 user_data 分组仍是手写片段，按 `routes/` 逐批迁移（issue #1382）。
+    // 全部已挂载 operation 均由声明表（`web/routes/decl`）生成（issue #1382 / #1562）。
     merge_object_fragments(
         "openapi path",
         "OpenAPI path",
@@ -23,8 +21,7 @@ pub(super) fn openapi_paths_value() -> Value {
             super::route_render::render_route_decls(crate::web::routes::decl::memory_decls()),
             super::route_render::render_route_decls(crate::web::routes::decl::tool_job_decls()),
             super::route_render::render_route_decls(crate::web::routes::decl::tools_decls()),
-            openapi_paths_user_data::openapi_paths_fragment_user_data(),
-            openapi_paths_user_data_mcp::openapi_paths_fragment_user_data_mcp(),
+            super::route_render::render_route_decls(crate::web::routes::decl::user_data_decls()),
         ],
     )
 }
