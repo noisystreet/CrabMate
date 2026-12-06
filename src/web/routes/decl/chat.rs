@@ -103,7 +103,7 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "429",
                 description: "进程内限流（RATE_LIMITED；JSON 体，非 SSE）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "5XX",
@@ -141,7 +141,7 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "503",
                 description: "队列满（QUEUE_FULL）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -164,7 +164,7 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "404",
                 description: "未知 job_id（UNKNOWN_JOB）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -339,12 +339,12 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "参数错误",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "404",
                 description: "会话不存在或已过期",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -377,7 +377,7 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "conversation_id 非法",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -410,7 +410,7 @@ static CHAT_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "404",
                 description: "会话不存在或已过期（CONVERSATION_NOT_FOUND）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "500",

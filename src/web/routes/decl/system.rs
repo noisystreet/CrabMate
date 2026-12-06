@@ -128,12 +128,12 @@ static SYSTEM_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "agent_role / conversation_id 非法",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "404",
                 description: "会话不存在或已过期",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,

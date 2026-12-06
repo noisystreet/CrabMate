@@ -24,22 +24,24 @@ const WORKSPACE_ROOT_HEADER: ParamDecl = ParamDecl {
     schema: SchemaDecl::Str,
 };
 
+// 三个共用错误响应：handler 一律经 `tool_jobs::err()` 构造，体就是 `ApiError`
+// （`(StatusCode, Json<ApiError>)`），所以这里给 `$ref`，客户端才能生成类型化的错误处理。
 const OWNERSHIP_403: RespDecl = RespDecl {
     status: "403",
     description: "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）",
-    body: RespBody::None,
+    body: RespBody::Json(SchemaDecl::Ref("ApiError")),
 };
 
 const NOT_FOUND_404: RespDecl = RespDecl {
     status: "404",
     description: "不存在 / 从未创建（JOB_NOT_FOUND）",
-    body: RespBody::None,
+    body: RespBody::Json(SchemaDecl::Ref("ApiError")),
 };
 
 const EXPIRED_410: RespDecl = RespDecl {
     status: "410",
     description: "已过 TTL+宽限被清理（JOB_EXPIRED）",
-    body: RespBody::None,
+    body: RespBody::Json(SchemaDecl::Ref("ApiError")),
 };
 
 static TOOL_JOB_DECLS: &[RouteDecl] = &[

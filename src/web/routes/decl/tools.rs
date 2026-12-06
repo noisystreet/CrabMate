@@ -229,7 +229,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "非法过滤参数（INVALID_TOOL_FILTER）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -304,12 +304,12 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "工具名不合法（INVALID_TOOL_NAME）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "404",
                 description: "未注册的工具（TOOL_NOT_FOUND）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
@@ -337,17 +337,17 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "400",
                 description: "工具名不合法（INVALID_TOOL_NAME）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "404",
                 description: "未注册的工具（TOOL_NOT_FOUND）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "500",
                 description: "写入 tool_overrides.json 失败（INTERNAL_ERROR）",
-                body: RespBody::None,
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
         ],
         override_kind: Override::None,
