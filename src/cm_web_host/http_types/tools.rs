@@ -156,7 +156,7 @@ pub struct ToolDetailView {
 }
 
 /// `PUT /tools/{tool_name}/enabled` 请求体。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ToolEnabledBody {
     pub enabled: bool,
 }
