@@ -261,7 +261,8 @@ pub(super) fn openapi_components_value() -> Value {
 fn openapi_components_schemas_tools() -> Value {
     use crate::cm_web_host::http_types::tools::{
         DynamicToolFileDetail, DynamicToolFileView, PluginsListResponse, ToolDetailView,
-        ToolEnabledResponse, ToolListItem, ToolPolicyView, ToolSourceCounts, ToolsListResponse,
+        ToolEnabledBody, ToolEnabledResponse, ToolListItem, ToolPolicyView, ToolSourceCounts,
+        ToolsListResponse,
     };
 
     // 这些类型住在 `cm_web_host`（`server + web` 门控），`cm_api_contract` 属 `protocol`
@@ -274,6 +275,7 @@ fn openapi_components_schemas_tools() -> Value {
     insert_adapted_schema::<ToolsListResponse>(&mut map, "ToolsListResponse");
     insert_adapted_schema::<ToolPolicyView>(&mut map, "ToolPolicyView");
     insert_adapted_schema::<ToolDetailView>(&mut map, "ToolDetailView");
+    insert_adapted_schema::<ToolEnabledBody>(&mut map, "ToolEnabledBody");
     insert_adapted_schema::<ToolEnabledResponse>(&mut map, "ToolEnabledResponse");
     insert_adapted_schema::<DynamicToolFileView>(&mut map, "DynamicToolFileView");
     insert_adapted_schema::<PluginsListResponse>(&mut map, "PluginsListResponse");

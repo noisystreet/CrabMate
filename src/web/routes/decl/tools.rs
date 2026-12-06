@@ -1,21 +1,13 @@
 //! `tools` 组声明：`/tools`、`/tools/plugins*`、`/tools/{tool_name}`、`/tools/{tool_name}/enabled`。
 //!
-//! 文案与原 `openapi_paths_tools.rs` 手写片段逐字一致 —— `docs/openapi.json` 快照是判据。
-
-use serde_json::{Value, json};
+//! 请求 / 响应 schema 一律 `$ref` 到组件（由 `cm_web_host/http_types/tools.rs` 派生
+//! `JsonSchema` 后注册，见 `web/openapi/openapi_components.rs`）；本文件不再手抄 schema。
+//! 判据是 `docs/openapi.json` 快照。
 
 use super::{
     HttpMethod, MediaDecl, Override, ParamDecl, ParamLocation, RequestBody, RespBody, RespDecl,
     RouteDecl, SchemaDecl,
 };
-
-fn tool_enabled_request() -> Value {
-    json!({
-        "type": "object",
-        "required": ["enabled"],
-        "properties": { "enabled": { "type": "boolean" } }
-    })
-}
 
 const TOOL_NAME: ParamDecl = ParamDecl {
     name: "tool_name",
@@ -204,7 +196,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
         params: &[TOOL_NAME],
         request: Some(RequestBody {
             required: true,
-            media: MediaDecl::JsonInline(tool_enabled_request),
+            media: MediaDecl::JsonRef("ToolEnabledBody"),
         }),
         responses: &[
             RespDecl {

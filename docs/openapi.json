@@ -2093,6 +2093,19 @@
         "title": "ToolDetailView",
         "type": "object"
       },
+      "ToolEnabledBody": {
+        "description": "`PUT /tools/{tool_name}/enabled` 请求体。",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ToolEnabledBody",
+        "type": "object"
+      },
       "ToolEnabledResponse": {
         "description": "`PUT /tools/{tool_name}/enabled` 响应。",
         "properties": {
@@ -6530,15 +6543,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "enabled"
-                ],
-                "type": "object"
+                "$ref": "#/components/schemas/ToolEnabledBody"
               }
             }
           },

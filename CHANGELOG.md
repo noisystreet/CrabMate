@@ -145,10 +145,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
-- **`GET /openapi.json`：`/tools*` 响应 schema 改由 serde 类型派生（消除手抄漂移，#1566）。** `#1562`
+- **`GET /openapi.json`：`/tools*` 的请求/响应 schema 改由 serde 类型派生（消除手抄漂移，#1566）。** `#1562`
   迁 `/tools*` 到声明表时为求快照零 diff，用 `SchemaDecl::Inline` 手抄了
-  `cm_web_host/http_types/tools.rs` 里的 serde 结构体；两份定义会各自漂移。现在 9 个类型派生
-  `JsonSchema`，`routes/decl/tools.rs` 的 5 处 `Inline` 改成 `$ref`，删掉约 130 行手抄 schema。
+  `cm_web_host/http_types/tools.rs` 里的 serde 结构体；两份定义会各自漂移。现在 10 个类型派生
+  `JsonSchema`，`routes/decl/tools.rs` 的 6 处手抄 schema（5 个响应 + `PUT /tools/{tool_name}/enabled`
+  的请求体）全改成 `$ref`，删掉约 130 行。
   组件在 `web/openapi/openapi_components.rs` 注册：`cm_api_contract` 属 `protocol` 层、
   **不能**反向引用 `cm_web_host`（`--no-default-features` 下模块不存在），但复用同一套
   OAS 3.0 适配（`insert_adapted_schema` 改为 `pub(crate)`），不复制第二份适配实现。
