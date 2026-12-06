@@ -124,7 +124,7 @@ fn plan_filter_excludes_disabled_declaration() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    crate::test_fixtures::mkdir_private(dir.join("config")).expect("建目录");
     let ctx = ctx_at(&dir);
     let decl = dir.join("config").join("instances.toml");
     std::fs::write(
@@ -222,7 +222,7 @@ fn scoped_plan_on_real_plan_excludes_other_instances() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    crate::test_fixtures::mkdir_private(dir.join("config")).expect("建目录");
     let ctx = ctx_at(&dir);
     let decl = dir.join("config").join("instances.toml");
     std::fs::write(
@@ -263,7 +263,7 @@ fn ensure_declared_rejects_unknown_name() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    crate::test_fixtures::mkdir_private(dir.join("config")).expect("建目录");
     let decl = dir.join("config").join("instances.toml");
     std::fs::write(&decl, "[instances.demo]\nworkspace = \"/tmp/nope-demo\"\n").expect("写声明");
     use std::os::unix::fs::PermissionsExt;
@@ -293,7 +293,7 @@ fn restart_without_record_starts_from_declaration() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    crate::test_fixtures::mkdir_private(dir.join("config")).expect("建目录");
     let ctx = ctx_at(&dir);
     let decl = dir.join("config").join("instances.toml");
     std::fs::write(&decl, "[instances.fresh]\nworkspace = \"/nonexistent\"\n").expect("写声明");

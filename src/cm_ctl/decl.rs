@@ -319,7 +319,7 @@ mod tests {
         let ws = dir.join("ws");
         std::fs::create_dir_all(&ws).expect("建 workspace");
         let path = decl_path(&dir);
-        std::fs::create_dir_all(path.parent().expect("父目录")).expect("建配置目录");
+        crate::test_fixtures::mkdir_private(path.parent().expect("父目录")).expect("建配置目录");
         std::fs::write(
             &path,
             format!(
@@ -384,7 +384,7 @@ mod tests {
         std::fs::create_dir_all(&ws).expect("建 workspace");
         let ctx = ctx_at(&dir);
         let path = decl_path(&dir);
-        std::fs::create_dir_all(path.parent().expect("父目录")).expect("建配置目录");
+        crate::test_fixtures::mkdir_private(path.parent().expect("父目录")).expect("建配置目录");
         std::fs::write(
             &path,
             format!(

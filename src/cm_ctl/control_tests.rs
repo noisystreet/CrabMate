@@ -19,7 +19,10 @@ fn ctx_at(dir: &Path) -> Ctx {
 use crate::test_fixtures::tempdir;
 
 /// 在临时目录里跑一次「主循环 + 一次往返」。
-fn roundtrip(tag: &str, req: &str) -> (Value, PathBuf, PathBuf) {
+///
+/// 第三个返回值是**目录守卫**而非 `PathBuf`：若返回路径而让 `TempDir` 在此函数内
+/// 析构，目录会在调用方拿到之前就被删掉。
+fn roundtrip(tag: &str, req: &str) -> (Value, PathBuf, crate::test_fixtures::TempDir) {
     let dir = tempdir(tag);
     let sock = dir.join("s.sock");
     let decl = dir.join(instances::FILE_NAME);
