@@ -10,7 +10,9 @@ const JOB_ID: ParamDecl = ParamDecl {
     name: "tool_job_id",
     location: ParamLocation::Path,
     required: true,
-    description: None,
+    description: Some(
+        "后台任务 id（形如 `tooljob_…`），来自工具结果里的 `tool_job_id`；过期后 410 JOB_EXPIRED",
+    ),
     schema: SchemaDecl::Str,
 };
 

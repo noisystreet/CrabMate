@@ -35,7 +35,7 @@ const MCP_SERVER_ID: ParamDecl = ParamDecl {
     name: "id",
     location: ParamLocation::Path,
     required: true,
-    description: None,
+    description: Some("MCP 服务器 id（`GET /user-data/mcp-servers` 列表中该条目的 `id`）"),
     schema: SchemaDecl::Str,
 };
 

@@ -3403,6 +3403,7 @@
         "operationId": "getChatJobsByJobId",
         "parameters": [
           {
+            "description": "异步任务 id：`POST /chat/async` 返回的 `job_id`，或 `POST /chat/stream` 响应头 `x-stream-job-id` 的值（取消该流时用）",
             "in": "path",
             "name": "job_id",
             "required": true,
@@ -3602,6 +3603,7 @@
         "operationId": "postChatStreamByJobIdCancel",
         "parameters": [
           {
+            "description": "异步任务 id：`POST /chat/async` 返回的 `job_id`，或 `POST /chat/stream` 响应头 `x-stream-job-id` 的值（取消该流时用）",
             "in": "path",
             "name": "job_id",
             "required": true,
@@ -3863,6 +3865,7 @@
         "operationId": "getConversationMessages",
         "parameters": [
           {
+            "description": "会话 id；与请求头 / 回包 `x-conversation-id` 同一命名空间（仅字母、数字与 `- _ . :`，长度上限 128）",
             "in": "query",
             "name": "conversation_id",
             "required": true,
@@ -4375,6 +4378,7 @@
         "operationId": "getGithubOauthDeviceStatus",
         "parameters": [
           {
+            "description": "置为 `body` 时把一次性 `access_token` / `refresh_token` 放进 JSON 体；省略则只 `Set-Cookie`（令牌不进 body）",
             "in": "header",
             "name": "X-CrabMate-GitHub-Token-Delivery",
             "required": false,
@@ -4681,6 +4685,7 @@
             }
           },
           {
+            "description": "跳过前 N 条（从 0 开始）；与 `limit` 组合翻页，响应 `has_more` 说明是否还有下一页",
             "in": "query",
             "name": "offset",
             "required": false,
@@ -4692,6 +4697,7 @@
             }
           },
           {
+            "description": "按记忆种类过滤（`turn` / `explicit` / `experience` / `other`）；省略表示不过滤，非法值 400 INVALID_MEMORY_KIND",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -4724,6 +4730,7 @@
             }
           },
           {
+            "description": "排序方向：`created_at_desc`（默认，最新在前）/ `created_at_asc`",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -4817,6 +4824,7 @@
         "operationId": "deleteMemoryById",
         "parameters": [
           {
+            "description": "记忆条目 id（`GET /memory/list` 返回的 `entries[].id`）",
             "in": "path",
             "name": "id",
             "required": true,
@@ -5508,6 +5516,7 @@
         "operationId": "getToolsJobsByToolJobId",
         "parameters": [
           {
+            "description": "后台任务 id（形如 `tooljob_…`），来自工具结果里的 `tool_job_id`；过期后 410 JOB_EXPIRED",
             "in": "path",
             "name": "tool_job_id",
             "required": true,
@@ -5636,6 +5645,7 @@
         "operationId": "postToolsJobsByToolJobIdCancel",
         "parameters": [
           {
+            "description": "后台任务 id（形如 `tooljob_…`），来自工具结果里的 `tool_job_id`；过期后 410 JOB_EXPIRED",
             "in": "path",
             "name": "tool_job_id",
             "required": true,
@@ -5775,6 +5785,7 @@
         "operationId": "getToolsJobsByToolJobIdOutput",
         "parameters": [
           {
+            "description": "后台任务 id（形如 `tooljob_…`），来自工具结果里的 `tool_job_id`；过期后 410 JOB_EXPIRED",
             "in": "path",
             "name": "tool_job_id",
             "required": true,
@@ -6115,6 +6126,7 @@
         "operationId": "getToolsByToolName",
         "parameters": [
           {
+            "description": "注册工具名：仅 `[A-Za-z0-9_.:-]`、长度 ≤ 128；不合法回 400 INVALID_TOOL_NAME，未注册回 404 TOOL_NOT_FOUND",
             "in": "path",
             "name": "tool_name",
             "required": true,
@@ -6283,6 +6295,7 @@
         "operationId": "putToolsByToolNameEnabled",
         "parameters": [
           {
+            "description": "注册工具名：仅 `[A-Za-z0-9_.:-]`、长度 ≤ 128；不合法回 400 INVALID_TOOL_NAME，未注册回 404 TOOL_NOT_FOUND",
             "in": "path",
             "name": "tool_name",
             "required": true,
@@ -7225,6 +7238,7 @@
         "operationId": "postUserDataMcpServersByIdProbe",
         "parameters": [
           {
+            "description": "MCP 服务器 id（`GET /user-data/mcp-servers` 列表中该条目的 `id`）",
             "in": "path",
             "name": "id",
             "required": true,
@@ -7308,6 +7322,7 @@
         "operationId": "putUserDataMcpServersByIdRemoteAuth",
         "parameters": [
           {
+            "description": "MCP 服务器 id（`GET /user-data/mcp-servers` 列表中该条目的 `id`）",
             "in": "path",
             "name": "id",
             "required": true,
@@ -8111,6 +8126,7 @@
         "operationId": "getWorkspaceChangelog",
         "parameters": [
           {
+            "description": "可选会话 id（与 `x-conversation-id` 同一命名空间，仅字母、数字与 `- _ . :`，长度上限 128）；非法时在响应 `error` 里说明，不报 4XX",
             "in": "query",
             "name": "conversation_id",
             "required": false,
@@ -8317,6 +8333,7 @@
         "operationId": "deleteWorkspaceDir",
         "parameters": [
           {
+            "description": "相对当前工作区根的路径（绝对路径与越界路径被拒绝）",
             "in": "query",
             "name": "path",
             "required": true,
@@ -8325,6 +8342,7 @@
             }
           },
           {
+            "description": "必须为 `true`；否则拒绝执行并在响应 `error` 里说明（防误删，HTTP 仍为 200）",
             "in": "query",
             "name": "confirm",
             "required": true,
@@ -8333,6 +8351,7 @@
             }
           },
           {
+            "description": "为 `true` 时允许删除非空目录；默认只删空目录",
             "in": "query",
             "name": "recursive",
             "required": false,
@@ -8612,6 +8631,7 @@
         "operationId": "getWorkspaceFile",
         "parameters": [
           {
+            "description": "相对当前工作区根的路径（绝对路径与越界路径被拒绝）",
             "in": "query",
             "name": "path",
             "required": true,

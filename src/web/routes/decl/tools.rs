@@ -145,7 +145,9 @@ const TOOL_NAME: ParamDecl = ParamDecl {
     name: "tool_name",
     location: ParamLocation::Path,
     required: true,
-    description: None,
+    description: Some(
+        "注册工具名：仅 `[A-Za-z0-9_.:-]`、长度 ≤ 128；不合法回 400 INVALID_TOOL_NAME，未注册回 404 TOOL_NOT_FOUND",
+    ),
     schema: SchemaDecl::Str,
 };
 

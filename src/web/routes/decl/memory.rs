@@ -43,7 +43,9 @@ static MEMORY_DECLS: &[RouteDecl] = &[
                 name: "offset",
                 location: ParamLocation::Query,
                 required: false,
-                description: None,
+                description: Some(
+                    "跳过前 N 条（从 0 开始）；与 `limit` 组合翻页，响应 `has_more` 说明是否还有下一页",
+                ),
                 schema: SchemaDecl::Integer {
                     format: Some("int32"),
                     minimum: Some(0),
@@ -55,7 +57,9 @@ static MEMORY_DECLS: &[RouteDecl] = &[
                 name: "kind",
                 location: ParamLocation::Query,
                 required: false,
-                description: None,
+                description: Some(
+                    "按记忆种类过滤（`turn` / `explicit` / `experience` / `other`）；省略表示不过滤，非法值 400 INVALID_MEMORY_KIND",
+                ),
                 schema: SchemaDecl::StrEnum(&["turn", "explicit", "experience", "other"]),
             },
             ParamDecl {
@@ -76,7 +80,9 @@ static MEMORY_DECLS: &[RouteDecl] = &[
                 name: "sort",
                 location: ParamLocation::Query,
                 required: false,
-                description: None,
+                description: Some(
+                    "排序方向：`created_at_desc`（默认，最新在前）/ `created_at_asc`",
+                ),
                 schema: SchemaDecl::StrEnumDefault {
                     values: &["created_at_desc", "created_at_asc"],
                     default: "created_at_desc",
@@ -117,7 +123,7 @@ static MEMORY_DECLS: &[RouteDecl] = &[
                 name: "id",
                 location: ParamLocation::Path,
                 required: true,
-                description: None,
+                description: Some("记忆条目 id（`GET /memory/list` 返回的 `entries[].id`）"),
                 schema: SchemaDecl::Integer {
                     format: Some("int64"),
                     minimum: None,
