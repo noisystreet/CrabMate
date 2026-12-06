@@ -89,6 +89,55 @@ static SYSTEM_DECLS: &[RouteDecl] = &[
         }],
         override_kind: Override::None,
     },
+    RouteDecl {
+        path: "/permission",
+        method: HttpMethod::Get,
+        tag: "system",
+        summary: "权限等级与六轴投影（只读策略投影）",
+        description: Some(
+            "客户端等级选择器的数据源：`available` 是选项集（全部 ≤ 上限，并已扣除角色上限与会话模式钳制），`clamped_by` 与 `ceiling_source` 解释「为什么本机不能选 L4」。刻意不提供写上限的接口（设计 §16.3）。",
+        ),
+        protected: true,
+        params: &[
+            ParamDecl {
+                name: "agent_role",
+                location: ParamLocation::Query,
+                required: false,
+                description: Some(
+                    "即将使用的命名角色 id（决定角色上限 max_permission_level）；省略时按默认角色计算，未知角色返回 400 INVALID_AGENT_ROLE",
+                ),
+                schema: SchemaDecl::Str,
+            },
+            ParamDecl {
+                name: "conversation_id",
+                location: ParamLocation::Query,
+                required: false,
+                description: Some(
+                    "可选会话 id：取该会话持久化的 agent_role 与 session_mode；不带时只返回静态投影",
+                ),
+                schema: SchemaDecl::Str,
+            },
+        ],
+        request: None,
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "权限投影",
+                body: RespBody::Json(SchemaDecl::Ref("PermissionView")),
+            },
+            RespDecl {
+                status: "400",
+                description: "agent_role / conversation_id 非法",
+                body: RespBody::None,
+            },
+            RespDecl {
+                status: "404",
+                description: "会话不存在或已过期",
+                body: RespBody::None,
+            },
+        ],
+        override_kind: Override::None,
+    },
 ];
 
 pub(crate) fn decls() -> &'static [RouteDecl] {
