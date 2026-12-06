@@ -87,7 +87,8 @@
 - **启动清理**：serve 启动时清空残留 job 注册表记录。**单副本不承诺崩溃恢复**（内存注册表，进程死亡即丢，子进程成孤儿）：第一版 sweep **只清记录**，
   孤儿进程无法可靠识别（子进程无标记），交由系统/进程组自生自灭并在文档明示。
 - **并发写约束**：async 开放工具 = **装配表**（`cargo_check` / `cargo_test` / `cargo_clippy` / `cargo_run` / `pytest_run`，
-  参数可装配为单条 argv）∩ **`background_job_async_tools` 白名单**（默认仅含 `run_command`，故这些工具须显式加入白名单才可用）；
+  参数可装配为单条 argv）∩ **`background_job_async_tools` 白名单**（代码侧默认仅含 `run_command`；
+  本仓 `config/tools.toml` 已放开装配表全集）；
   不按命令/argv 分类禁（与 P2「不做 argv 启发式」一致）。
   **`run_command` 之外的装配表工具复用 `JobSpawn` 进程载荷**（前台 `Command` → `get_program()` / `get_args()`），因此取消/超时/输出流全部复用，
     `tool_jobs` 无改动。并行 job 写 workspace 的冲突责任在模型/调用方，`docs/工具说明.md` 明示。
@@ -95,13 +96,13 @@
 ### 6. 配置与默认
 
 `config/tools.toml`（`[tool_registry]`）新增，**总开关默认开启**（`background_jobs_enabled = true`；模型仍须显式传 `async=true` 才走后台，
-  白名单默认仅 `run_command`，故既有部署行为不变）：
+  白名单代码侧默认仅 `run_command`，未写该键的部署行为不变；本仓已放开装配表全集）：
 
 ```toml
 # 后台工具任务总开关（默认 true；开启后模型仍须显式传 async=true）
 # background_jobs_enabled = true
-# 允许 async=true 的工具名白名单（默认 ["run_command"]；空数组 = 全部禁用；与总开关正交）
-# background_job_async_tools = ["run_command"]
+# 允许 async=true 的工具名白名单（代码侧默认 ["run_command"]；本仓已放开装配表全集；空数组 = 全部禁用）
+# background_job_async_tools = ["run_command", "cargo_check", "cargo_test", "cargo_clippy", "cargo_run", "pytest_run"]
 # background_job_max_concurrent = 4
 # background_job_max_queued = 32
 # background_job_ttl_secs = 86400
@@ -109,8 +110,9 @@
 # background_job_max_entries = 128
 ```
 
-**已支持的后台执行工具**（装配表，见 contract §1.3）：`run_command`、`cargo_test`、`pytest_run`。白名单默认值**不含**后两者，需显式写入，
-  例如 `background_job_async_tools = ["run_command", "cargo_test", "pytest_run"]`。
+**已支持的后台执行工具**（装配表，见 contract §1.3）：`run_command`、`cargo_check`、`cargo_test`、`cargo_clippy`、
+  `cargo_run`、`pytest_run`。代码侧默认白名单只含 `run_command`；**本仓 `config/tools.toml` 已放开全集**。
+  未写该键的部署仍须显式写入，例如 `background_job_async_tools = ["run_command", "cargo_test", "pytest_run"]`。
 
 ### 7. 兼容与版本
 

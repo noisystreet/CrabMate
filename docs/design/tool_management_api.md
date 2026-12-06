@@ -211,7 +211,7 @@
   | `sync_default_inline` | `sync_default_runs_inline`（[L303](../../src/cm_tools/registry_policy.rs#L303)） |
   | `wall_timeout_secs` | 生效后的墙上时钟（含 `parallel_wall_timeout_secs` 覆盖） |
   | `sub_agent_extra_allow: [string]` | 命中的 `sub_agent_*_extra_tools` 集合名 |
-  | `background_job_capable` | 仅 `run_command` 为 `true`（且受 `background_jobs_enabled` 约束）；`background_job_async_tools` 白名单为空时全部为 `false` |
+  | `background_job_capable` | **只读白名单**：`background_jobs_enabled && background_job_async_tools.contains(name)`（[L434](../../src/web/tools_handlers.rs#L434)）；**不查装配表**，故白名单里的名字恒为 `true`，装配表外的名字会在此字段上失真 |
   | `retry_eligible` | 命中 `tool_retry_*` 的准入条件（只读 + 免审批 + 不在 `denied_tools`） |
 
 未注册工具名 → **404 `TOOL_NOT_FOUND`**。

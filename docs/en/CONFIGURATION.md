@@ -399,11 +399,11 @@ Optional table **`[tool_registry]`** in **`config/tools.toml`** or your **`confi
 
 **Background tool jobs**: the same **`[tool_registry]`** table also carries 8 background-job keys (TOML only, no **`CM_*`**):
   **`background_jobs_enabled`** (default `true`), **`background_job_async_tools`** (allowlist of tool names that may pass **`async=true`**,
-  default `["run_command"]`;
+  **code-side default `["run_command"]`**; this repo's `config/tools.toml` opts in the whole assembly table;
   empty array = all disabled),
     plus concurrency / queue / TTL / grace / entry-cap / output-buffer limits — see **`docs/配置说明.md`** and
     **`docs/design/background_tool_jobs_contract.md`** §6. Assembly-table tools (**`cargo_check`** / **`cargo_test`** /
-    **`cargo_clippy`** / **`cargo_run`** / **`pytest_run`**; none of them is in the default allowlist)
+    **`cargo_clippy`** / **`cargo_run`** / **`pytest_run`**; all five are opted in by this repo's `config/tools.toml`)
   reuse the exact same argv and working directory as the foreground path;
     background runs do **not** participate in **`test_result_cache`** and never set **`workspace_changed`** (matching their foreground behaviour).
 
