@@ -89,6 +89,7 @@ fn render_request_media(media: MediaDecl) -> Value {
     match media {
         MediaDecl::JsonRef(name) => json_content(schema_ref(name)),
         MediaDecl::JsonInline(build) => json_content(build()),
+        MediaDecl::JsonInlineContent(build) => build(),
         MediaDecl::Binary(media_type) => {
             let mut content = Map::new();
             content.insert(

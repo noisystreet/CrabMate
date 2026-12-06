@@ -4,9 +4,8 @@ use serde_json::{Value, json};
 
 use super::fragment_merge::merge_object_fragments;
 use super::{
-    openapi_paths_chat_stream, openapi_paths_permission, openapi_paths_session_state,
-    openapi_paths_skills, openapi_paths_tool_jobs, openapi_paths_tools, openapi_paths_user_data,
-    openapi_paths_user_data_mcp,
+    openapi_paths_chat_stream, openapi_paths_session_state, openapi_paths_tool_jobs,
+    openapi_paths_tools, openapi_paths_user_data, openapi_paths_user_data_mcp,
 };
 
 fn openapi_paths_fragment_chat_core() -> Value {
@@ -334,85 +333,6 @@ fn openapi_paths_fragment_chat_uploads() -> Value {
     })
 }
 
-fn openapi_paths_fragment_workspace_tasks_and_config() -> Value {
-    json!({
-        "/tasks": {
-            "get": {
-                "tags": ["tasks"],
-                "summary": "读取当前工作区任务清单（进程内存）",
-                "security": super::openapi_helpers::protected_security(),
-                "responses": {
-                    "200": {
-                        "description": "任务数据",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/TasksData" }))
-                    }
-                }
-            },
-            "post": {
-                "tags": ["tasks"],
-                "summary": "保存当前工作区任务清单",
-                "security": super::openapi_helpers::protected_security(),
-                "requestBody": {
-                    "required": true,
-                    "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/TasksData" }))
-                },
-                "responses": {
-                    "200": {
-                        "description": "回显保存后的数据",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/TasksData" }))
-                    }
-                }
-            }
-        },
-        "/config/reload": {
-            "post": {
-                "tags": ["config"],
-                "summary": "热重载 AgentConfig（不含部分字段，见 CONFIGURATION.md）",
-                "security": super::openapi_helpers::protected_security(),
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": { "type": "object" },
-                            "example": {}
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "重载结果",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ConfigReloadResponseBody" }))
-                    },
-                    "400": {
-                        "description": "配置加载或校验失败（JSON ApiError）",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
-                    }
-                }
-            }
-        },
-        "/config/session/conversation-store": {
-            "post": {
-                "tags": ["config"],
-                "summary": "切换 Web 会话存储后端（内存 / SQLite，仅当前进程）",
-                "security": super::openapi_helpers::protected_security(),
-                "requestBody": {
-                    "required": true,
-                    "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/SessionConversationStoreRequestBody" }))
-                },
-                "responses": {
-                    "200": {
-                        "description": "切换结果",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ConfigReloadResponseBody" }))
-                    },
-                    "400": {
-                        "description": "切换失败（JSON ApiError）",
-                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
-                    }
-                }
-            }
-        },
-    })
-}
-
 fn openapi_paths_fragment_github() -> Value {
     json!({
         "/github/repo-context": {
@@ -544,11 +464,11 @@ pub(super) fn openapi_paths_value() -> Value {
             openapi_paths_fragment_chat_extras(),
             openapi_paths_fragment_chat_uploads(),
             super::route_render::render_route_decls(crate::web::routes::decl::workspace_decls()),
-            openapi_paths_skills::openapi_paths_fragment_skills(),
+            super::route_render::render_route_decls(crate::web::routes::decl::skills_decls()),
             openapi_paths_fragment_github(),
-            openapi_paths_fragment_workspace_tasks_and_config(),
+            super::route_render::render_route_decls(crate::web::routes::decl::tasks_decls()),
+            super::route_render::render_route_decls(crate::web::routes::decl::config_decls()),
             super::route_render::render_route_decls(crate::web::routes::decl::memory_decls()),
-            openapi_paths_permission::openapi_paths_fragment_permission(),
             openapi_paths_session_state::openapi_paths_fragment_conversation_state(),
             openapi_paths_tool_jobs::openapi_paths_fragment_tool_jobs(),
             openapi_paths_tools::openapi_paths_fragment_tools(),

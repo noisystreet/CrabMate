@@ -15,12 +15,18 @@
 //!
 //! 分批迁移：本文件只定义形状与 `system` 组；其余分组按 `routes/` 逐批迁入（每批 1 commit）。
 
+mod config;
 mod memory;
+mod skills;
 mod system;
+mod tasks;
 mod workspace;
 
+pub(crate) use config::decls as config_decls;
 pub(crate) use memory::decls as memory_decls;
+pub(crate) use skills::decls as skills_decls;
 pub(crate) use system::decls as system_decls;
+pub(crate) use tasks::decls as tasks_decls;
 pub(crate) use workspace::decls as workspace_decls;
 
 /// HTTP 方法。渲染时小写，与 axum `.route(.., get(..))` / OpenAPI 键一致。
@@ -202,6 +208,8 @@ pub(crate) enum MediaDecl {
     /// `application/json` + 原样 schema。用于尚未具名化的请求体
     /// （如 `/workspace/clone/stream` 的 `{url,name,depth?,branch?}`）。
     JsonInline(fn() -> serde_json::Value),
+    /// 原样 `content` 段（`media type → {schema, example…}`），用于需要 schema 之外键的请求体。
+    JsonInlineContent(fn() -> serde_json::Value),
     /// 单一非 JSON media type + binary schema（`application/octet-stream`）。
     Binary(&'static str),
 }
@@ -257,5 +265,8 @@ pub(crate) fn all() -> Vec<&'static RouteDecl> {
     out.extend(system_decls());
     out.extend(workspace_decls());
     out.extend(memory_decls());
+    out.extend(skills_decls());
+    out.extend(tasks_decls());
+    out.extend(config_decls());
     out
 }
