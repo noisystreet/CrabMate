@@ -2895,7 +2895,7 @@
     }
   },
   "info": {
-    "description": "CrabMate `serve` 模式的 HTTP 契约摘要。\n\n- **鉴权**：嵌入默认 **`web_api_require_bearer=false`**：允许无共享密钥启动 **`serve`**；若将 **`web_api_require_bearer=true`**，则启动前须配置非空 **`CM_WEB_API_BEARER_TOKEN`**（或 TOML **`web_api_bearer_token`**）。进程启动且密钥**非空**时，下列需鉴权路径须在请求头携带 **`Authorization: Bearer <token>`** 或 **`X-API-Key: <token>`**（与配置值为**同一密钥**，二选一）。密钥为空时中间件不校验，路径可对能访问监听地址的客户端匿名访问（仅限可信环境）。\n- **SSE**：`POST /chat/stream` 返回 `text/event-stream`；控制面 JSON 与错误码见仓库 `docs/SSE协议.md`，本 OpenAPI 仅作入口说明。\n- **上传**：`POST /upload` 使用 `multipart/form-data`。",
+    "description": "CrabMate `serve` 模式的 HTTP 契约摘要。\n\n- **鉴权**：嵌入默认 **`web_api_require_bearer=false`**：允许无共享密钥启动 **`serve`**；若将 **`web_api_require_bearer=true`**，则启动前须配置非空 **`CM_WEB_API_BEARER_TOKEN`**（或 TOML **`web_api_bearer_token`**）。进程启动且密钥**非空**时，下列需鉴权路径须在请求头携带 **`Authorization: Bearer <token>`** 或 **`X-API-Key: <token>`**（与配置值为**同一密钥**，二选一）。密钥为空时中间件不校验，路径可对能访问监听地址的客户端匿名访问（仅限可信环境）。\n- **SSE**：`POST /chat/stream` 返回 `text/event-stream`；控制面 JSON 与错误码见仓库 `docs/SSE协议.md`，本 OpenAPI 仅作入口说明。\n- **上传**：`POST /upload` 使用 `multipart/form-data`。\n- **错误体**：多数端点用 `ApiError`（`code` / `message` / 可选 `details` / `reason_code` / `request_id`）。三种**不是** `ApiError` 的形态按端点区分：① 工作区族用 HTTP 200 + `ok=false` 软信封（如 `WorkspaceResponse`）；② `/github/oauth/*` 与 `/workspace/clone/stream` 用 `web::json_error_response` 的 `ok` / `code` / `error` 三元组；③ `/memory/*` 在 `ApiError` 形态上多一个可选 `enabled`。参数或请求体被提取器拒收时为纯文本 4XX。\n- **响应头**：所有响应都带 `x-request-id`；`/chat`、`/chat/stream` 的 429 另带 `Retry-After`（秒）。受保护端点统一声明 401（`ApiError`）。",
     "title": "CrabMate Web API",
     "version": "0.9.1"
   },
@@ -2923,7 +2923,33 @@
                 }
               }
             },
-            "description": "助手回复"
+            "description": "助手回复",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
             "content": {
@@ -2933,7 +2959,22 @@
                 }
               }
             },
-            "description": "进程内限流（RATE_LIMITED）"
+            "description": "进程内限流（RATE_LIMITED）",
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数（限流令牌桶的 `retry_after_secs`）。",
+                "schema": {
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -2943,10 +2984,26 @@
                 }
               }
             },
-            "description": "业务或参数错误"
+            "description": "业务或参数错误",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "5XX": {
-            "description": "服务器错误"
+            "description": "服务器错误",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2985,7 +3042,15 @@
                 }
               }
             },
-            "description": "审批结果"
+            "description": "审批结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -2995,7 +3060,33 @@
                 }
               }
             },
-            "description": "approval_session_id 或 decision 非法（JSON ApiError）"
+            "description": "approval_session_id 或 decision 非法（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -3005,7 +3096,15 @@
                 }
               }
             },
-            "description": "审批会话不存在或已结束（JSON ApiError）"
+            "description": "审批会话不存在或已结束（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
             "content": {
@@ -3015,7 +3114,15 @@
                 }
               }
             },
-            "description": "审批会话已关闭（JSON ApiError）"
+            "description": "审批会话已关闭（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3055,7 +3162,33 @@
                 }
               }
             },
-            "description": "已接受"
+            "description": "已接受",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -3065,10 +3198,33 @@
                 }
               }
             },
-            "description": "参数或业务错误"
+            "description": "参数或业务错误",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
-            "description": "队列满（QUEUE_FULL）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "队列满（QUEUE_FULL）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3107,7 +3263,15 @@
                 }
               }
             },
-            "description": "截断结果"
+            "description": "截断结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -3117,7 +3281,33 @@
                 }
               }
             },
-            "description": "conversation_id 非法（JSON ApiError）"
+            "description": "conversation_id 非法（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -3127,7 +3317,15 @@
                 }
               }
             },
-            "description": "会话不存在或已过期（JSON ApiError）"
+            "description": "会话不存在或已过期（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "content": {
@@ -3137,7 +3335,15 @@
                 }
               }
             },
-            "description": "revision 缺失或不匹配（JSON ApiError）"
+            "description": "revision 缺失或不匹配（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -3147,7 +3353,15 @@
                 }
               }
             },
-            "description": "分支点早于归档保留窗口，无法安全回放（JSON ApiError）"
+            "description": "分支点早于归档保留窗口，无法安全回放（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3187,10 +3401,51 @@
                 }
               }
             },
-            "description": "任务状态"
+            "description": "任务状态",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "未知 job_id（UNKNOWN_JOB）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "未知 job_id（UNKNOWN_JOB）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3231,16 +3486,80 @@
                 }
               }
             },
-            "description": "SSE 字节流"
+            "description": "SSE 字节流",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
-            "description": "进程内限流（RATE_LIMITED；JSON 体，非 SSE）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "进程内限流（RATE_LIMITED；JSON 体，非 SSE）",
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数（限流令牌桶的 `retry_after_secs`）。",
+                "schema": {
+                  "format": "int32",
+                  "type": "integer"
+                }
+              },
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "错误（部分场景仍为 SSE 控制面 `error` 事件）"
+            "description": "错误（部分场景仍为 SSE 控制面 `error` 事件）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "5XX": {
-            "description": "服务器错误"
+            "description": "服务器错误",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3298,10 +3617,44 @@
                 }
               }
             },
-            "description": "已请求取消"
+            "description": "已请求取消",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
-            "description": "任务已结束或不存在（STREAM_JOB_GONE）"
+            "description": "任务已结束或不存在（STREAM_JOB_GONE）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3340,7 +3693,15 @@
                 }
               }
             },
-            "description": "重载结果"
+            "description": "重载结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -3350,7 +3711,33 @@
                 }
               }
             },
-            "description": "配置加载或校验失败（JSON ApiError）"
+            "description": "配置加载或校验失败（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3389,7 +3776,15 @@
                 }
               }
             },
-            "description": "切换结果"
+            "description": "切换结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -3399,7 +3794,33 @@
                 }
               }
             },
-            "description": "切换失败（JSON ApiError）"
+            "description": "切换失败（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3472,13 +3893,69 @@
                 }
               }
             },
-            "description": "会话快照"
+            "description": "会话快照",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "参数错误"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数错误",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "会话不存在或已过期"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话不存在或已过期",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3518,7 +3995,15 @@
                 }
               }
             },
-            "description": "写入后的会话状态与权限投影"
+            "description": "写入后的会话状态与权限投影",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -3528,10 +4013,51 @@
                 }
               }
             },
-            "description": "参数错误：INVALID_CONVERSATION_ID / INVALID_PERMISSION_LEVEL / INVALID_SESSION_MODE / INVALID_AGENT_ROLE / EMPTY_CONVERSATION_STATE_PATCH"
+            "description": "参数错误：INVALID_CONVERSATION_ID / INVALID_PERMISSION_LEVEL / INVALID_SESSION_MODE / INVALID_AGENT_ROLE / EMPTY_CONVERSATION_STATE_PATCH",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "会话不存在或已过期（CONVERSATION_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话不存在或已过期（CONVERSATION_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -3541,7 +4067,15 @@
                 }
               }
             },
-            "description": "会话存储写入失败（CONVERSATION_STORE_ERROR）：锁中毒 / SQLite 报错 / 阻塞任务崩溃。刻意不伪装成 404，否则磁盘满会被误判成「会话不存在」"
+            "description": "会话存储写入失败（CONVERSATION_STORE_ERROR）：锁中毒 / SQLite 报错 / 阻塞任务崩溃。刻意不伪装成 404，否则磁盘满会被误判成「会话不存在」",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3575,10 +4109,51 @@
         ],
         "responses": {
           "204": {
-            "description": "已删除（或本就不存在）"
+            "description": "已删除（或本就不存在）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "conversation_id 非法"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "conversation_id 非法",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3600,7 +4175,33 @@
         "operationId": "postGithubOauthDeviceCancel",
         "responses": {
           "204": {
-            "description": "已取消"
+            "description": "已取消",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3622,7 +4223,33 @@
         "operationId": "postGithubOauthDeviceLogout",
         "responses": {
           "204": {
-            "description": "已清除 Cookie"
+            "description": "已清除 Cookie",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3669,10 +4296,44 @@
                 }
               }
             },
-            "description": "user_code 与 verification_uri_complete 等"
+            "description": "user_code 与 verification_uri_complete 等",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "GITHUB_OAUTH_CLIENT_ID_REQUIRED"
+            "description": "GITHUB_OAUTH_CLIENT_ID_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3714,7 +4375,33 @@
                 }
               }
             },
-            "description": "state / login / error；壳可选 access_token / refresh_token 与有效期秒数"
+            "description": "state / login / error；壳可选 access_token / refresh_token 与有效期秒数",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3760,13 +4447,37 @@
                 }
               }
             },
-            "description": "新 access_token（GitHub App 另含轮换 refresh_token 与有效期秒数）并 Set-Cookie 更新"
+            "description": "新 access_token（GitHub App 另含轮换 refresh_token 与有效期秒数）并 Set-Cookie 更新",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "GITHUB_REFRESH_TOKEN_REQUIRED / GITHUB_OAUTH_CLIENT_ID_REQUIRED"
+            "description": "GITHUB_REFRESH_TOKEN_REQUIRED / GITHUB_OAUTH_CLIENT_ID_REQUIRED",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
-            "description": "GITHUB_REFRESH_TOKEN_REJECTED"
+            "description": "GITHUB_REFRESH_TOKEN_REJECTED",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3795,7 +4506,33 @@
                 }
               }
             },
-            "description": "checks 摘要"
+            "description": "checks 摘要",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3824,7 +4561,33 @@
                 }
               }
             },
-            "description": "仓库与分支摘要"
+            "description": "仓库与分支摘要",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3853,7 +4616,15 @@
                 }
               }
             },
-            "description": "健康报告 JSON（status + checks；checks 键随运行环境动态增减）"
+            "description": "健康报告 JSON（status + checks；checks 键随运行环境动态增减）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "健康检查（依赖、可选 LLM models 探活等）",
@@ -3955,13 +4726,55 @@
                 }
               }
             },
-            "description": "投影列表"
+            "description": "投影列表",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "INVALID_CONVERSATION_ID / INVALID_MEMORY_KIND"
+            "description": "INVALID_CONVERSATION_ID / INVALID_MEMORY_KIND",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
-            "description": "LONG_TERM_MEMORY_DISABLED（enabled=false）"
+            "description": "LONG_TERM_MEMORY_DISABLED（enabled=false）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4004,13 +4817,55 @@
         ],
         "responses": {
           "204": {
-            "description": "已删除（或本就不存在 / 不属于该 scope）"
+            "description": "已删除（或本就不存在 / 不属于该 scope）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "INVALID_CONVERSATION_ID / INVALID_MEMORY_ID"
+            "description": "INVALID_CONVERSATION_ID / INVALID_MEMORY_ID",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
-            "description": "LONG_TERM_MEMORY_DISABLED（enabled=false）"
+            "description": "LONG_TERM_MEMORY_DISABLED（enabled=false）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4039,7 +4894,15 @@
                 }
               }
             },
-            "description": "OpenAPI 3.0 JSON"
+            "description": "OpenAPI 3.0 JSON",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "OpenAPI 本文档",
@@ -4081,13 +4944,69 @@
                 }
               }
             },
-            "description": "权限投影"
+            "description": "权限投影",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "agent_role / conversation_id 非法"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "agent_role / conversation_id 非法",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "会话不存在或已过期"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话不存在或已过期",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4116,7 +5035,33 @@
                 }
               }
             },
-            "description": "skills 目录 JSON"
+            "description": "skills 目录 JSON",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4166,7 +5111,15 @@
                 }
               }
             },
-            "description": "状态 JSON"
+            "description": "状态 JSON",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "运行状态（模型、工具数、会话模式默认、规划配置等）",
@@ -4187,7 +5140,33 @@
                 }
               }
             },
-            "description": "任务数据"
+            "description": "任务数据",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4224,7 +5203,33 @@
                 }
               }
             },
-            "description": "回显保存后的数据"
+            "description": "回显保存后的数据",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4417,10 +5422,51 @@
                 }
               }
             },
-            "description": "工具清单（含 total/limit/offset/has_more/counts）"
+            "description": "工具清单（含 total/limit/offset/has_more/counts）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "非法过滤参数（INVALID_TOOL_FILTER）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "非法过滤参数（INVALID_TOOL_FILTER）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4468,16 +5514,87 @@
                 }
               }
             },
-            "description": "任务状态快照"
+            "description": "任务状态快照",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
-            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "不存在 / 从未创建（JOB_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "不存在 / 从未创建（JOB_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
-            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4525,19 +5642,98 @@
                 }
               }
             },
-            "description": "已取消（幂等；已是 cancelled 亦 200）"
+            "description": "已取消（幂等；已是 cancelled 亦 200）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
-            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "不存在 / 从未创建（JOB_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "不存在 / 从未创建（JOB_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
-            "description": "已是其它终态（不覆盖；body `{ \"status\": <当前状态> }`）"
+            "description": "已是其它终态（不覆盖；body `{ \"status\": <当前状态> }`）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
-            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4596,16 +5792,87 @@
                 }
               }
             },
-            "description": "输出增量快照（含 status/cursor/truncated/eof）"
+            "description": "输出增量快照（含 status/cursor/truncated/eof）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
-            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "X-Workspace-Root 与任务归属不符（JOB_OWNERSHIP_MISMATCH）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "不存在 / 从未创建（JOB_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "不存在 / 从未创建（JOB_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "410": {
-            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "已过 TTL+宽限被清理（JOB_EXPIRED）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4645,7 +5912,33 @@
                 }
               }
             },
-            "description": "动态工具文件清单（含校验失败原因与命令白名单判定）"
+            "description": "动态工具文件清单（含校验失败原因与命令白名单判定）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4718,7 +6011,15 @@
                 }
               }
             },
-            "description": "单文件详情（含校验结果与原始参数）"
+            "description": "单文件详情（含校验结果与原始参数）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -4728,7 +6029,33 @@
                 }
               }
             },
-            "description": "文件名不合法（INVALID_PLUGIN_DEFINITION）"
+            "description": "文件名不合法（INVALID_PLUGIN_DEFINITION）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -4738,7 +6065,15 @@
                 }
               }
             },
-            "description": "未找到动态工具文件（PLUGIN_NOT_FOUND）"
+            "description": "未找到动态工具文件（PLUGIN_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4843,13 +6178,69 @@
                 }
               }
             },
-            "description": "工具详情（含 parameters 与 policy）"
+            "description": "工具详情（含 parameters 与 policy）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "工具名不合法（INVALID_TOOL_NAME）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "工具名不合法（INVALID_TOOL_NAME）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "未注册的工具（TOOL_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "未注册的工具（TOOL_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4927,16 +6318,87 @@
                 }
               }
             },
-            "description": "已写入并生效"
+            "description": "已写入并生效",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "工具名不合法（INVALID_TOOL_NAME）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "工具名不合法（INVALID_TOOL_NAME）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "未注册的工具（TOOL_NOT_FOUND）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "未注册的工具（TOOL_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
-            "description": "写入 tool_overrides.json 失败（INTERNAL_ERROR）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "写入 tool_overrides.json 失败（INTERNAL_ERROR）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4981,7 +6443,33 @@
                 }
               }
             },
-            "description": "上传结果"
+            "description": "上传结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -4991,7 +6479,15 @@
                 }
               }
             },
-            "description": "multipart 解析失败、文件类型不支持或体积超限（JSON ApiError）"
+            "description": "multipart 解析失败、文件类型不支持或体积超限（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5030,7 +6526,33 @@
                 }
               }
             },
-            "description": "删除结果"
+            "description": "删除结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5143,13 +6665,55 @@
                 }
               }
             },
-            "description": "文件字节；Content-Type 按内容嗅探与扩展名决定"
+            "description": "文件字节；Content-Type 按内容嗅探与扩展名决定",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "非法文件名"
+            "description": "非法文件名",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "不存在或已过期"
+            "description": "不存在或已过期",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5178,7 +6742,33 @@
                 }
               }
             },
-            "description": "llm_overrides.json"
+            "description": "llm_overrides.json",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5208,7 +6798,33 @@
         },
         "responses": {
           "204": {
-            "description": "已保存"
+            "description": "已保存",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5218,7 +6834,15 @@
                 }
               }
             },
-            "description": "写盘失败（text/plain 错误信息）"
+            "description": "写盘失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5247,7 +6871,33 @@
                 }
               }
             },
-            "description": "mcp_servers 公共视图"
+            "description": "mcp_servers 公共视图",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5277,7 +6927,15 @@
         },
         "responses": {
           "204": {
-            "description": "已保存"
+            "description": "已保存",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -5287,7 +6945,33 @@
                 }
               }
             },
-            "description": "MCP 配置 JSON 无效（text/plain 错误信息）"
+            "description": "MCP 配置 JSON 无效（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5297,7 +6981,15 @@
                 }
               }
             },
-            "description": "写盘失败（text/plain 错误信息）"
+            "description": "写盘失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5334,7 +7026,15 @@
                 }
               }
             },
-            "description": "导入结果"
+            "description": "导入结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -5344,7 +7044,33 @@
                 }
               }
             },
-            "description": "JSON 无效（text/plain 错误信息）"
+            "description": "JSON 无效（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5376,7 +7102,33 @@
                 }
               }
             },
-            "description": "各服务器探测结果"
+            "description": "各服务器探测结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5405,7 +7157,33 @@
                 }
               }
             },
-            "description": "global_enabled / servers[]"
+            "description": "global_enabled / servers[]",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5444,7 +7222,33 @@
                 }
               }
             },
-            "description": "探测结果"
+            "description": "探测结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -5454,7 +7258,15 @@
                 }
               }
             },
-            "description": "未找到 MCP 服务器（text/plain 错误信息）"
+            "description": "未找到 MCP 服务器（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5501,7 +7313,15 @@
         },
         "responses": {
           "204": {
-            "description": "已写入或已清除"
+            "description": "已写入或已清除",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -5511,7 +7331,33 @@
                 }
               }
             },
-            "description": "非远程服务器或 id 无效（text/plain 错误信息）"
+            "description": "非远程服务器或 id 无效（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -5521,7 +7367,15 @@
                 }
               }
             },
-            "description": "未找到 MCP 服务器（text/plain 错误信息）"
+            "description": "未找到 MCP 服务器（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5531,7 +7385,15 @@
                 }
               }
             },
-            "description": "钥匙串写入失败（text/plain 错误信息）"
+            "description": "钥匙串写入失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5560,7 +7422,33 @@
                 }
               }
             },
-            "description": "prefs.json"
+            "description": "prefs.json",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5590,7 +7478,33 @@
         },
         "responses": {
           "204": {
-            "description": "已保存"
+            "description": "已保存",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5600,7 +7514,15 @@
                 }
               }
             },
-            "description": "写盘失败（text/plain 错误信息）"
+            "description": "写盘失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5629,7 +7551,33 @@
                 }
               }
             },
-            "description": "密钥槽脱敏状态（web_api_bearer 来自系统钥匙串）"
+            "description": "密钥槽脱敏状态（web_api_bearer 来自系统钥匙串）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5661,7 +7609,33 @@
         },
         "responses": {
           "204": {
-            "description": "已写入或已清除"
+            "description": "已写入或已清除",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5671,7 +7645,15 @@
                 }
               }
             },
-            "description": "钥匙串写入失败（text/plain 错误信息）"
+            "description": "钥匙串写入失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5703,7 +7685,33 @@
                 }
               }
             },
-            "description": "manifest 摘要列表"
+            "description": "manifest 摘要列表",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5713,7 +7721,15 @@
                 }
               }
             },
-            "description": "读取工作区清单失败（text/plain 错误信息）"
+            "description": "读取工作区清单失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5742,7 +7758,33 @@
                 }
               }
             },
-            "description": "web_sessions.json"
+            "description": "web_sessions.json",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5772,7 +7814,15 @@
         },
         "responses": {
           "204": {
-            "description": "已保存"
+            "description": "已保存",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
             "content": {
@@ -5782,7 +7832,33 @@
                 }
               }
             },
-            "description": "会话列表结构非法（text/plain 错误信息）"
+            "description": "会话列表结构非法（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "500": {
             "content": {
@@ -5792,7 +7868,15 @@
                 }
               }
             },
-            "description": "写盘失败（text/plain 错误信息）"
+            "description": "写盘失败（text/plain 错误信息）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5821,7 +7905,15 @@
                 }
               }
             },
-            "description": "Web UI 配置 JSON"
+            "description": "Web UI 配置 JSON",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "CSR 展示开关（Markdown、助手展示过滤；受 CM_WEB_* 环境变量影响）",
@@ -5853,7 +7945,33 @@
                 }
               }
             },
-            "description": "目录列表"
+            "description": "目录列表",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5889,7 +8007,33 @@
                 }
               }
             },
-            "description": "设置结果（含规范化路径；显式复位时 path 为空串）"
+            "description": "设置结果（含规范化路径；显式复位时 path 为空串）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
             "content": {
@@ -5899,7 +8043,15 @@
                 }
               }
             },
-            "description": "实例已绑定其他工作区（WORKSPACE_ALREADY_SET）"
+            "description": "实例已绑定其他工作区（WORKSPACE_ALREADY_SET）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -5909,7 +8061,15 @@
                 }
               }
             },
-            "description": "路径非法或策略拒绝（JSON，含 ok=false 与 error）"
+            "description": "路径非法或策略拒绝（JSON，含 ok=false 与 error）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5948,7 +8108,33 @@
                 }
               }
             },
-            "description": "变更集"
+            "description": "变更集",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6008,22 +8194,88 @@
                 }
               }
             },
-            "description": "text/event-stream（phase/log/progress/done/error）"
+            "description": "text/event-stream（phase/log/progress/done/error）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "400": {
-            "description": "CLONE_BAD_URL / CLONE_BAD_NAME / CLONE_BAD_DEPTH 等"
+            "description": "CLONE_BAD_URL / CLONE_BAD_NAME / CLONE_BAD_DEPTH 等",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "404": {
-            "description": "CLONE_NO_POOL"
+            "description": "CLONE_NO_POOL",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "409": {
-            "description": "CLONE_DIR_EXISTS"
+            "description": "CLONE_DIR_EXISTS",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
-            "description": "CLONE_BUSY（并发上限）"
+            "description": "CLONE_BUSY（并发上限）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
-            "description": "CLONE_NO_GIT"
+            "description": "CLONE_NO_GIT",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6078,7 +8330,33 @@
                 }
               }
             },
-            "description": "删除结果"
+            "description": "删除结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6115,7 +8393,33 @@
                 }
               }
             },
-            "description": "创建结果"
+            "description": "创建结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6156,10 +8460,44 @@
                 }
               }
             },
-            "description": "zip 字节"
+            "description": "zip 字节",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "路径、非目录或过大（JSON ApiError）"
+            "description": "路径、非目录或过大（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6208,7 +8546,33 @@
                 }
               }
             },
-            "description": "删除结果"
+            "description": "删除结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6254,7 +8618,33 @@
                 }
               }
             },
-            "description": "文件文本内容（按 encoding 解码，JSON 包装）"
+            "description": "文件文本内容（按 encoding 解码，JSON 包装）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -6264,7 +8654,15 @@
                 }
               }
             },
-            "description": "路径或编码错误（JSON，含 content 为空与 error）"
+            "description": "路径或编码错误（JSON，含 content 为空与 error）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6301,7 +8699,33 @@
                 }
               }
             },
-            "description": "写入结果"
+            "description": "写入结果",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6342,10 +8766,44 @@
                 }
               }
             },
-            "description": "文件字节"
+            "description": "文件字节",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "路径或大小错误（JSON ApiError）"
+            "description": "路径或大小错误（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6377,10 +8835,44 @@
         },
         "responses": {
           "204": {
-            "description": "已移动"
+            "description": "已移动",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "路径、冲突或源不是文件（JSON ApiError）"
+            "description": "路径、冲突或源不是文件（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6439,10 +8931,44 @@
                 }
               }
             },
-            "description": "图片字节"
+            "description": "图片字节",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "路径、类型或大小错误（JSON ApiError）"
+            "description": "路径、类型或大小错误（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6502,10 +9028,44 @@
         },
         "responses": {
           "204": {
-            "description": "已写入"
+            "description": "已写入",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
-            "description": "路径、标志冲突或过大（JSON ApiError）"
+            "description": "路径、标志冲突或过大（JSON ApiError）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6555,7 +9115,33 @@
                 }
               }
             },
-            "description": "git 状态投影（四态）"
+            "description": "git 状态投影（四态）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6584,7 +9170,33 @@
                 }
               }
             },
-            "description": "所选路径或 null"
+            "description": "所选路径或 null",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6613,7 +9225,33 @@
                 }
               }
             },
-            "description": "画像"
+            "description": "画像",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6642,7 +9280,33 @@
                 }
               }
             },
-            "description": "项目池状态与项目名列表"
+            "description": "项目池状态与项目名列表",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "5XX": {
             "content": {
@@ -6652,7 +9316,15 @@
                 }
               }
             },
-            "description": "读取项目池目录失败（JSON `{ok,error}`）"
+            "description": "读取项目池目录失败（JSON `{ok,error}`）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6689,7 +9361,33 @@
                 }
               }
             },
-            "description": "切换结果（含规范化 path）"
+            "description": "切换结果（含规范化 path）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "4XX": {
             "content": {
@@ -6699,7 +9397,15 @@
                 }
               }
             },
-            "description": "名称非法、项目不存在或策略拒绝（JSON，含 ok=false 与 error）"
+            "description": "名称非法、项目不存在或策略拒绝（JSON，含 ok=false 与 error）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "5XX": {
             "content": {
@@ -6709,7 +9415,15 @@
                 }
               }
             },
-            "description": "创建项目目录失败（JSON，含 ok=false 与 error）"
+            "description": "创建项目目录失败（JSON，含 ok=false 与 error）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6748,7 +9462,33 @@
                 }
               }
             },
-            "description": "搜索结果文本"
+            "description": "搜索结果文本",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [

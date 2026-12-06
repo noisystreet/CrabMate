@@ -130,6 +130,25 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`GET /openapi.json`: error contracts and response headers now mirror the implementation.** Every
+  response of every operation declares **`x-request-id`** (`attach_request_id` writes it on all
+  responses). The **429 of `/chat` and `/chat/stream`** additionally declares **`Retry-After`**
+  (seconds) — those are the two routes carrying the rate-limit middleware; the 429 of
+  `/workspace/clone/stream` (`CLONE_BUSY`, clone concurrency) does **not** set that header, so the
+  rule keys on path+status, not status alone. **71 of the 72** `protected` operations gain an injected
+  **401 with `$ref ApiError`** — injected by the renderer (`route_render::render_responses`) instead of
+  copied per declaration, since the auth middleware rejects *before* any handler; before this only 1 of
+  72 declared 401 at all (and that one, `/github/oauth/token/refresh`, keeps its own 401 — a
+  GitHub-side rejection with a different body shape). **24 error responses across 13 operations**
+  switched from description-only to `$ref ApiError` where the handler provably returns
+  `(StatusCode, Json<ApiError>)` (`/tools*`, `/tools/jobs/*`, `/chat/stream` 429, `/chat/async` 503,
+  `/chat/jobs/{id}`, `/conversation/*`, `/permission`). `info.description` gains an **error-body**
+  section spelling out the three forms that are *not* `ApiError` (workspace `ok=false` soft envelope,
+  `web::json_error_response` `ok`/`code`/`error`, `/memory/*` `enabled`), so the spec stops implying a
+  single error shape. Guardrails added: `protected_operations_document_401_with_api_error`,
+  `every_response_documents_request_id_and_retry_after_only_on_rate_limited_ops`. Wire behavior is
+  unchanged — this is documentation plus the regenerated `docs/openapi.json` snapshot;
+  `docs/命令行契约.md` synced.
 - **`crabmatectl restart` now starts a declared instance that has never been started.** A missing state
   record used to fail with `instance_not_found` and pointed at `start`, which required repeating
   `--workspace`; `restart` now rebuilds the spec from `instances.toml` and launches it, matching

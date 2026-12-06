@@ -26,7 +26,9 @@ pub fn build_openapi_spec() -> Value {
                 "CrabMate `serve` 模式的 HTTP 契约摘要。\n\n",
                 "- **鉴权**：嵌入默认 **`web_api_require_bearer=false`**：允许无共享密钥启动 **`serve`**；若将 **`web_api_require_bearer=true`**，则启动前须配置非空 **`CM_WEB_API_BEARER_TOKEN`**（或 TOML **`web_api_bearer_token`**）。进程启动且密钥**非空**时，下列需鉴权路径须在请求头携带 **`Authorization: Bearer <token>`** 或 **`X-API-Key: <token>`**（与配置值为**同一密钥**，二选一）。密钥为空时中间件不校验，路径可对能访问监听地址的客户端匿名访问（仅限可信环境）。\n",
                 "- **SSE**：`POST /chat/stream` 返回 `text/event-stream`；控制面 JSON 与错误码见仓库 `docs/SSE协议.md`，本 OpenAPI 仅作入口说明。\n",
-                "- **上传**：`POST /upload` 使用 `multipart/form-data`。"
+                "- **上传**：`POST /upload` 使用 `multipart/form-data`。\n",
+                "- **错误体**：多数端点用 `ApiError`（`code` / `message` / 可选 `details` / `reason_code` / `request_id`）。三种**不是** `ApiError` 的形态按端点区分：① 工作区族用 HTTP 200 + `ok=false` 软信封（如 `WorkspaceResponse`）；② `/github/oauth/*` 与 `/workspace/clone/stream` 用 `web::json_error_response` 的 `ok` / `code` / `error` 三元组；③ `/memory/*` 在 `ApiError` 形态上多一个可选 `enabled`。参数或请求体被提取器拒收时为纯文本 4XX。\n",
+                "- **响应头**：所有响应都带 `x-request-id`；`/chat`、`/chat/stream` 的 429 另带 `Retry-After`（秒）。受保护端点统一声明 401（`ApiError`）。"
             )
         },
         "tags": [
@@ -161,6 +163,93 @@ mod tests {
         assert!(
             missing.is_empty(),
             "operation 用了未在顶层 tags 声明的 tag（operation, tag）：{missing:?}"
+        );
+    }
+
+    /// 受保护端点必须声明 401：鉴权中间件在 handler **之前** 拒绝，漏了它客户端会把
+    /// 「令牌失效」当成未定义状态。带 `content` 的 401 必须是 `ApiError`
+    /// （渲染器注入的那条即如此；端点自声明且无 `content` 的不在本条断言范围内，
+    /// 例如 `/github/oauth/token/refresh` 的 401 是 GitHub 侧拒绝，走
+    /// `web::json_error_response` 的形态）。
+    #[test]
+    fn protected_operations_document_401_with_api_error() {
+        let spec = build_openapi_spec();
+        let protected: BTreeSet<(String, String)> = crate::web::routes::decl::all()
+            .into_iter()
+            .filter(|decl| decl.protected)
+            .map(|decl| (decl.path.to_string(), decl.method.as_str().to_string()))
+            .collect();
+        let mut missing = Vec::new();
+        let mut untyped = Vec::new();
+        for (path, method, operation) in operations(&spec) {
+            if !protected.contains(&(path.to_string(), method.to_string())) {
+                continue;
+            }
+            let Some(response) = operation.pointer("/responses/401") else {
+                missing.push(format!("{method} {path}"));
+                continue;
+            };
+            let has_content = response.get("content").is_some();
+            if has_content && !response.to_string().contains("ApiError") {
+                untyped.push(format!("{method} {path}"));
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "受保护端点缺少 401 声明（method path）：{missing:?}"
+        );
+        assert!(
+            untyped.is_empty(),
+            "带 content 的 401 必须 $ref ApiError（method path）：{untyped:?}"
+        );
+    }
+
+    /// 每个响应都声明 `x-request-id`（全站中间件注入）。
+    ///
+    /// `Retry-After` 只出现在**挂了限流中间件**的端点的 429 上：`/chat`、`/chat/stream`。
+    /// 反例是 `/workspace/clone/stream` 的 429（`CLONE_BUSY`，克隆并发槽位，走
+    /// `clone_http_err`，只设状态码与 JSON 体）——按「status == 429」一刀切会把它写进契约。
+    #[test]
+    fn every_response_documents_request_id_and_retry_after_only_on_rate_limited_ops() {
+        const RETRY_AFTER_OPS: &[(&str, &str)] = &[("/chat", "post"), ("/chat/stream", "post")];
+        let spec = build_openapi_spec();
+        let mut missing = Vec::new();
+        let mut wrong = Vec::new();
+        let mut with_retry_after = BTreeSet::new();
+        let mut checked = 0usize;
+        for (path, method, operation) in operations(&spec) {
+            for (status, response) in operation["responses"].as_object().into_iter().flatten() {
+                checked += 1;
+                if response.pointer("/headers/x-request-id").is_none() {
+                    missing.push(format!("{method} {path} {status}"));
+                }
+                let has_retry_after = response.pointer("/headers/Retry-After").is_some();
+                if has_retry_after {
+                    with_retry_after.insert(format!("{method} {path} {status}"));
+                }
+                let rate_limited = RETRY_AFTER_OPS.contains(&(path, method));
+                let want_retry_after = rate_limited && status.as_str() == "429";
+                if has_retry_after != want_retry_after {
+                    wrong.push(format!("{method} {path} {status}"));
+                }
+            }
+        }
+        let expected: BTreeSet<String> = RETRY_AFTER_OPS
+            .iter()
+            .map(|(path, method)| format!("{method} {path} 429"))
+            .collect();
+        assert!(checked > 0, "应至少检查到一条响应");
+        assert!(
+            missing.is_empty(),
+            "响应缺少 x-request-id 声明（method path status）：{missing:?}"
+        );
+        assert!(
+            wrong.is_empty(),
+            "Retry-After 只应出现在限流端点的 429（method path status）：{wrong:?}"
+        );
+        assert_eq!(
+            with_retry_after, expected,
+            "带 Retry-After 的响应集合必须正好是限流端点的 429"
         );
     }
 

@@ -1,8 +1,17 @@
 //! 把 [`crate::web::routes::decl`] 的声明表渲染成 OpenAPI `paths` 片段（issue #1382）。
 //!
-//! 只负责**骨架**：`tags` / `security` / `parameters` / `responses` 的嵌套外壳、
+//! 只负责**骨架**：`tags` / `security` / `parameters` / `headers` / `responses` 的嵌套外壳、
 //! `content` 的 `application/json` 包裹、`$ref` 前缀。文案与 schema 语义全部来自声明表，
 //! 本模块不加工。
+//!
+//! **两处渲染器级的统一不变量**（都不在声明表里逐条重复，因为它们与端点无关）：
+//!
+//! 1. 每个响应都带 `x-request-id`（`web/request_id.rs` 对全站响应注入）；
+//!    429 里只有 `/chat`、`/chat/stream` 额外带 `Retry-After`——那是限流中间件的产物，
+//!    `/workspace/clone/stream` 的 429 来自自己的并发槽位，没有该头。
+//! 2. `protected: true` 的端点一定带 401 `ApiError`（鉴权中间件在 handler 之前拒绝）；
+//!    端点若自己声明了 401 则以声明为准（`/github/oauth/token/refresh` 的 401 是
+//!    GitHub 侧拒绝，语义不同）。
 //!
 //! 输出与改造前的手写 `json!` 逐字段相同：`serde_json` 的 `Map` 未启用 `preserve_order`，
 //! object 键序由 `BTreeMap` 决定、与插入序无关；只有数组（`tags` / `parameters` /
@@ -14,7 +23,31 @@ use crate::web::routes::decl::{
     MediaDecl, Override, ParamDecl, RequestBody, RespBody, RespDecl, RouteDecl, SchemaDecl,
 };
 
-use super::openapi_helpers::{json_content, protected_security};
+use super::openapi_helpers::{
+    UNAUTHORIZED_DESCRIPTION, json_content, protected_security, retry_after_header,
+    x_request_id_header,
+};
+
+/// 统一的未鉴权响应状态码：受保护端点由渲染器注入，端点不必各写一遍。
+const UNAUTHORIZED_STATUS: &str = "401";
+
+/// 限流响应状态码：目前只有 `/chat`、`/chat/stream` 会产出，且带 `Retry-After`。
+const RATE_LIMITED_STATUS: &str = "429";
+
+/// 挂限流中间件的 path。
+///
+/// 事实来源是 `web/server.rs::build_app` 的 `chat_rate_limited_router`——只有这两条路由
+/// 挂了 `require_chat_rate_limit`，也只有它们的 429 带 `Retry-After`。
+/// `/workspace/clone/stream` 同样可能回 429（`CLONE_BUSY`，克隆并发槽位），但那是
+/// `clone_http_err` 直出的 JSON，**没有**该头，所以不能按「status == 429」一刀切。
+const RATE_LIMITED_PATHS: &[&str] = &["/chat", "/chat/stream"];
+
+/// 渲染器注入的 401 响应（描述见 [`UNAUTHORIZED_DESCRIPTION`]，体固定为 `ApiError`）。
+const INJECTED_UNAUTHORIZED: RespDecl = RespDecl {
+    status: UNAUTHORIZED_STATUS,
+    description: UNAUTHORIZED_DESCRIPTION,
+    body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+};
 
 /// 渲染一组声明为 `paths` 片段（单个 object：path → 该 path 下的 method 表）。
 pub(super) fn render_route_decls(decls: &[RouteDecl]) -> Value {
@@ -120,20 +153,27 @@ fn render_param(param: &ParamDecl) -> Value {
 fn render_responses(decl: &RouteDecl) -> Value {
     let mut responses = Map::new();
     for resp in decl.responses {
+        let body = render_response_body(decl.path, resp);
         assert!(
-            responses
-                .insert(resp.status.to_string(), render_response_body(resp))
-                .is_none(),
+            responses.insert(resp.status.to_string(), body).is_none(),
             "duplicate response status {} on {} {}",
             resp.status,
             decl.method.as_str(),
             decl.path
         );
     }
+    // 受保护端点统一注入 401：鉴权中间件在 handler 之前拒绝，与具体端点无关
+    // （见 `openapi_helpers::UNAUTHORIZED_DESCRIPTION`）。端点自己声明的 401 优先。
+    if decl.protected && !responses.contains_key(UNAUTHORIZED_STATUS) {
+        responses.insert(
+            UNAUTHORIZED_STATUS.to_string(),
+            render_response_body(decl.path, &INJECTED_UNAUTHORIZED),
+        );
+    }
     Value::Object(responses)
 }
 
-fn render_response_body(resp: &RespDecl) -> Value {
+fn render_response_body(path: &str, resp: &RespDecl) -> Value {
     let mut body = Map::new();
     body.insert("description".to_string(), json!(resp.description));
     match resp.body {
@@ -154,7 +194,21 @@ fn render_response_body(resp: &RespDecl) -> Value {
             body.insert("content".to_string(), Value::Object(content));
         }
     }
+    body.insert("headers".to_string(), response_headers(path, resp.status));
     Value::Object(body)
+}
+
+/// 每个响应都带的响应头。
+///
+/// `x-request-id` 与状态码无关（`attach_request_id` 是最外层中间件）；`Retry-After`
+/// 只在 [`RATE_LIMITED_PATHS`] 的 429 上——别处的 429（克隆并发上限）没有这个头。
+fn response_headers(path: &str, status: &str) -> Value {
+    let mut headers = Map::new();
+    headers.insert("x-request-id".to_string(), x_request_id_header());
+    if status == RATE_LIMITED_STATUS && RATE_LIMITED_PATHS.contains(&path) {
+        headers.insert("Retry-After".to_string(), retry_after_header());
+    }
+    Value::Object(headers)
 }
 
 fn render_schema(schema: SchemaDecl) -> Value {
@@ -441,6 +495,100 @@ mod tests {
 
     fn inline_body() -> serde_json::Value {
         json!({ "type": "object", "required": ["url"] })
+    }
+
+    /// 受保护端点由渲染器注入 401（`ApiError`），未受保护端点不注入；
+    /// 每个响应都带 `x-request-id`。
+    #[test]
+    fn protected_decls_get_injected_401_and_every_response_has_request_id() {
+        let rendered = render_route_decls(&MOCK_DECLS);
+        let get = &rendered["/mock"]["get"];
+        let unauthorized = &get["responses"]["401"];
+        assert_eq!(unauthorized["description"], json!(UNAUTHORIZED_DESCRIPTION));
+        assert_eq!(
+            unauthorized["content"]["application/json"]["schema"],
+            json!({ "$ref": "#/components/schemas/ApiError" })
+        );
+        assert!(
+            unauthorized["headers"]["x-request-id"].is_object(),
+            "注入的 401 也要带全站响应头"
+        );
+        for status in ["200", "401"] {
+            assert_eq!(
+                get["responses"][status]["headers"]["x-request-id"]["schema"],
+                json!({ "type": "string" })
+            );
+        }
+        assert!(
+            rendered["/mock"]["post"]["responses"].get("401").is_none(),
+            "未受保护端点不注入 401"
+        );
+    }
+
+    /// `Retry-After` 只出现在**挂了限流中间件**的 path 的 429 上。
+    ///
+    /// 反例是 `/workspace/clone/stream` 的 429（`CLONE_BUSY`，克隆并发槽位）——它走
+    /// `clone_http_err`（= `web::json_error_response`），只设状态码与 JSON 体，
+    /// **不设**该头。按「status == 429」一刀切会把这个谎话写进契约。
+    #[test]
+    fn retry_after_header_only_on_rate_limited_paths() {
+        static DECLS: [RouteDecl; 2] = [
+            RouteDecl {
+                path: "/chat/stream",
+                method: HttpMethod::Post,
+                tag: "chat",
+                summary: "限流",
+                description: None,
+                protected: true,
+                params: &[],
+                request: None,
+                responses: &[
+                    RespDecl {
+                        status: "429",
+                        description: "限流",
+                        body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+                    },
+                    RespDecl {
+                        status: "400",
+                        description: "参数错误",
+                        body: RespBody::None,
+                    },
+                ],
+                override_kind: Override::None,
+            },
+            RouteDecl {
+                path: "/workspace/clone/stream",
+                method: HttpMethod::Post,
+                tag: "workspace",
+                summary: "克隆并发上限",
+                description: None,
+                protected: true,
+                params: &[],
+                request: None,
+                responses: &[RespDecl {
+                    status: "429",
+                    description: "CLONE_BUSY（并发上限）",
+                    body: RespBody::None,
+                }],
+                override_kind: Override::None,
+            },
+        ];
+        let rendered = render_route_decls(&DECLS);
+        let limited = &rendered["/chat/stream"]["post"]["responses"];
+        assert_eq!(
+            limited["429"]["headers"]["Retry-After"]["schema"],
+            json!({ "type": "integer", "format": "int32" })
+        );
+        assert!(
+            limited["400"]["headers"].get("Retry-After").is_none(),
+            "非 429 不得带 Retry-After"
+        );
+        let not_limited = &rendered["/workspace/clone/stream"]["post"]["responses"];
+        assert!(
+            not_limited["429"]["headers"].get("Retry-After").is_none(),
+            "克隆并发上限的 429 没有该头（clone_http_err 不设）"
+        );
+        assert!(not_limited["429"]["headers"]["x-request-id"].is_object());
     }
 
     /// 请求体三种形态 + `required=false` 不写键（`POST /workspace` 原契约如此）。
