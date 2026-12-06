@@ -21,6 +21,7 @@ pub const SECTION_NAMES: &[&str] = &[
     "subagent",
     "roles",
     "workspace",
+    "paths",
     "web_api",
     "context_pipeline",
     "turn_budget",
@@ -63,6 +64,7 @@ fn section_body(cfg: &AgentConfig, name: &str) -> Option<String> {
         "subagent" => Some(subagent_section(cfg)),
         "roles" => Some(roles_section(cfg)),
         "workspace" => Some(workspace_section(cfg)),
+        "paths" => Some(paths_section(cfg)),
         "web_api" => Some(web_api_section(cfg)),
         "context_pipeline" => Some(context_pipeline_section(cfg)),
         "turn_budget" => Some(turn_budget_section(cfg)),
@@ -257,6 +259,108 @@ fn workspace_section(cfg: &AgentConfig) -> String {
     )
 }
 
+/// 配置与会话的**实际保存位置**（解析后的绝对路径）。
+///
+/// 与 `conversation` 小节的差别是刻意的：那边回配置原值（可能是 `.crabmate/conversations.db`
+/// 这种相对路径），本小节回「它到底落在哪」。相对路径的基准是**进程 cwd** —— ctl 起的实例
+/// cwd 就是实例目录，所以同一份配置在不同启动方式下会落到不同位置，`cwd` 必须一起给出。
+fn paths_section(cfg: &AgentConfig) -> String {
+    let cwd = std::env::current_dir()
+        .map_or_else(|e| format!("(不可用: {e})"), |p| p.display().to_string());
+    let workspace = match cfg.chat_workspace_root.as_deref() {
+        None => "(未设置)".to_string(),
+        // 待绑定实例以 `--workspace-unset` 启动时会回落到 `run_command_working_dir`（"."），
+        // 裸一个 `.` 既不像路径也不像「未设置」，会被误读成「工作区就在实例目录里」。
+        Some(p) if !p.is_absolute() => format!(
+            "{}（相对值/待绑定：客户端 `POST /workspace` 之后才确定）",
+            p.display()
+        ),
+        Some(p) => p.display().to_string(),
+    };
+
+    let raw_conv = cfg
+        .conversation_persistence
+        .conversation_store_sqlite_path
+        .trim();
+    let (conv, conv_src) = resolve_path_against_cwd(raw_conv);
+
+    let uploads = if raw_conv.is_empty() {
+        "(内存模式，无上传目录)".to_string()
+    } else {
+        let fallback = cfg
+            .chat_workspace_root
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let beside = crate::web::chat_uploads_dir_beside_session_store(raw_conv, fallback);
+        resolve_path_against_cwd(&beside.display().to_string()).0
+    };
+
+    let ltm = if !cfg.long_term_memory.long_term_memory_enabled {
+        "(未启用)".to_string()
+    } else {
+        let raw = cfg
+            .long_term_memory
+            .long_term_memory_store_sqlite_path
+            .trim();
+        if raw.is_empty() {
+            "共用会话库".to_string()
+        } else {
+            resolve_path_against_cwd(raw).0
+        }
+    };
+
+    let runtime = crate::cm_xdg::runtime_dir().map_or_else(
+        || "(不可用：ctl 会退到 state 目录)".to_string(),
+        |p| p.display().to_string(),
+    );
+
+    format!(
+        "cwd = {cwd}\n\
+         workspace = {workspace}\n\
+         config_dir = {config}\n\
+         data_dir = {data}\n\
+         state_dir = {state}\n\
+         cache_dir = {cache}\n\
+         runtime_dir = {runtime}\n\
+         conversation_db = {conv}\n\
+         conversation_db_source = {conv_src}\n\
+         chat_uploads = {uploads}\n\
+         long_term_memory_db = {ltm}\n",
+        config = crate::cm_xdg::config_dir().display(),
+        data = crate::cm_xdg::data_dir().display(),
+        state = crate::cm_xdg::state_dir().display(),
+        cache = crate::cm_xdg::cache_dir().display(),
+    )
+}
+
+/// 把配置里的（可能相对的）SQLite 路径解析成绝对路径，并说明来由。
+fn resolve_path_against_cwd(raw: &str) -> (String, String) {
+    let t = raw.trim();
+    if t.is_empty() {
+        return (
+            "(内存模式)".to_string(),
+            "配置为空 ⇒ 纯内存，重启即丢".to_string(),
+        );
+    }
+    let p = std::path::Path::new(t);
+    if p.is_absolute() {
+        return (
+            p.display().to_string(),
+            "配置为绝对路径（与 cwd 无关）".to_string(),
+        );
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => (
+            cwd.join(p).display().to_string(),
+            format!("相对路径 ⇒ 按进程 cwd 解析（配置值 {t}）"),
+        ),
+        Err(_) => (
+            format!("{t}（cwd 不可用，未解析）"),
+            "相对路径但取不到 cwd".to_string(),
+        ),
+    }
+}
+
 fn web_api_section(cfg: &AgentConfig) -> String {
     let w = &cfg.web_api;
     let bearer = if w.web_api_bearer_token.expose_secret().is_empty() {
@@ -407,8 +511,8 @@ fn permission_section(cfg: &AgentConfig) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ENV_OVERRIDE_KEYS, SECTION_NAMES, env_override_state, permission_section, section_body,
-        self_config_info,
+        ENV_OVERRIDE_KEYS, SECTION_NAMES, env_override_state, paths_section, permission_section,
+        resolve_path_against_cwd, section_body, self_config_info,
     };
 
     /// S7：配了非空 `workspace_allowed_roots` ⇒ 自检的 `caps.path_scope` 必须是
@@ -544,7 +648,6 @@ mod tests {
     /// `SelfConfigInfoArgs` 的 `sections` doc 会随 JSON Schema 发给模型，因此**必须**列全小节：
     /// 漏项时模型会以为该小节不存在，转而凭记忆编造（#1526 实测漏过 `subagent` / `permission`）。
     ///
-    /// 钉在 schema 上而不是钉在源码注释上：这条路径才是真正到达模型的那一份。
     #[test]
     fn self_config_info_args_doc_mentions_every_section_name() {
         let schema =
@@ -556,5 +659,87 @@ mod tests {
                 "sections 参数的 schema 未提及小节 {name}（模型会以为它不可查）"
             );
         }
+    }
+
+    /// 空配置值 ⇒ 内存模式，而不是"未设置"（两者语义不同：前者不落盘）。
+    #[test]
+    fn empty_store_path_reports_memory_mode() {
+        let (path, source) = resolve_path_against_cwd("   ");
+        assert_eq!(path, "(内存模式)");
+        assert!(source.contains("纯内存"), "应说明是内存模式：{source}");
+    }
+
+    /// 绝对路径与 cwd 无关，必须原样返回。
+    #[test]
+    fn absolute_store_path_is_returned_verbatim() {
+        let (path, source) = resolve_path_against_cwd("/var/lib/crabmate/c.db");
+        assert_eq!(path, "/var/lib/crabmate/c.db");
+        assert!(source.contains("绝对路径"), "{source}");
+    }
+
+    /// 相对路径以**进程 cwd** 为基准解析，并在来源行回显配置原值。
+    #[test]
+    fn relative_store_path_resolves_against_cwd() {
+        let cwd = std::env::current_dir().expect("cwd");
+        let (path, source) = resolve_path_against_cwd(".crabmate/conversations.db");
+        assert_eq!(
+            std::path::Path::new(&path),
+            cwd.join(".crabmate/conversations.db"),
+            "相对路径应拼到 cwd 上，实际 {path}"
+        );
+        assert!(
+            source.contains(".crabmate/conversations.db"),
+            "来源行应回显配置原值：{source}"
+        );
+    }
+
+    /// `paths` 小节的组装：续行不能把缩进漏进输出，关键行必须齐。
+    ///
+    /// `format!` 的 `\` 续行会跳过下一行的前导空白——一旦漏写 `\`，模型看到的就是
+    /// 每行前面带一串空格的值（类型上没错，读起来全是噪声）。这条把它钉住。
+    #[test]
+    fn paths_section_emits_flat_lines() {
+        let cfg = crate::config::load_config(None).expect("embed default config");
+        let out = paths_section(&cfg);
+        for line in out.lines() {
+            assert!(
+                !line.starts_with(' '),
+                "续行缩进漏进了输出（`\\` 续行写错？）：{line:?}"
+            );
+        }
+        for key in [
+            "cwd = ",
+            "workspace = ",
+            "config_dir = ",
+            "data_dir = ",
+            "state_dir = ",
+            "cache_dir = ",
+            "runtime_dir = ",
+            "conversation_db = ",
+            "conversation_db_source = ",
+            "chat_uploads = ",
+            "long_term_memory_db = ",
+        ] {
+            assert!(out.contains(key), "paths 小节缺少 {key}：\n{out}");
+        }
+    }
+
+    /// 会话库配置为空 ⇒ 内存模式：展示层不该再给上传目录的绝对路径。
+    #[test]
+    fn paths_section_reports_memory_mode_for_empty_store() {
+        let mut cfg = crate::config::load_config(None).expect("embed default config");
+        cfg.conversation_persistence.conversation_store_sqlite_path = String::new();
+        let out = paths_section(&cfg);
+        assert!(out.contains("conversation_db = (内存模式)"), "{out}");
+        assert!(out.contains("(内存模式，无上传目录)"), "{out}");
+    }
+
+    /// 相对 workspace（待绑定实例的 `.`）必须标注，否则会被读成「工作区就在实例目录」。
+    #[test]
+    fn paths_section_marks_relative_workspace() {
+        let mut cfg = crate::config::load_config(None).expect("embed default config");
+        cfg.chat_workspace_root = Some(std::path::PathBuf::from("."));
+        let out = paths_section(&cfg);
+        assert!(out.contains("待绑定"), "相对 workspace 应被标注：\n{out}");
     }
 }
