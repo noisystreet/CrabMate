@@ -203,6 +203,30 @@ fn adapt_ref_siblings(map: &mut Map<String, Value>) {
     items.insert(0, json!({ "$ref": reference }));
 }
 
+/// `properties` 的**容器不是 schema**：只适配它的每个值。
+///
+/// 不把这一步分开会踩 [`adapt_bare_value_property`] 的启发式：它见到「有 `description` /
+/// `default` 键、且无 type/$ref/anyOf/oneOf/allOf/properties/items 的 object」就当**裸值属性**
+/// 补 `type: object` + `additionalProperties: true`。而 `properties` 容器只要含一个名为
+/// `description`（或 `default`）的字段——几乎每个响应都有——就会被误判，凭空长出
+/// `properties.type` / `properties.additionalProperties` 两个**假字段**，
+/// `openapi-spec-validator` 会因此判整份文档 INVALID。
+///
+/// 抑制它的是 issue #1566：把 `tools` 响应改成派生 `JsonSchema` 后，第一次出现带
+/// `description` 字段的派生 schema 就复现了同一个坑。
+fn adapt_property_schemas(node: &mut Value) {
+    match node {
+        // 容器：逐个属性 schema 适配，容器自身不动。
+        Value::Object(props) => {
+            for schema in props.values_mut() {
+                adapt_node(schema);
+            }
+        }
+        // `properties` 不是 object（理论上不会出现）：按普通 schema 处理，别静默跳过。
+        other => adapt_node(other),
+    }
+}
+
 /// `type: [T, "null"]` → `type: T` + `nullable: true`；`items: true` → 开放 object。
 fn adapt_node(node: &mut Value) {
     match node {
@@ -219,6 +243,8 @@ fn adapt_node(node: &mut Value) {
                     if let Some(s) = v.as_str() {
                         *v = Value::String(rewrite_ref(s));
                     }
+                } else if k == "properties" {
+                    adapt_property_schemas(v);
                 } else {
                     adapt_node(v);
                 }
@@ -243,7 +269,14 @@ fn rewrite_ref(r: &str) -> String {
     r.to_string()
 }
 
-fn insert_adapted_schema<T: JsonSchema>(out: &mut Map<String, Value>, name: &str) {
+/// 把一个 `JsonSchema` 类型按 OAS 3.0 适配后写入 `out`（含 hoist 嵌套 `$defs`）。
+///
+/// `pub(crate)` 是给 web 层用的：`tools` 组的线契约类型住在
+/// [`crate::cm_web_host::http_types::tools`]（`server + web` 门控），
+/// 而本模块属 `protocol` 层、**不能**反向引用它（否则 `--no-default-features` 构建
+/// 下模块不存在）。所以由 `web/openapi/openapi_components.rs` 在 web 层注册这些
+/// component，但复用这里的同一套适配逻辑，避免两份 OpenAPI 3.0 适配实现。
+pub(crate) fn insert_adapted_schema<T: JsonSchema>(out: &mut Map<String, Value>, name: &str) {
     let raw = schema_value_raw::<T>();
     let (mut body, nested_defs) = peel_defs(raw);
     adapt_node(&mut body);
