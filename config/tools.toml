@@ -259,10 +259,25 @@ sub_agent_patch_write_extra_tools = ["run_command"]
 # # 后台工具任务（`async=true`；契约见 docs/design/background_tool_jobs_contract.md）
 # # 总开关（默认 true；模型仍须显式传 async=true 才走后台）
 background_jobs_enabled = true
-# # 允许 `async=true` 的工具名白名单（默认 ["run_command"]；空数组 = 全部禁用；与总开关正交）
-# # 已支持（装配表）：run_command / cargo_check / cargo_test / cargo_clippy / cargo_run / pytest_run；
-# # 后五个须显式加入本白名单才走后台
-# background_job_async_tools = ["run_command"]
+# # 允许 `async=true` 的工具名白名单（空数组 = 全部禁用；与总开关正交）
+# # 「支持」与「允许」是两处独立判定，代码侧唯一事实来源是背景任务装配表
+# # `tool_registry/execute/background_job.rs::background_async_argv_assembler`：
+# #   run_command / cargo_check / cargo_test / cargo_clippy / cargo_run / pytest_run
+# # 名字不在这张表里（装配表恒是子进程载荷）即便写进白名单，调用也只会拿到
+# #   「工具 `X` 暂不支持后台执行（async）」，白烧一次模型往返。
+# # 此处显式放开装配表内全部工具；代码侧默认仍为 ["run_command"]
+# #   （`cm_config::finalize::derived::default_background_job_async_tools`）。
+# # `background_job_max_concurrent` 不跟着调：cargo 家族共用同一 target 目录锁，
+# #   并行 cargo 会互相排队并白占槽位，真正受益的是 run_command / pytest_run。
+# # 另：`sync_default_tool_sandbox_mode = "docker"` 时后台执行一律被拒。
+background_job_async_tools = [
+    "run_command",
+    "cargo_check",
+    "cargo_test",
+    "cargo_clippy",
+    "cargo_run",
+    "pytest_run",
+]
 # # 同时运行上限（1–256，默认 4）；超出进入 queued（FIFO）
 # background_job_max_concurrent = 4
 # # 排队上限（0–10000，默认 32）；超限拒绝创建

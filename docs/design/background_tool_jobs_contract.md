@@ -227,7 +227,7 @@ job 终态时以 `try_send` 非阻塞投递，失败（连接关闭/背压满）
 | 键 | 类型 | 默认 | 范围 | 说明 |
 |----|------|------|------|------|
 | `background_jobs_enabled` | bool | `true` | `true`/`false` | 总开关；关闭时白名单内工具 `async=true` 返回 `invalid_args` |
-| `background_job_async_tools` | string[] | `["run_command"]` | 工具名列表 | 允许 `async=true` 的工具名白名单（精确匹配）；空数组 = 全部禁用；与总开关正交 |
+| `background_job_async_tools` | string[] | 装配表全集 | 工具名列表 | 允许 `async=true` 的工具名白名单（精确匹配）；空数组 = 全部禁用；与总开关正交 |
 | `background_job_max_concurrent` | int | `4` | 1–256 | 同时运行上限；超出进入 `queued` |
 | `background_job_max_queued` | int | `32` | 0–10000 | 排队上限；`0` = 满并发即拒绝；超限拒绝创建 |
 | `background_job_ttl_secs` | int | `86400` | 1–604800 | 自**创建**起算的保留时长（秒） |
@@ -236,9 +236,13 @@ job 终态时以 `try_send` 非阻塞投递，失败（连接关闭/背压满）
 
 `POST /config/reload` 热重载：读取时机为**创建 job 时**；已运行 job 不受后续变更影响。
 
-`background_job_async_tools` 默认**仍为 `["run_command"]`**（不因装配表扩到 cargo 家族 / `pytest_run` 而放宽）：要用这些工具的后台执行，
-  须显式写入白名单，例如 `background_job_async_tools = ["run_command", "cargo_test", "cargo_clippy"]`。
-  默认不含它们是为保持既有部署行为不变（总开关默认 `true`，但模型仍须显式传 `async=true` 才走后台）。
+`background_job_async_tools` 的**代码侧默认仍是 `["run_command"]`**
+  （`cm_config::finalize::derived::default_background_job_async_tools`）：未在 TOML 写该键的部署行为不变。
+  本仓 `config/tools.toml` 则**显式放开装配表全集**（`run_command`、`cargo_check`、`cargo_test`、
+  `cargo_clippy`、`cargo_run`、`pytest_run`）。理由是长任务（`cargo test` / `pytest`）默认阻塞整个回合，
+  而装配与 schema 早已就绪，只差这一个开关；回滚只需删掉该键或写回 `["run_command"]`，**无需改代码**。
+  注意两点不变：放开白名单**不**放宽并发（`background_job_max_concurrent` 仍 `4`，且 cargo 家族共用
+  `target/` 目录锁，并行 cargo 会互相排队）；模型仍须**显式**传 `async=true` 才走后台。
 
 ---
 
