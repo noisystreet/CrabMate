@@ -102,26 +102,22 @@
             "type": "string"
           },
           "clarify_questionnaire_answers": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ClarifyQuestionnaireAnswersBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "client_llm": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ClientLlmBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "client_sse_protocol": {
             "default": null,
@@ -137,15 +133,13 @@
             "type": "string"
           },
           "executor_llm": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ExecutorLlmBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "image_urls": {
             "default": [],
@@ -200,15 +194,13 @@
             "type": "string"
           },
           "stream_resume": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/StreamResumeBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "temperature": {
             "default": null,
@@ -314,14 +306,12 @@
             "type": "integer"
           },
           "error": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ApiError"
-              },
-              {
-                "type": "null"
               }
-            ]
+            ],
+            "nullable": true
           },
           "job_id": {
             "format": "uint64",
@@ -359,26 +349,22 @@
             "type": "string"
           },
           "clarify_questionnaire_answers": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ClarifyQuestionnaireAnswersBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "client_llm": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ClientLlmBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "client_sse_protocol": {
             "default": null,
@@ -394,15 +380,13 @@
             "type": "string"
           },
           "executor_llm": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ExecutorLlmBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "image_urls": {
             "default": [],
@@ -457,15 +441,13 @@
             "type": "string"
           },
           "stream_resume": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/StreamResumeBody"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "nullable": true
           },
           "temperature": {
             "default": null,
@@ -721,14 +703,12 @@
             "type": "integer"
           },
           "tiktoken_prompt_tokens": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/TiktokenPromptTokensOpenApi"
-              },
-              {
-                "type": "null"
               }
-            ]
+            ],
+            "nullable": true
           },
           "total_count": {
             "default": 0,
@@ -1702,15 +1682,13 @@
             "type": "string"
           },
           "context_budget": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/ContextBudgetView"
-              },
-              {
-                "type": "null"
               }
             ],
-            "description": "输入预算快照（#1347 S3b）：供 Client 取「用量 / 预算」的分母。\n\n与运行期预算、doctor 同源于 `cm_config::context_gates`；未配置 `llm_context_tokens`\n（走字符预算降级路径）时缺省。**不含**回合实测用量——那走 `context_trim` / SSE。"
+            "description": "输入预算快照（#1347 S3b）：供 Client 取「用量 / 预算」的分母。\n\n与运行期预算、doctor 同源于 `cm_config::context_gates`；未配置 `llm_context_tokens`\n（走字符预算降级路径）时缺省。**不含**回合实测用量——那走 `context_trim` / SSE。",
+            "nullable": true
           },
           "context_char_budget": {
             "default": 0,
@@ -2501,7 +2479,8 @@
             },
             "required": [
               "kind",
-              "name"
+              "name",
+              "oid"
             ],
             "type": "object"
           },
@@ -2519,7 +2498,8 @@
               }
             },
             "required": [
-              "kind"
+              "kind",
+              "oid"
             ],
             "type": "object"
           }
@@ -2606,14 +2586,12 @@
             "type": "integer"
           },
           "counts": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/WorkspaceGitCounts"
-              },
-              {
-                "type": "null"
               }
-            ]
+            ],
+            "nullable": true
           },
           "dirty": {
             "description": "「当前工作区根下」是否有未提交改动；**不**代表整个仓库干净（见裁剪规则）。",
@@ -2621,25 +2599,21 @@
             "type": "boolean"
           },
           "files": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/WorkspaceGitFileList"
-              },
-              {
-                "type": "null"
               }
             ],
-            "description": "未提交改动的文件清单；**仅** `?files=true` 且 `state=ok` 时出现。\n\n字段缺失即「本次没要列表 / 没有列表可给」（不可用态），客户端不要据此推断工作区干净。"
+            "description": "未提交改动的文件清单；**仅** `?files=true` 且 `state=ok` 时出现。\n\n字段缺失即「本次没要列表 / 没有列表可给」（不可用态），客户端不要据此推断工作区干净。",
+            "nullable": true
           },
           "head": {
-            "anyOf": [
+            "allOf": [
               {
                 "$ref": "#/components/schemas/WorkspaceGitHead"
-              },
-              {
-                "type": "null"
               }
-            ]
+            ],
+            "nullable": true
           },
           "message": {
             "nullable": true,
