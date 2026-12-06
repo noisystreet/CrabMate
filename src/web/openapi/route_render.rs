@@ -164,6 +164,7 @@ fn render_schema(schema: SchemaDecl) -> Value {
         SchemaDecl::Str => json!({ "type": "string" }),
         SchemaDecl::Binary => json!({ "type": "string", "format": "binary" }),
         SchemaDecl::Bool => json!({ "type": "boolean" }),
+        SchemaDecl::BoolDefault(default) => json!({ "type": "boolean", "default": default }),
         SchemaDecl::StrEnum(values) => string_enum_schema(values),
         SchemaDecl::StrEnumDefault { values, default } => str_enum_default_schema(values, default),
         SchemaDecl::Integer {

@@ -15,6 +15,7 @@
 //!
 //! 分批迁移：本文件只定义形状与 `system` 组；其余分组按 `routes/` 逐批迁入（每批 1 commit）。
 
+mod chat;
 mod config;
 mod github;
 mod memory;
@@ -26,6 +27,7 @@ mod tools;
 mod uploads;
 mod workspace;
 
+pub(crate) use chat::decls as chat_decls;
 pub(crate) use config::decls as config_decls;
 pub(crate) use github::decls as github_decls;
 pub(crate) use memory::decls as memory_decls;
@@ -115,6 +117,8 @@ pub(crate) enum SchemaDecl {
     OneOfRefs(&'static [&'static str]),
     /// `{ "type": "boolean" }`：开关型 query 参数（`confirm` / `recursive` / `create_only` …）。
     Bool,
+    /// `{ "type": "boolean", "default": <bool> }`。
+    BoolDefault(bool),
     /// `{ "type": "string", "format": "binary" }`：二进制上传 / 下载（图片、zip、octet-stream）。
     Binary,
     /// `{ "type": "array", "items": { "type": "string", "enum": [...] } }`（可重复的过滤参数）。
@@ -134,6 +138,7 @@ impl SchemaDecl {
             | Self::Str
             | Self::StrEnum(_)
             | Self::Bool
+            | Self::BoolDefault(_)
             | Self::Binary
             | Self::StrEnumArray(_)
             | Self::Inline(_) => {}
@@ -285,6 +290,7 @@ impl RouteDecl {
 pub(crate) fn all() -> Vec<&'static RouteDecl> {
     let mut out: Vec<&'static RouteDecl> = Vec::new();
     out.extend(system_decls());
+    out.extend(chat_decls());
     out.extend(workspace_decls());
     out.extend(memory_decls());
     out.extend(skills_decls());
