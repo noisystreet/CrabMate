@@ -115,6 +115,12 @@ Local checks: **`crabmate doctor`** (no `API_KEY`), **`probe`** / **`models`**. 
     **`crabmate-api-bearer-token`**)
   — **not** the LLM **`API_KEY`**. Prefer **`web_api_require_bearer = true`** on exposed networks.
 - **CORS**: official shell Origins are allowed by default; add extra browser Origins with **`CM_WEB_CORS_ALLOWED_ORIGINS`**.
+- **Chat rate limit (optional)**: **`web_chat_rate_limit_per_minute`** (default **`0` = off**) rate-limits
+  **`POST /chat`** and **`POST /chat/stream`** in-process. Over-limit returns **`429`** with `code: "RATE_LIMITED"`
+  and `Retry-After` (HTTP JSON, not SSE `data:`). **`web_chat_rate_limit_key`** selects `ip` (default) or `bearer`;
+  with `web_audit_trust_x_forwarded_for` on, IP uses the **rightmost** `X-Forwarded-For` hop (client-spoofed left-hand
+  values cannot rotate buckets); `bearer` with the single shared token is effectively a global quota.
+  **`web_chat_rate_limit_burst`** sets the bucket capacity. State is process-local and resets on restart.
 - **Permission levels**: **`permission_level`** ∈ `chat` / `read` / `workspace` / `approved` (**default**)
   / `unrestricted`. The ceiling **`permission_level_max`** is **derived from the bind address** when unset (loopback → `unrestricted`,
   non-loopback → `approved`) and frozen at startup;

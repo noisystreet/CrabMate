@@ -264,6 +264,7 @@
 | `INVALID_AT_FILE_REF` | 400 | 用户消息含非法 **`@…`** 文件引用（与 **`read_file`** 规则一致） |
 | `INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS` | 400 | 澄清问卷作答体非法（见 `clarification_questionnaire`） |
 | `LLM_RATE_LIMIT` | 429 | **`POST /chat`** 模型限流/配额类（与 SSE 同源码） |
+| `RATE_LIMITED` | 429 | **`POST /chat` / `POST /chat/stream`** 进程内限流（令牌桶；HTTP JSON 体，**不**经 SSE `data:`）。与上游配额 `LLM_RATE_LIMIT` 区分；带 `Retry-After` |
 | `LLM_REQUEST_FAILED` | 502 等 | **`POST /chat`** 模型 HTTP/传输失败（与上游状态对齐时可能为其它 5xx） |
 | `STEP_RETRY_EXHAUSTED` / `REPLAN_EXHAUSTED` / `TIME_LIMIT_EXHAUSTED` / `TOKEN_LIMIT_EXHAUSTED` / `LLM_CALL_LIMIT_EXHAUSTED` | 422 | 编排预算类失败（**`message`** 为通用用户文案；**`reason_code`** 省略） |
 | `INTERNAL_ERROR` | 500 | 其它编排失败（**`message`** 为通用用户文案；**`reason_code`** 为截断内部摘要，**仅**此类码在 JSON 中带该字段） |

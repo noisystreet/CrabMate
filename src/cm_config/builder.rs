@@ -372,6 +372,16 @@ impl ConfigBuilder {
         wa.health_llm_models_probe_cache_secs = agent
             .health_llm_models_probe_cache_secs
             .or(wa.health_llm_models_probe_cache_secs);
+        wa.web_chat_rate_limit_per_minute = agent
+            .web_chat_rate_limit_per_minute
+            .or(wa.web_chat_rate_limit_per_minute);
+        wa.web_chat_rate_limit_burst = agent
+            .web_chat_rate_limit_burst
+            .or(wa.web_chat_rate_limit_burst);
+        wa.web_chat_rate_limit_key = agent
+            .web_chat_rate_limit_key
+            .clone()
+            .or(wa.web_chat_rate_limit_key.clone());
     }
 
     /// 队列与会话变更列表字段合并。

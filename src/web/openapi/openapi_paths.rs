@@ -26,6 +26,7 @@ fn openapi_paths_fragment_chat_core() -> Value {
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ChatResponseBody" }))
                     },
                     "4XX": { "description": "业务或参数错误", "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" })) },
+                    "429": { "description": "进程内限流（RATE_LIMITED）", "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" })) },
                     "5XX": { "description": "服务器错误" }
                 }
             }
@@ -46,6 +47,7 @@ fn openapi_paths_fragment_chat_core() -> Value {
                         "content": { "text/event-stream": { "schema": { "type": "string", "format": "binary" } } }
                     },
                     "4XX": { "description": "错误（部分场景仍为 SSE 控制面 `error` 事件）" },
+                    "429": { "description": "进程内限流（RATE_LIMITED；JSON 体，非 SSE）" },
                     "5XX": { "description": "服务器错误" }
                 }
             }

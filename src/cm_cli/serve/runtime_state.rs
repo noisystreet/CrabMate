@@ -105,6 +105,9 @@ pub(super) async fn build(
             llm_models_health_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             tiktoken_baseline_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             sse_stream_hub,
+            chat_rate_limiter: std::sync::Arc::new(
+                crate::web::chat_rate_limit::ChatRateLimiter::default(),
+            ),
             process_handles: Arc::clone(&process_handles),
             async_chat_jobs: std::sync::Arc::new(tokio::sync::RwLock::new(
                 std::collections::HashMap::new(),

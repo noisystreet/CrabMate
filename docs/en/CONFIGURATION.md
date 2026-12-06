@@ -79,6 +79,16 @@ Default settings are merged from seven embedded TOML fragments under **`config/`
     otherwise **`-`**, tool name, redacted **`args_preview`**). **No** raw secrets in log text. Non-Web entrypoints (CLI, bench)
   do not emit these lines. **`web_audit_trust_x_forwarded_for`** (default **off**): when **on**,
     `client_ip` prefers the first hop in **`X-Forwarded-For`**; enable only behind a **trusted** reverse proxy.
+- **Chat endpoint rate limit**: **`web_chat_rate_limit_per_minute`** (default **`0` = off**) applies an in-process token
+  bucket to **`POST /chat`** and **`POST /chat/stream`** after auth and before body parsing. Over-limit returns **`429`**
+  with **`code: "RATE_LIMITED"`** and **`Retry-After`** (HTTP JSON, **not** an SSE `data:` error; distinct from upstream
+  **`LLM_RATE_LIMIT`**). **`web_chat_rate_limit_burst`** is the bucket capacity (`0` = same as per-minute).
+  **`web_chat_rate_limit_key`** selects the identity: **`ip`** (default) — when `web_audit_trust_x_forwarded_for` is on it
+  uses the **rightmost** `X-Forwarded-For` hop (audit uses the first hop; the rightmost is not client-controlled, so
+  spoofed left-hand values cannot rotate buckets; multi-hop proxies must ensure the rightmost hop is the real client) —
+  or **`bearer`** (shared-secret fingerprint; falls back to IP when absent/mismatched; with a single shared token this is
+  effectively a **global** quota). State is process-local (resets on restart; replicas are independent); **`/chat/async`**
+  is out of scope.
 - **Secrets in memory**: **`web_api_bearer_token`** and **`web_search_api_key`** are **secrecy `SecretString`** in [`AgentConfig`](DEVELOPMENT.md);
   **`Debug` / structured logs** avoid plaintext;
   use **`ExposeSecret::expose_secret()`** (re-exported from `config`). **`API_KEY`** is not part of `AgentConfig`.
@@ -122,6 +132,9 @@ Common keys below; **full names and defaults** live in **`config/default_config.
 | (Browser) API base | **No** `CM_*`: Web **Settings → “API base URL”**, stored in **`localStorage`** key **`crabmate-api-base-url`** (empty = same-origin relative paths; an **explicit empty string key** means same-origin and does **not** fall back to the build-time default). Optional build-time default **`CRABMATE_API_BASE`** (used only when the key is missing). Cross-origin requires CORS above + Web Bearer. Smoke: **`docs/design/client_turn_smoke_runbook.md`** §9. |
 | `CM_WEB_AUDIT_LOG_WRITE_TOOLS` | Overrides **`web_audit_log_write_tools`**; default **on**—structured audit for write-side-effect tools (**`target=crabmate::audit_write_tool`**). |
 | `CM_WEB_AUDIT_TRUST_X_FORWARDED_FOR` | Overrides **`web_audit_trust_x_forwarded_for`**; default **off**—whether audit **`client_ip`** trusts the first **`X-Forwarded-For`** hop. |
+| `CM_WEB_CHAT_RATE_LIMIT_PER_MINUTE` | Overrides **`web_chat_rate_limit_per_minute`**; default **`0` = off**. In-process token-bucket refill rate for **`/chat`** and **`/chat/stream`**. |
+| `CM_WEB_CHAT_RATE_LIMIT_BURST` | Overrides **`web_chat_rate_limit_burst`**; default **`0` = same as per-minute**. Allowed instantaneous burst (bucket capacity). |
+| `CM_WEB_CHAT_RATE_LIMIT_KEY` | Overrides **`web_chat_rate_limit_key`**: `ip` (default) or `bearer` (shared-secret fingerprint; falls back to IP when absent). |
 | `CM_ALLOW_INSECURE_NO_AUTH_FOR_NON_LOOPBACK` | When binding non-loopback (e.g. `0.0.0.0`) **without** a non-empty `web_api_bearer_token`, allow startup (default: refuse). Set `true` / `1` for **temporary** unauthenticated LAN/local debug (**high risk**). **Does not** disable checks if the secret is still set—`unset CM_WEB_API_BEARER_TOKEN` and clear the TOML key first. |
 | `CM_INSTANCE_ID` | Optional **`serve`** instance identifier: **`[A-Za-z0-9._-]`** only, up to 64 bytes. Emitted in the startup self-check log and as **`instance_id`** in **`--web-ready-json`** / **`--desktop-ready-json`**; invalid values abort startup. **No** TOML key. |
 | `CM_SERVE_DISABLE_INSTANCE_LOCK` | Set to **`1`** / **`true`** / **`yes`** / **`on`** to skip the `serve` instance lock. Default lock targets: in conversation-SQLite mode, **`<conversation_store_sqlite_path>.serve.lock`** (long-term memory reuses the conversation connection, so no extra lock is needed); in in-memory conversation mode, **`<workspace>/.crabmate/serve.lock`**, plus **`<long_term_memory_store_sqlite_path>.serve.lock`** when long-term memory is enabled **and** its store path is non-empty. Locks are acquired **before** opening/migrating the conversation and long-term-memory stores; startup is refused if any target is already held by another `serve` (non-blocking `flock` failure). Intended only for special deployments/troubleshooting that intentionally share one domain across processes. |

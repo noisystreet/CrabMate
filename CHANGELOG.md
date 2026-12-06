@@ -12,6 +12,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **In-process rate limiting for `POST /chat` and `POST /chat/stream` (#1153).** Optional token bucket
+  (default **off**, `web_chat_rate_limit_per_minute = 0`) applied **after auth and before body parsing**,
+  keyed by client IP (`web_chat_rate_limit_key = "ip"`, default; when
+  `web_audit_trust_x_forwarded_for` is on, uses the **rightmost** `X-Forwarded-For` hop so client-spoofed left-hand
+  values cannot rotate buckets) or by the shared Bearer / `X-API-Key` fingerprint (`"bearer"`, falling back to IP when
+  no matching credential is sent; with the single shared token this is effectively a global quota). Over-limit requests
+  get **HTTP 429** with stable `code: "RATE_LIMITED"` plus `Retry-After` (now exposed via CORS) — HTTP JSON, **not** an
+  SSE `data:` error; this is distinct from the upstream quota code `LLM_RATE_LIMIT`. Bucket capacity is
+  `web_chat_rate_limit_burst` (`0` = same as per-minute). State is **process-local** (resets on restart; replicas are
+  independent); pruning is throttled and never evicts the key currently being checked, so a full table cannot reset a
+  live bucket. `/chat/async` is deliberately out of scope. Docs: `docs/配置说明.md`, `docs/命令行契约.md`,
+  `docs/SSE协议.md`.
 - **`stream_ended.reason=partial` — distinguish "answered but unfinished" from `completed` (#1472).**
   The `stream_ended` reason set gains one **additive soft value**: when a turn has a visible final answer
   but the tier-2 completion judge reported `partial` / `unsatisfied`, the terminal frame now says

@@ -8,8 +8,8 @@ use crate::cm_config::FinalPlanRequirementMode;
 use crate::cm_types::{CeilingSource, PermissionLevel};
 
 use super::{
-    AgentRoleCatalog, LongTermMemoryVectorBackend, SandboxDockerContainerUser, ScheduledAgentTask,
-    SecretString, SyncDefaultToolSandboxMode, WebSearchProvider,
+    AgentRoleCatalog, ChatRateLimitKey, LongTermMemoryVectorBackend, SandboxDockerContainerUser,
+    ScheduledAgentTask, SecretString, SyncDefaultToolSandboxMode, WebSearchProvider,
 };
 
 /// 会话消息历史相关（上下文裁剪等）；历史文件名 `.crabmate/tui_session.json` 见 `workspace_session`。
@@ -281,6 +281,12 @@ pub struct WebApiConfig {
     pub allow_insecure_no_auth_for_non_loopback: bool,
     pub health_llm_models_probe: bool,
     pub health_llm_models_probe_cache_secs: u64,
+    /// `/chat`、`/chat/stream` 进程内限流：每分钟补充的令牌数；`0` = 关闭（默认）。
+    pub web_chat_rate_limit_per_minute: u32,
+    /// 令牌桶容量（允许的瞬时突发）；`0` = 同 `web_chat_rate_limit_per_minute`。
+    pub web_chat_rate_limit_burst: u32,
+    /// 计数身份：`ip`（默认）或 `bearer`（共享密钥指纹，未携带时回落 IP）。
+    pub web_chat_rate_limit_key: ChatRateLimitKey,
 }
 
 #[derive(Debug, Clone)]

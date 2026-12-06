@@ -137,6 +137,9 @@ pub async fn start_test_serve_with_config(
             llm_models_health_cache: Arc::new(std::sync::Mutex::new(None)),
             tiktoken_baseline_cache: Arc::new(std::sync::Mutex::new(None)),
             sse_stream_hub,
+            chat_rate_limiter: std::sync::Arc::new(
+                crate::web::chat_rate_limit::ChatRateLimiter::default(),
+            ),
             process_handles: ProcessHandles::default_arc_process_handles(),
             async_chat_jobs: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
             tool_job_registry,

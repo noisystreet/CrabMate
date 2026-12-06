@@ -313,6 +313,12 @@ pub(super) struct AgentSection {
     pub(super) web_audit_log_write_tools: Option<bool>,
     /// `CM_WEB_AUDIT_TRUST_X_FORWARDED_FOR`；默认 false：若 true，客户端 IP 优先取 `X-Forwarded-For` 首跳（仅可信反向代理后启用）。
     pub(super) web_audit_trust_x_forwarded_for: Option<bool>,
+    /// `CM_WEB_CHAT_RATE_LIMIT_PER_MINUTE`；`0` = 关闭（默认）。
+    pub(super) web_chat_rate_limit_per_minute: Option<u64>,
+    /// `CM_WEB_CHAT_RATE_LIMIT_BURST`；`0` = 同每分钟值。
+    pub(super) web_chat_rate_limit_burst: Option<u64>,
+    /// `CM_WEB_CHAT_RATE_LIMIT_KEY`：`ip`（默认）| `bearer`。
+    pub(super) web_chat_rate_limit_key: Option<String>,
     pub(super) conversation_store_sqlite_path: Option<String>,
     /// 会话保留 TTL（秒）；`0` = 不过期。默认 `86400`。
     pub(super) conversation_store_ttl_secs: Option<u64>,

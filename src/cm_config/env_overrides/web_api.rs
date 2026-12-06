@@ -14,6 +14,7 @@ use crate::cm_config::env_override_apply::{
 pub(super) fn apply(b: &mut ConfigBuilder) {
     security_fields(b);
     health_probe(b);
+    chat_rate_limit(b);
     conversation_store(b);
 }
 
@@ -54,6 +55,21 @@ fn health_probe(b: &mut ConfigBuilder) {
     apply_parse(
         &mut b.web_api.health_llm_models_probe_cache_secs,
         "CM_HEALTH_LLM_MODELS_PROBE_CACHE_SECS",
+    );
+}
+
+fn chat_rate_limit(b: &mut ConfigBuilder) {
+    apply_parse(
+        &mut b.web_api.web_chat_rate_limit_per_minute,
+        "CM_WEB_CHAT_RATE_LIMIT_PER_MINUTE",
+    );
+    apply_parse(
+        &mut b.web_api.web_chat_rate_limit_burst,
+        "CM_WEB_CHAT_RATE_LIMIT_BURST",
+    );
+    apply_trimmed_opt(
+        &mut b.web_api.web_chat_rate_limit_key,
+        "CM_WEB_CHAT_RATE_LIMIT_KEY",
     );
 }
 

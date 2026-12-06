@@ -4,6 +4,7 @@ mod app_state_facets;
 mod async_chat_job;
 pub(crate) mod audit;
 mod chat_handlers;
+pub(crate) mod chat_rate_limit;
 mod chat_uploads_paths;
 mod conversation_messages_window;
 pub(crate) mod cron_scheduler;

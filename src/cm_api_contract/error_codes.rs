@@ -4,6 +4,8 @@
 pub const UNAUTHORIZED: &str = "UNAUTHORIZED";
 /// 队列已满。
 pub const QUEUE_FULL: &str = "QUEUE_FULL";
+/// `/chat`、`/chat/stream` 进程内限流（区别于上游模型配额 `LLM_RATE_LIMIT`）。
+pub const RATE_LIMITED: &str = "RATE_LIMITED";
 /// 流式任务已结束或不可恢复。
 pub const STREAM_JOB_GONE: &str = "STREAM_JOB_GONE";
 /// 客户端声明的 SSE 协议版本低于服务端（非 0）。

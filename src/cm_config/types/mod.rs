@@ -73,6 +73,29 @@ mod web_search_provider_tests {
     }
 }
 
+/// `/chat`、`/chat/stream` 进程内限流的计数身份。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatRateLimitKey {
+    /// 按客户端 IP（默认）。`X-Forwarded-For` 是否信任见 `web_audit_trust_x_forwarded_for`。
+    #[default]
+    Ip,
+    /// 按调用方 Bearer / X-API-Key 指纹；未携带或未匹配时回落客户端 IP。
+    Bearer,
+}
+
+impl ChatRateLimitKey {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "ip" => Ok(Self::Ip),
+            "bearer" | "token" => Ok(Self::Bearer),
+            _ => Err(format!(
+                "未知的 web_chat_rate_limit_key: {:?}（支持 ip、bearer）",
+                s.trim()
+            )),
+        }
+    }
+}
+
 /// `HandlerId::SyncDefault` 工具是否在隔离环境中执行（默认宿主进程内 `spawn_blocking`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SyncDefaultToolSandboxMode {

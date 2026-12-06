@@ -22,6 +22,7 @@ mod config_reload;
 mod conflict;
 mod health_status;
 mod parse;
+mod rate_limit;
 mod session_conversation_store;
 mod tiktoken_baseline;
 mod upload;
@@ -38,12 +39,15 @@ pub(crate) use conflict::conversation_conflict_sse_line;
 pub(crate) use health_status::{health_handler, spawn_tiktoken_baseline_warmup, status_handler};
 pub(crate) use parse::normalize_agent_role;
 pub(crate) use parse::normalize_client_conversation_id;
+pub(crate) use rate_limit::require_chat_rate_limit;
 pub(crate) use session_conversation_store::session_conversation_store_handler;
 pub(crate) use upload::{
     cleanup_uploads_dir, delete_uploads_handler, get_upload_file_handler, upload_handler,
 };
 pub(crate) use workspace_changelog::workspace_changelog_handler;
 
+#[cfg(test)]
+mod chat_rate_limit_http_tests;
 #[cfg(test)]
 mod conversation_delete_http_tests;
 #[cfg(test)]

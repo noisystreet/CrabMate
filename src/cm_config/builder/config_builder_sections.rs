@@ -210,6 +210,9 @@ pub(crate) struct ConfigBuilderWebApi {
     pub(crate) allow_insecure_no_auth_for_non_loopback: Option<bool>,
     pub(crate) health_llm_models_probe: Option<bool>,
     pub(crate) health_llm_models_probe_cache_secs: Option<u64>,
+    pub(crate) web_chat_rate_limit_per_minute: Option<u64>,
+    pub(crate) web_chat_rate_limit_burst: Option<u64>,
+    pub(crate) web_chat_rate_limit_key: Option<String>,
 }
 
 #[derive(Default)]

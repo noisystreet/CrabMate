@@ -264,6 +264,9 @@ fn finalize_section_web_api(tail: &FinalizeTailScalars) -> types::WebApiConfig {
         allow_insecure_no_auth_for_non_loopback: tail.allow_insecure_no_auth_for_non_loopback,
         health_llm_models_probe: tail.health_llm_models_probe,
         health_llm_models_probe_cache_secs: tail.health_llm_models_probe_cache_secs,
+        web_chat_rate_limit_per_minute: tail.web_chat_rate_limit_per_minute,
+        web_chat_rate_limit_burst: tail.web_chat_rate_limit_burst,
+        web_chat_rate_limit_key: tail.web_chat_rate_limit_key,
     }
 }
 

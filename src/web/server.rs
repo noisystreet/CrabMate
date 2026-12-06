@@ -13,7 +13,14 @@ pub(crate) fn build_app(
     web_api_bearer_layer_enabled: bool,
     cors_allowed_origins: Vec<String>,
 ) -> Router {
+    // `/chat` 与 `/chat/stream` 需要进程内限流：先给这两条路由挂中间件，再与其余受保护路由合并。
+    let chat_rate_limited =
+        super::routes::chat::rate_limited_router().route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            super::chat_handlers::require_chat_rate_limit,
+        ));
     let mut protected_api = Router::new()
+        .merge(chat_rate_limited)
         .merge(super::routes::chat::router())
         .merge(super::routes::workspace::router())
         .merge(super::routes::skills::router())
