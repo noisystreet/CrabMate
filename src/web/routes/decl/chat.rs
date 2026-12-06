@@ -22,11 +22,14 @@ fn stream_cancel_response() -> Value {
     })
 }
 
+/// `job_id` 路径参数：取消流用 `x-stream-job-id`，查异步任务用 `POST /chat/async` 的 `job_id`。
 const STREAM_JOB_ID: ParamDecl = ParamDecl {
     name: "job_id",
     location: ParamLocation::Path,
     required: true,
-    description: None,
+    description: Some(
+        "异步任务 id：`POST /chat/async` 返回的 `job_id`，或 `POST /chat/stream` 响应头 `x-stream-job-id` 的值（取消该流时用）",
+    ),
     schema: SchemaDecl::Integer {
         format: Some("int64"),
         minimum: None,
@@ -285,7 +288,9 @@ static CHAT_DECLS: &[RouteDecl] = &[
                 name: "conversation_id",
                 location: ParamLocation::Query,
                 required: true,
-                description: None,
+                description: Some(
+                    "会话 id；与请求头 / 回包 `x-conversation-id` 同一命名空间（仅字母、数字与 `- _ . :`，长度上限 128）",
+                ),
                 schema: SchemaDecl::Str,
             },
             ParamDecl {

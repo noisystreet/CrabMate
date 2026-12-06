@@ -100,7 +100,9 @@ static GITHUB_DECLS: &[RouteDecl] = &[
             name: "X-CrabMate-GitHub-Token-Delivery",
             location: ParamLocation::Header,
             required: false,
-            description: None,
+            description: Some(
+                "置为 `body` 时把一次性 `access_token` / `refresh_token` 放进 JSON 体；省略则只 `Set-Cookie`（令牌不进 body）",
+            ),
             schema: SchemaDecl::StrEnum(&["body"]),
         }],
         request: None,

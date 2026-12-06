@@ -130,6 +130,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`GET /openapi.json`: every parameter now carries a `description`.** 20 parameters shipped without one
+  (`job_id`, `tool_job_id`, `tool_name`, memory `offset` / `kind` / `sort` / `id`, MCP server `id`,
+  `DELETE /workspace/dir` 的 `path` / `confirm` / `recursive`, …), which left client generators
+  emitting `param1`-style names and forced integrators to read handler source before calling. All are
+  filled from the implementation (`confirm` = 防误删门槛、`recursive` = 非空目录开关、
+  `X-CrabMate-GitHub-Token-Delivery: body` = 令牌进 JSON 体、`kind` / `sort` 的枚举语义等), and
+  `web::openapi::tests::every_parameter_documents_a_description` now fails on any parameter without a
+  non-empty description — the `ParamDecl::description: Option` escape hatch is no longer usable for new
+  params. The `PATH_REQUIRED_NO_DESC` constant is renamed `PATH_REQUIRED` (its name no longer described
+  it). Wire behavior unchanged; snapshot regenerated.
 - **`GET /openapi.json`: field descriptions on `$ref`-typed properties are no longer dropped.** schemars
   emits `{"$ref": …, "description": …}` for doc-commented `Option<Struct/Enum>` fields, and OAS 3.0
   (JSON Reference) ignores **every sibling of `$ref`** — so 5 field descriptions

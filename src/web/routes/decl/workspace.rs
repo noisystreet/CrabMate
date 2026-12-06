@@ -14,12 +14,12 @@ use super::{
     RespBody, RespDecl, RouteDecl, SchemaDecl,
 };
 
-/// `path` query 参数：必填，原契约无描述（`GET /workspace/file`、`DELETE /workspace/dir`）。
-const PATH_REQUIRED_NO_DESC: ParamDecl = ParamDecl {
+/// `path` query 参数：必填，相对当前工作区根（`GET /workspace/file`、`DELETE /workspace/dir`）。
+const PATH_REQUIRED: ParamDecl = ParamDecl {
     name: "path",
     location: ParamLocation::Query,
     required: true,
-    description: None,
+    description: Some("相对当前工作区根的路径（绝对路径与越界路径被拒绝）"),
     schema: SchemaDecl::Str,
 };
 
@@ -272,19 +272,21 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         description: None,
         protected: true,
         params: &[
-            PATH_REQUIRED_NO_DESC,
+            PATH_REQUIRED,
             ParamDecl {
                 name: "confirm",
                 location: ParamLocation::Query,
                 required: true,
-                description: None,
+                description: Some(
+                    "必须为 `true`；否则拒绝执行并在响应 `error` 里说明（防误删，HTTP 仍为 200）",
+                ),
                 schema: SchemaDecl::Bool,
             },
             ParamDecl {
                 name: "recursive",
                 location: ParamLocation::Query,
                 required: false,
-                description: None,
+                description: Some("为 `true` 时允许删除非空目录；默认只删空目录"),
                 schema: SchemaDecl::Bool,
             },
         ],
@@ -336,7 +338,7 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         description: None,
         protected: true,
         params: &[
-            PATH_REQUIRED_NO_DESC,
+            PATH_REQUIRED,
             ParamDecl {
                 name: "encoding",
                 location: ParamLocation::Query,
@@ -613,7 +615,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
             name: "conversation_id",
             location: ParamLocation::Query,
             required: false,
-            description: None,
+            description: Some(
+                "可选会话 id（与 `x-conversation-id` 同一命名空间，仅字母、数字与 `- _ . :`，长度上限 128）；非法时在响应 `error` 里说明，不报 4XX",
+            ),
             schema: SchemaDecl::Str,
         }],
         request: None,

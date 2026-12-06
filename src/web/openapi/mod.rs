@@ -140,6 +140,34 @@ mod tests {
         );
     }
 
+    /// 每个参数都必须有非空 `description`。
+    ///
+    /// 参数没有说明时，客户端生成器只能产出 `param1` 这类名字，第三方集成方得去读 handler
+    /// 源码才敢调用。声明表里 `ParamDecl::description` 是 `Option`（历史遗留），这条测试把
+    /// 「可以省略」变成「必须写」——补文案时别退回 `None`。
+    #[test]
+    fn every_parameter_documents_a_description() {
+        let spec = build_openapi_spec();
+        let mut missing = Vec::new();
+        for (path, method, operation) in operations(&spec) {
+            for param in operation["parameters"].as_array().into_iter().flatten() {
+                let described = param["description"]
+                    .as_str()
+                    .is_some_and(|text| !text.trim().is_empty());
+                if !described {
+                    missing.push(format!(
+                        "{method} {path} {} ({})",
+                        param["name"], param["in"]
+                    ));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "参数缺少 description（method path name (in)）：{missing:?}"
+        );
+    }
+
     /// operation 用到的 tag 必须在顶层 `tags` 声明，否则 Swagger UI 分组成空。
     #[test]
     fn operation_tags_are_declared_at_top_level() {
