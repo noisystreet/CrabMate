@@ -21,6 +21,15 @@ use crate::cm_api_contract::permission::PermissionView;
 use crate::cm_api_contract::session_state::{ConversationStatePatch, ConversationStateView};
 use crate::cm_api_contract::status::StatusShellView;
 use crate::cm_api_contract::web_ui::WebUiConfigResponse;
+use crate::cm_api_contract::workspace::{
+    WorkspaceChangelogResponse, WorkspaceDirCreateBody, WorkspaceDirCreateResponse,
+    WorkspaceDirDeleteResponse, WorkspaceFileDeleteResponse, WorkspaceFileMoveBody,
+    WorkspaceFileReadResponse, WorkspaceFileWriteBody, WorkspaceFileWriteResponse,
+    WorkspaceGitStatusResponse, WorkspacePickResponse, WorkspaceProfileResponse,
+    WorkspaceProjectPostBody, WorkspaceProjectPostResponse, WorkspaceProjectsListResponse,
+    WorkspaceResponse, WorkspaceSearchBody, WorkspaceSearchResponse, WorkspaceSetBody,
+    WorkspaceSetResponse,
+};
 
 fn schema_value_raw<T: JsonSchema>() -> Value {
     let root = schemars::schema_for!(T);
@@ -93,6 +102,13 @@ fn adapt_bare_value_property(map: &mut Map<String, Value>) {
     map.insert("additionalProperties".into(), Value::Bool(true));
 }
 
+/// OAS 3.0 没有 `const`（JSON Schema 2019+ 才有）；单值等价为 `enum: [value]`。
+fn adapt_const(map: &mut Map<String, Value>) {
+    if let Some(value) = map.remove("const") {
+        map.insert("enum".into(), Value::Array(vec![value]));
+    }
+}
+
 fn adapt_items_true(map: &mut Map<String, Value>) {
     if matches!(map.get("items"), Some(Value::Bool(true))) {
         map.insert(
@@ -109,6 +125,7 @@ fn adapt_items_true(map: &mut Map<String, Value>) {
 fn adapt_node(node: &mut Value) {
     match node {
         Value::Object(map) => {
+            adapt_const(map);
             adapt_items_true(map);
             adapt_type_null_array(map);
             adapt_bare_value_property(map);
@@ -194,6 +211,29 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
     insert_adapted_schema::<ConversationStatePatch>(&mut map, "ConversationStatePatch");
     insert_adapted_schema::<ConversationStateView>(&mut map, "ConversationStateView");
     insert_adapted_schema::<HealthReportView>(&mut map, "HealthReportView");
+    insert_adapted_schema::<WorkspaceResponse>(&mut map, "WorkspaceResponse");
+    insert_adapted_schema::<WorkspaceSetBody>(&mut map, "WorkspaceSetBody");
+    insert_adapted_schema::<WorkspaceSetResponse>(&mut map, "WorkspaceSetResponse");
+    insert_adapted_schema::<WorkspacePickResponse>(&mut map, "WorkspacePickResponse");
+    insert_adapted_schema::<WorkspaceProjectsListResponse>(
+        &mut map,
+        "WorkspaceProjectsListResponse",
+    );
+    insert_adapted_schema::<WorkspaceProjectPostBody>(&mut map, "WorkspaceProjectPostBody");
+    insert_adapted_schema::<WorkspaceProjectPostResponse>(&mut map, "WorkspaceProjectPostResponse");
+    insert_adapted_schema::<WorkspaceSearchBody>(&mut map, "WorkspaceSearchBody");
+    insert_adapted_schema::<WorkspaceSearchResponse>(&mut map, "WorkspaceSearchResponse");
+    insert_adapted_schema::<WorkspaceProfileResponse>(&mut map, "WorkspaceProfileResponse");
+    insert_adapted_schema::<WorkspaceFileReadResponse>(&mut map, "WorkspaceFileReadResponse");
+    insert_adapted_schema::<WorkspaceFileWriteBody>(&mut map, "WorkspaceFileWriteBody");
+    insert_adapted_schema::<WorkspaceFileWriteResponse>(&mut map, "WorkspaceFileWriteResponse");
+    insert_adapted_schema::<WorkspaceFileDeleteResponse>(&mut map, "WorkspaceFileDeleteResponse");
+    insert_adapted_schema::<WorkspaceDirCreateBody>(&mut map, "WorkspaceDirCreateBody");
+    insert_adapted_schema::<WorkspaceDirCreateResponse>(&mut map, "WorkspaceDirCreateResponse");
+    insert_adapted_schema::<WorkspaceDirDeleteResponse>(&mut map, "WorkspaceDirDeleteResponse");
+    insert_adapted_schema::<WorkspaceFileMoveBody>(&mut map, "WorkspaceFileMoveBody");
+    insert_adapted_schema::<WorkspaceChangelogResponse>(&mut map, "WorkspaceChangelogResponse");
+    insert_adapted_schema::<WorkspaceGitStatusResponse>(&mut map, "WorkspaceGitStatusResponse");
     map
 }
 
@@ -219,6 +259,36 @@ mod tests {
         ] {
             assert!(schemas.contains_key(key), "missing schema {key}");
         }
+    }
+
+    #[test]
+    fn workspace_schemas_come_from_contract_types() {
+        let schemas = openapi_component_schemas();
+        for key in [
+            "WorkspaceSetResponse",
+            "WorkspaceGitStatusResponse",
+            "WorkspaceGitHead",
+            "WorkspaceGitFileEntry",
+            "WorkspaceFileDeleteResponse",
+        ] {
+            assert!(schemas.contains_key(key), "missing schema {key}");
+        }
+        let head = &schemas["WorkspaceGitHead"];
+        let one_of = head
+            .get("oneOf")
+            .and_then(|v| v.as_array())
+            .expect("WorkspaceGitHead oneOf");
+        let kinds: Vec<_> = one_of
+            .iter()
+            .filter_map(|branch| branch.pointer("/properties/kind/enum/0"))
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert_eq!(kinds, vec!["branch", "detached"]);
+        let set = &schemas["WorkspaceSetResponse"];
+        assert_eq!(
+            set.pointer("/required/0").and_then(|v| v.as_str()),
+            Some("ok")
+        );
     }
 
     #[test]
@@ -251,6 +321,7 @@ mod tests {
             );
             assert_no_json_schema_null_type(name, schema);
             assert_no_items_true(name, schema);
+            assert_no_const(name, schema);
             assert_refs_point_to_components(name, schema);
         }
 
@@ -388,6 +459,26 @@ mod tests {
             Value::Array(a) => {
                 for (i, v) in a.iter().enumerate() {
                     assert_no_items_true(&format!("{path}[{i}]"), v);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn assert_no_const(path: &str, node: &Value) {
+        match node {
+            Value::Object(m) => {
+                assert!(
+                    !m.contains_key("const"),
+                    "{path}: `const` is not valid OAS 3.0; use enum"
+                );
+                for (k, v) in m {
+                    assert_no_const(&format!("{path}.{k}"), v);
+                }
+            }
+            Value::Array(a) => {
+                for (i, v) in a.iter().enumerate() {
+                    assert_no_const(&format!("{path}[{i}]"), v);
                 }
             }
             _ => {}
