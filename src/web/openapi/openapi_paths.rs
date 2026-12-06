@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use super::fragment_merge::merge_object_fragments;
 use super::{
-    openapi_paths_chat_stream, openapi_paths_session_state, openapi_paths_tool_jobs,
-    openapi_paths_tools, openapi_paths_user_data, openapi_paths_user_data_mcp,
+    openapi_paths_chat_stream, openapi_paths_session_state, openapi_paths_user_data,
+    openapi_paths_user_data_mcp,
 };
 
 fn openapi_paths_fragment_chat_core() -> Value {
@@ -470,8 +470,8 @@ pub(super) fn openapi_paths_value() -> Value {
             super::route_render::render_route_decls(crate::web::routes::decl::config_decls()),
             super::route_render::render_route_decls(crate::web::routes::decl::memory_decls()),
             openapi_paths_session_state::openapi_paths_fragment_conversation_state(),
-            openapi_paths_tool_jobs::openapi_paths_fragment_tool_jobs(),
-            openapi_paths_tools::openapi_paths_fragment_tools(),
+            super::route_render::render_route_decls(crate::web::routes::decl::tool_job_decls()),
+            super::route_render::render_route_decls(crate::web::routes::decl::tools_decls()),
             openapi_paths_user_data::openapi_paths_fragment_user_data(),
             openapi_paths_user_data_mcp::openapi_paths_fragment_user_data_mcp(),
         ],
