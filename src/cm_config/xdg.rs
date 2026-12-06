@@ -1,55 +1,23 @@
-//! 本机 XDG 用户目录解析（Config / Cache；Data 见 `crate::user_data`）。
+//! 本机 XDG 用户目录解析（**转发层**）。
+//!
+//! 真正的解析在 `crate::cm_xdg`；本模块只保留历史 API 名（`user_config_dir` /
+//! `user_cache_dir`）与常量，避免一次改动散布各处的调用点。新增代码请直接用
+//! `crate::cm_xdg::{config_dir, data_dir, state_dir, cache_dir, runtime_dir}`。
 
 use std::path::PathBuf;
 
 /// 覆盖本机用户配置根；未设则走 **`XDG_CONFIG_HOME`**。
-pub const ENV_CONFIG_DIR: &str = "CM_CRABMATE_CONFIG_DIR";
+pub const ENV_CONFIG_DIR: &str = crate::cm_xdg::ENV_CONFIG_DIR;
 
 /// 覆盖本机用户缓存根；未设则走 **`XDG_CACHE_HOME`**。
-pub const ENV_CACHE_DIR: &str = "CM_CRABMATE_CACHE_DIR";
-
-fn env_nonempty(key: &str) -> Option<PathBuf> {
-    std::env::var(key)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-}
-
-fn home_join(rel: &str) -> Option<PathBuf> {
-    std::env::var("HOME")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(|h| PathBuf::from(h).join(rel))
-}
-
-/// `$XDG_*_HOME/<app>`，或 `$HOME/<fallback_under_home>/<app>`，或 cwd 相对回退。
-fn xdg_app_dir(
-    override_env: &str,
-    xdg_home_env: &str,
-    fallback_under_home: &str,
-    cwd_fallback: &str,
-    app: &str,
-) -> PathBuf {
-    if let Some(p) = env_nonempty(override_env) {
-        return p;
-    }
-    let base = env_nonempty(xdg_home_env)
-        .or_else(|| home_join(fallback_under_home))
-        .unwrap_or_else(|| PathBuf::from(cwd_fallback));
-    base.join(app)
-}
+pub const ENV_CACHE_DIR: &str = crate::cm_xdg::ENV_CACHE_DIR;
 
 /// `$XDG_CONFIG_HOME/crabmate`，或 `~/.config/crabmate`；可由 **`CM_CRABMATE_CONFIG_DIR`** 覆盖。
+///
+/// 绝对路径校验与 `HOME` 兜底见 `crate::cm_xdg::config_dir`。
 #[must_use]
 pub fn user_config_dir() -> PathBuf {
-    xdg_app_dir(
-        ENV_CONFIG_DIR,
-        "XDG_CONFIG_HOME",
-        ".config",
-        ".config",
-        "crabmate",
-    )
+    crate::cm_xdg::config_dir()
 }
 
 /// `$XDG_CACHE_HOME/crabmate`，或 `~/.cache/crabmate`；可由 **`CM_CRABMATE_CACHE_DIR`** 覆盖。
@@ -57,13 +25,7 @@ pub fn user_config_dir() -> PathBuf {
 /// 用于可清理的下载物（如 **fastembed** ONNX）；勿把会话/密钥放此处。
 #[must_use]
 pub fn user_cache_dir() -> PathBuf {
-    xdg_app_dir(
-        ENV_CACHE_DIR,
-        "XDG_CACHE_HOME",
-        ".cache",
-        ".cache",
-        "crabmate",
-    )
+    crate::cm_xdg::cache_dir()
 }
 
 /// 确保 `user_cache_dir()/name` 存在并返回该路径（`name` 为单段子目录名，如 `fastembed`）。
@@ -73,7 +35,7 @@ pub fn ensure_user_cache_subdir(name: &str) -> Result<PathBuf, String> {
         return Err(format!("非法缓存子目录名: {name:?}"));
     }
     let dir = user_cache_dir().join(name);
-    std::fs::create_dir_all(&dir)
+    crate::cm_xdg::ensure_dir_0700(&dir)
         .map_err(|e| format!("无法创建缓存目录 \"{}\": {e}", dir.display()))?;
     Ok(dir)
 }
@@ -118,5 +80,24 @@ mod tests {
             std::env::remove_var(ENV_CACHE_DIR);
         }
         assert_eq!(got, root);
+    }
+
+    /// 缓存子目录以 `0700` 创建：里面可能有模型文件，不该被同组用户读。
+    #[cfg(unix)]
+    #[test]
+    fn cache_subdir_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let _g = test_env_lock();
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: serialized by ENV_LOCK; test-only.
+        unsafe {
+            std::env::set_var(ENV_CACHE_DIR, tmp.path().join("cache-root"));
+        }
+        let dir = ensure_user_cache_subdir("fastembed").expect("mkdir");
+        unsafe {
+            std::env::remove_var(ENV_CACHE_DIR);
+        }
+        let mode = std::fs::metadata(&dir).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "缓存子目录应为 0700，实际 {mode:03o}");
     }
 }

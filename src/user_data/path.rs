@@ -1,28 +1,15 @@
-//! 本机用户数据根目录解析（`CM_CRABMATE_USER_DATA_DIR` / XDG）。
+//! 本机用户数据根目录解析（`CM_CRABMATE_DATA_DIR` / XDG；旧名 `CM_CRABMATE_USER_DATA_DIR`
+//! 仍被识别）。解析实现在 `crate::cm_xdg::data_dir`。
 
 use std::path::{Path, PathBuf};
 
-/// 环境变量覆盖本机用户数据根；否则 `$XDG_DATA_HOME/crabmate` 或 `~/.local/share/crabmate`。
+/// 环境变量覆盖本机用户数据根（`CM_CRABMATE_DATA_DIR`；旧名 `CM_CRABMATE_USER_DATA_DIR`
+/// 仍被识别但会告警），否则 `$XDG_DATA_HOME/crabmate` 或 `~/.local/share/crabmate`。
+///
+/// 解析细节见 `crate::cm_xdg::data_dir`：空串与相对路径都按「未设置」处理。
 #[must_use]
 pub fn user_data_root() -> PathBuf {
-    if let Ok(v) = std::env::var("CM_CRABMATE_USER_DATA_DIR") {
-        let t = v.trim();
-        if !t.is_empty() {
-            return PathBuf::from(t);
-        }
-    }
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .map(|h| PathBuf::from(h).join(".local/share"))
-        })
-        .unwrap_or_else(|| PathBuf::from(".local/share"));
-    base.join("crabmate")
+    crate::cm_xdg::data_dir()
 }
 
 /// 测试用：进程内固定临时 `CM_CRABMATE_USER_DATA_DIR`（与 `store` / secrets 单测共用）。

@@ -12,28 +12,22 @@ use serde::de::DeserializeOwned;
 
 use crate::cm_tools::fs_atomic;
 
+/// 用户数据根下的三个目录：确保存在并收紧到 `0700`。
+///
+/// 统一走 [`crate::cm_xdg::ensure_dir_0700`]（创建 + 收紧 + 幂等）。原先这里自己写了一套
+/// `if exists { restrict } else { create; restrict }`，与 ctl 侧的 `create_dir_0700`
+/// 是同一件事的两份实现——边界一旦不同就是静默漂移。
 pub fn ensure_tree(root: &Path) -> Result<(), String> {
     for sub in [root, &root.join("global"), &root.join("workspaces")] {
-        if sub.exists() {
-            restrict_dir(sub)?;
-        } else {
-            fs::create_dir_all(sub).map_err(|e| format!("创建目录 {}: {e}", sub.display()))?;
-            restrict_dir(sub)?;
-        }
+        restrict_dir(sub)?;
     }
     Ok(())
 }
 
+/// 建目录（含父级）并收紧到 `0700`；**已存在时同样收紧**。
 pub fn restrict_dir(p: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let meta = fs::metadata(p).map_err(|e| format!("metadata {}: {e}", p.display()))?;
-        let mut perm = meta.permissions();
-        perm.set_mode(0o700);
-        fs::set_permissions(p, perm).map_err(|e| format!("chmod {}: {e}", p.display()))?;
-    }
-    Ok(())
+    crate::cm_xdg::ensure_dir_0700(p)
+        .map_err(|e| format!("收紧目录 {} 到 0700 失败: {e}", p.display()))
 }
 
 pub fn read_json_file<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
