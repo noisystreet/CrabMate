@@ -5,26 +5,27 @@
 //! 全部类型 `Serialize` + `Deserialize` 双向（Client 构造请求体、解析响应体共用）；
 //! 各请求体使用 `deny_unknown_fields` 拒绝拼写错误的额外键。
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspacePickResponse {
     pub path: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceEntry {
     pub name: String,
     pub is_dir: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceQuery {
     pub path: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceResponse {
     pub path: String,
     pub entries: Vec<WorkspaceEntry>,
@@ -32,7 +33,7 @@ pub struct WorkspaceResponse {
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceSetBody {
     pub path: Option<String>,
@@ -40,7 +41,23 @@ pub struct WorkspaceSetBody {
     pub project: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+/// `POST /workspace` 响应：成功时 `ok=true` 且带规范化 `path`（显式复位为空串）；
+/// 失败时 `ok=false` 且带 `code` / `error`。
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceSetResponse {
+    pub ok: bool,
+    /// 成功时为规范化的绝对路径；显式复位为空串。失败时省略。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// 失败时的机器可读错误码（如 `WORKSPACE_ALREADY_SET`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// 失败时的用户可读错误信息。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceProjectsListResponse {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,7 +66,7 @@ pub struct WorkspaceProjectsListResponse {
     pub projects: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceProjectPostBody {
     pub name: String,
@@ -58,7 +75,7 @@ pub struct WorkspaceProjectPostBody {
     pub create: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceProjectPostResponse {
     pub ok: bool,
     pub name: String,
@@ -68,7 +85,7 @@ pub struct WorkspaceProjectPostResponse {
 }
 
 /// `POST /workspace/clone/stream` 请求体。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceCloneStreamBody {
     pub url: String,
@@ -81,7 +98,7 @@ pub struct WorkspaceCloneStreamBody {
     pub branch: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceSearchBody {
     pub pattern: String,
@@ -95,7 +112,7 @@ pub struct WorkspaceSearchBody {
     pub ignore_hidden: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceSearchResponse {
     pub output: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -103,7 +120,7 @@ pub struct WorkspaceSearchResponse {
 }
 
 /// `GET /workspace/profile`：只读生成的项目画像 Markdown（供 Web 侧栏按需拉取；不进首轮注入）。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceProfileResponse {
     pub markdown: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -111,7 +128,7 @@ pub struct WorkspaceProfileResponse {
 }
 
 /// `POST /workspace/file/move`：工作区内移动/重命名**文件**（非目录）。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceFileMoveBody {
     pub from: String,
@@ -124,7 +141,7 @@ pub struct WorkspaceFileMoveBody {
     pub conversation_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceFileQuery {
     /// 目标相对路径（读/下载/单路径删除用；批量删除时可省略）。
@@ -139,7 +156,7 @@ pub struct WorkspaceFileQuery {
 }
 
 /// `PUT /workspace/file/raw` 查询参数（正文为原始字节，非 JSON）。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceFileRawPutQuery {
     pub path: String,
@@ -151,7 +168,7 @@ pub struct WorkspaceFileRawPutQuery {
     pub update_only: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceFileWriteBody {
     pub path: String,
@@ -170,13 +187,13 @@ pub struct WorkspaceFileWriteBody {
     pub parents: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceFileWriteResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, JsonSchema)]
 pub struct WorkspaceFileDeleteResponse {
     /// 单路径删除或整批校验失败时的错误信息；批量部分失败时为空（看 `failed`）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -189,13 +206,13 @@ pub struct WorkspaceFileDeleteResponse {
     pub failed: Vec<WorkspaceFileDeleteFailure>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceFileDeleteFailure {
     pub path: String,
     pub error: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceDirCreateBody {
     pub path: String,
@@ -213,21 +230,21 @@ pub struct WorkspaceDirCreateBody {
     pub recursive: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceDirCreateResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
 /// `GET /workspace/dir/archive`：打包目录为 zip。空/`None` 表示工作区根。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceDirArchiveQuery {
     #[serde(default)]
     pub path: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceDirDeleteQuery {
     pub path: String,
@@ -239,13 +256,13 @@ pub struct WorkspaceDirDeleteQuery {
     pub recursive: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceDirDeleteResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceFileReadResponse {
     pub content: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -253,14 +270,14 @@ pub struct WorkspaceFileReadResponse {
 }
 
 /// `GET /workspace/changelog`：本会话工作区变更集 Markdown（与 **`session_workspace_changelist`** 注入正文同源）。
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceChangelogQuery {
     #[serde(default)]
     pub conversation_id: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceChangelogResponse {
     pub revision: u64,
     pub markdown: String,
@@ -272,7 +289,7 @@ pub struct WorkspaceChangelogResponse {
 ///
 /// `files=true` 才返回文件清单：侧栏高频轮询用不到列表，默认不在响应体里搬它。
 /// 两条参数互不影响（`refresh` 管时效，`files` 管体积）。
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceGitQuery {
     #[serde(default)]
@@ -285,7 +302,7 @@ pub struct WorkspaceGitQuery {
 ///
 /// 四值互不相同 —— 非 git 工作区 / git 不可用 / 读取失败必须能被 UI 分别展示，
 /// 不能退化成同一个「空值 + error」形态（否则客户端分不清该写哪句文案）。
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceGitState {
     /// 探测成功：`head` / `counts` 有效。
@@ -303,7 +320,7 @@ pub enum WorkspaceGitState {
 /// detached 时**没有** `name` 字段：用「字段缺失」而不是空串来区分，避免客户端把
 /// 空分支名当成合法值渲染。`oid` 两种情形都存在（首提交仓库为 `null`），
 /// 让客户端只需处理「有值 / null」，不必再区分「字段缺失」。
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorkspaceGitHead {
     Branch { name: String, oid: Option<String> },
@@ -313,7 +330,7 @@ pub enum WorkspaceGitHead {
 /// 脏摘要：**分类计数**而非文件数去重（同一文件可同时 staged 与 unstaged）。
 ///
 /// 口径：只统计工作区根子树内的记录（仓库根可能在工作区根之上，见 `git_projection` 的裁剪规则）。
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
 pub struct WorkspaceGitCounts {
     pub staged: u32,
     pub unstaged: u32,
@@ -328,7 +345,7 @@ pub struct WorkspaceGitCounts {
 /// git 会把整个未跟踪目录折叠成**一条**带尾斜杠的记录（`? newdir/`、`? ./`），
 /// 与普通文件记录混在一张列表里；不给类型判别，客户端只能靠尾斜杠猜，
 /// 而 `path` 已按契约去掉尾斜杠（见 [`WorkspaceGitFileEntry::path`]）。
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceGitFileKind {
     File,
@@ -341,7 +358,7 @@ pub enum WorkspaceGitFileKind {
 /// 当前服务端恒为 [`WorkspaceGitUntrackedMode::Folded`]（= `--untracked-files=normal`，
 /// 与 `counts.untracked` 同口径）。回显它是为了让客户端明确「这轮数字是按哪种口径数的」，
 /// 将来若新增 `all`（目录展开成文件，`counts` 语义会变）也不会被误当成同一种。
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceGitUntrackedMode {
     /// 未跟踪目录折叠成一条 `kind=dir` 记录。
@@ -354,7 +371,7 @@ pub enum WorkspaceGitUntrackedMode {
 /// 四个布尔与 [`WorkspaceGitCounts`] 的四个桶**一一对应**：同一文件可同时
 /// staged 与 unstaged（`XY = MM`），此时两条布尔同时为 `true` 而仍只占一条记录。
 /// 未截断时「各桶求和 == `items.len()` == `counts.total`」是一条被单测锁住的不变式。
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 pub struct WorkspaceGitFileEntry {
     /// 工作区根**相对**路径，**从不**带引号 / 转义（服务端取数时已钉死 `core.quotePath=false` + `-z`）。
     ///
@@ -376,7 +393,7 @@ pub struct WorkspaceGitFileEntry {
 /// **`truncated` 必须与 `limit` 一起读**：为真时 `items` 只是前 `limit` 条，
 /// `counts.total` 才是全量；此时不承诺「哪 N 条」跨次稳定。未截断时 `items` 按
 /// `path` 字节序升序，完全确定。
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 pub struct WorkspaceGitFileList {
     pub items: Vec<WorkspaceGitFileEntry>,
     /// 是否因 `limit` 截断（`counts.total > items.len()`）。
@@ -386,7 +403,7 @@ pub struct WorkspaceGitFileList {
 }
 
 /// 响应值的来源，替代 `cached` + `stale` 两个布尔（后者存在 `stale=true` 而 `cached=false` 的非法组合）。
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceGitSource {
     /// 本次真探。
@@ -401,7 +418,7 @@ pub enum WorkspaceGitSource {
 ///
 /// 一律 HTTP 200，用 [`WorkspaceGitState`] 表达可用性；`reason_code` 用
 /// `cm_api_contract::error_codes` 的 SCREAMING_SNAKE 常量。
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, JsonSchema)]
 pub struct WorkspaceGitStatusResponse {
     pub state: WorkspaceGitState,
     #[serde(skip_serializing_if = "Option::is_none")]

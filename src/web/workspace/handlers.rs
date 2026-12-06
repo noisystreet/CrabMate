@@ -21,7 +21,7 @@ use crate::cm_api_contract::workspace::{
     WorkspaceDirDeleteResponse, WorkspaceFileQuery, WorkspaceFileReadResponse,
     WorkspaceFileWriteBody, WorkspaceFileWriteResponse, WorkspacePickResponse,
     WorkspaceProfileResponse, WorkspaceQuery, WorkspaceResponse, WorkspaceSearchBody,
-    WorkspaceSearchResponse, WorkspaceSetBody,
+    WorkspaceSearchResponse, WorkspaceSetBody, WorkspaceSetResponse,
 };
 use crate::cm_names as tool_names;
 #[cfg(not(unix))]
@@ -121,7 +121,7 @@ pub async fn workspace_pick_handler() -> Json<WorkspacePickResponse> {
 pub async fn workspace_set_handler(
     State(http): State<AppStateHttpCore>,
     Json(body): Json<WorkspaceSetBody>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<WorkspaceSetResponse>, (StatusCode, Json<WorkspaceSetResponse>)> {
     let raw = if let Some(project) = body
         .project
         .as_deref()
@@ -139,7 +139,12 @@ pub async fn workspace_set_handler(
                 };
                 return Err((
                     status,
-                    Json(serde_json::json!({ "ok": false, "error": e.user_message() })),
+                    Json(WorkspaceSetResponse {
+                        ok: false,
+                        path: None,
+                        code: None,
+                        error: Some(e.user_message()),
+                    }),
                 ));
             }
         }
@@ -176,7 +181,7 @@ pub(crate) async fn apply_workspace_override(http: &AppStateHttpCore, path_str: 
 async fn set_workspace_from_raw_path(
     http: &AppStateHttpCore,
     raw: &str,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<WorkspaceSetResponse>, (StatusCode, Json<WorkspaceSetResponse>)> {
     let mut guard = http.workspace_override.write().await;
     // 一实例一工作区（Issue #1183 §2 ①）：**已经绑定到具体路径**的实例不再接受另一个路径，
     // 同值重放幂等。`Some("")` 不算已绑定——那是「CLI 直启、用配置的默认目录」，
@@ -194,17 +199,23 @@ async fn set_workspace_from_raw_path(
     if let Some(already) = bound.filter(|_| !raw.is_empty()) {
         if std::path::Path::new(&already) == std::path::Path::new(raw) {
             // 同值：幂等返回，不再重复同步运行时路径
-            return Ok(Json(serde_json::json!({ "ok": true, "path": already })));
+            return Ok(Json(WorkspaceSetResponse {
+                ok: true,
+                path: Some(already),
+                code: None,
+                error: None,
+            }));
         }
         return Err((
             StatusCode::CONFLICT,
-            Json(serde_json::json!({
-                "ok": false,
-                "code": "WORKSPACE_ALREADY_SET",
-                "error": format!(
+            Json(WorkspaceSetResponse {
+                ok: false,
+                path: None,
+                code: Some("WORKSPACE_ALREADY_SET".to_string()),
+                error: Some(format!(
                     "该实例已绑定工作区 {already}；换工作区请先复位（POST /workspace 空路径）或另起实例"
-                )
-            })),
+                )),
+            }),
         ));
     }
     // None 表示“从未设置过”；Some("") 表示“显式选择默认目录”；Some("...") 表示指定路径（存规范绝对路径）
@@ -217,7 +228,12 @@ async fn set_workspace_from_raw_path(
             std::path::PathBuf::from(cfg.command_exec.run_command_working_dir.clone())
         };
         crate::web::sync_chat_runtime_paths_for_workspace(http, &default_ws).await;
-        return Ok(Json(serde_json::json!({ "ok": true, "path": "" })));
+        return Ok(Json(WorkspaceSetResponse {
+            ok: true,
+            path: Some(String::new()),
+            code: None,
+            error: None,
+        }));
     }
     let cfg = http.cfg.read().await;
     let canon = match validate_workspace_set_path(&cfg, raw) {
@@ -230,7 +246,12 @@ async fn set_workspace_from_raw_path(
             };
             return Err((
                 status,
-                Json(serde_json::json!({ "ok": false, "error": e.user_message() })),
+                Json(WorkspaceSetResponse {
+                    ok: false,
+                    path: None,
+                    code: None,
+                    error: Some(e.user_message()),
+                }),
             ));
         }
     };
@@ -240,7 +261,12 @@ async fn set_workspace_from_raw_path(
     super::binding::persist(&path_str).await;
     drop(guard);
     crate::web::sync_chat_runtime_paths_for_workspace(http, std::path::Path::new(&path_str)).await;
-    Ok(Json(serde_json::json!({ "ok": true, "path": path_str })))
+    Ok(Json(WorkspaceSetResponse {
+        ok: true,
+        path: Some(path_str),
+        code: None,
+        error: None,
+    }))
 }
 
 fn workspace_list_empty(path: String, error: Option<String>) -> Json<WorkspaceResponse> {
