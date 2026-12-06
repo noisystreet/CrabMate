@@ -12,6 +12,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **`crabmatectl add` 可以不带 `--workspace`：实例建成「待绑定」态（#1577）。** 原先 `add`（CLI 与 socket 控制面）
+  都把 `workspace` 当必填，于是「先把实例建出来、client 连上后再绑定工作区」（#1183 的待绑定语义）只能**手写**
+  `instances.toml`。现在 `workspace` 三处（`AddCmd` / `AddSpec` / `AddRequest`）都是 `Option<String>`：省略即
+  与声明文件省略该键同形，实例照常收敛起来，等 client 经 `POST /workspace` 设置；在此之前 SyncDefault 类工具
+  返回 `WORKSPACE_NOT_SET`（出网类不受限，同 #1183）。`add` 的输出会**明说**当前是待绑定，避免 §2 ④ 担心的
+  「静默进待绑定、以为实例坏了」。配套放宽 `crabmatectl start <name>`：未给全局 `--workspace` 时，只有**声明里
+  省略** workspace 的实例才允许待绑定启动：若它此前被 client 绑定过，`start` 沿用
+  `<state>/instances/<name>/.workspace-bound`（与 `restart` / `supervise` / `ls` 同口径，
+  `stop → start` 不会丢掉用户选过的目录）；从未绑定才以待绑定态启动。声明写了 workspace
+  （人工 `start` 的唯一真源仍是命令行）或声明不可读时仍报 `missing_workspace`，且消息会
+  说明是哪一种，所以旧行为逐字不变。`crabmatectl run`（前台、没有 client 来绑定）与
+  `POST /workspace` 的三态 / 409 语义均未改动。见 `docs/design/ctl_workspace_unset.md` §9。
+
 - **OpenAPI 规范级门禁：`scripts/check-openapi-spec.sh`（接入即抓到一处真实 INVALID）。** 自写断言
   （`cargo test --lib openapi`）只覆盖我们想到的不变量，**「这份文档作为 OAS 3.0 是否合法」没人穷举**
   ——用 `openapi-spec-validator`（版本固定 `0.9.0`，临时 venv 安装）校验提交进库的

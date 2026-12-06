@@ -100,18 +100,17 @@ fn require_workspace(workspace_cli: Option<&str>, what: &str) -> Result<String, 
     })
 }
 
-fn start_args(c: &StartCmd, workspace_cli: Option<&str>) -> Result<UpArgs, CtlError> {
+fn start_args(ctx: &Ctx, c: &StartCmd, workspace_cli: Option<&str>) -> Result<UpArgs, CtlError> {
     let name = c.name.clone().ok_or_else(|| {
         CtlError::usage(
             "missing_name",
             "需要实例名，或使用 `--all` 按 instances.toml 声明批量启动",
         )
     })?;
+    let workspace = manual_start_workspace(ctx, c, &name, workspace_cli)?;
     Ok(UpArgs {
         name,
-        // 人工 `start` 仍要求显式工作区：待绑定只用于「声明里省略 workspace」的无人值守实例，
-        // 人手敲命令时静默进入待绑定态只会让人以为实例坏了（#1183 §2 ④）。
-        workspace: Some(require_workspace(workspace_cli, "ctl up")?),
+        workspace,
         serve_config: c.serve_config.clone(),
         port: c.port,
         yes: c.yes,
@@ -127,12 +126,108 @@ fn start_args(c: &StartCmd, workspace_cli: Option<&str>) -> Result<UpArgs, CtlEr
     })
 }
 
+/// 人工 `start` 的 workspace 口径。
+///
+/// 显式 `--workspace` 优先；未给时，只有声明里**省略** workspace 的实例才放宽
+/// （`crabmatectl add` 不带 `--workspace` 新建的就是这种，见 #1577）：
+///
+/// - 该实例此前被 client 绑定过 ⇒ 沿用运行期绑定 —— `stop` → `start` 不该丢掉用户选过的
+///   目录，与 `restart` / `supervise` / `ls` 同口径（#1183 §2 ②）；
+/// - 从未绑定 ⇒ 以待绑定态启动，等 client 经 `POST /workspace` 设置。
+///
+/// 其余一律仍报 `missing_workspace`：人手敲命令静默进入待绑定态只会让人以为实例坏了
+/// （#1183 §2 ④）。声明里**写了** workspace 也不代读 —— 人工 `start` 的唯一真源仍是命令行，
+/// 代读会让「改了声明值、`start` 却悄悄换了目录」变成可能。
+fn manual_start_workspace(
+    ctx: &Ctx,
+    c: &StartCmd,
+    name: &str,
+    workspace_cli: Option<&str>,
+) -> Result<Option<String>, CtlError> {
+    if let Some(w) = workspace_cli {
+        return Ok(Some(w.to_string()));
+    }
+    match declared_workspace(ctx, c, name) {
+        DeclaredWorkspace::Pending => Ok(runtime_binding(ctx, name)),
+        DeclaredWorkspace::Bound => Err(missing_workspace(
+            name,
+            "声明里写了 workspace，但人工 `start` 不代读它 —— 请显式给 `--workspace`",
+        )),
+        DeclaredWorkspace::Absent => Err(missing_workspace(
+            name,
+            "声明里没有该实例：先 `crabmatectl add`，或直接给 `--workspace`",
+        )),
+        DeclaredWorkspace::Unreadable(why) => Err(missing_workspace(
+            name,
+            &format!("声明文件当前不可用（{why}），无法判断它是否待绑定"),
+        )),
+    }
+}
+
+/// `missing_workspace` 的统一消息：**必须说清这次为什么没放宽**。
+///
+/// 一句笼统的「需要 `--workspace`」会让人先怀疑自己命令写错了，而真正的原因往往在声明
+/// 一侧（没这个实例 / 写了 workspace / 文件不可读）。
+fn missing_workspace(name: &str, why: &str) -> CtlError {
+    CtlError::usage(
+        "missing_workspace",
+        format!(
+            "`ctl up` 需要 `--workspace <PATH>`（全局选项，写在子命令前后均可）：{why}（{name}）"
+        ),
+    )
+}
+
+/// 声明对 `start` 的回答：只有「该实例省略了 workspace」这一种会放宽。
+enum DeclaredWorkspace {
+    /// 省略 workspace ⇒ 待绑定（可沿用运行期绑定）。
+    Pending,
+    /// 声明里写了 workspace —— 人工 `start` 不代读。
+    Bound,
+    /// 声明里没有这个实例。
+    Absent,
+    /// 声明文件当前不可用（权限 / 语法 / 路径），附原因。
+    Unreadable(String),
+}
+
+/// 读声明回答 [`DeclaredWorkspace`]。
+///
+/// 「文件不存在」不算不可用（`load_optional` 给空声明）：那说明用户没用声明，应报
+/// 「声明里没有该实例」。真正的读取故障才进 `Unreadable` 并带上原因 —— 否则用户只会看到
+/// 「需要 `--workspace`」，永远想不到是 `chmod` 的问题。
+///
+/// 这条判定**只用于放宽**：任何分支都不会让一个本来能起的 `start` 变严（原行为是恒要
+/// `--workspace`），所以声明坏掉也不会连带挡住别的实例。
+fn declared_workspace(ctx: &Ctx, c: &StartCmd, name: &str) -> DeclaredWorkspace {
+    let path = match decl::target_path(ctx, c.instances_file.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return DeclaredWorkspace::Unreadable(e.message),
+    };
+    let file = match instances::load_optional(&path) {
+        Ok(f) => f,
+        Err(e) => return DeclaredWorkspace::Unreadable(e.message),
+    };
+    match file.instances.get(name) {
+        None => DeclaredWorkspace::Absent,
+        Some(d) if d.workspace.is_none() => DeclaredWorkspace::Pending,
+        Some(_) => DeclaredWorkspace::Bound,
+    }
+}
+
+/// 子 serve 落盘的运行期绑定（client 经 `POST /workspace` 写下的值）。
+///
+/// `None` = 从未绑定，或实例目录不可用。空串是**合法值**（client 显式复位到默认目录），
+/// 原样返回并交给 `ops::resolve_workspace` 归一成待绑定 —— 与 `restart` 同口径。
+fn runtime_binding(ctx: &Ctx, name: &str) -> Option<String> {
+    let home = ctx.paths.instance_home_checked(name).ok()?;
+    record::read_workspace_binding(&home)
+}
+
 /// `start`：单实例，或 `--all` 按声明批量启动。
 fn start_cmd(ctx: &Ctx, c: &StartCmd, workspace_cli: Option<&str>) -> Result<(), CtlError> {
     if c.all {
         return start_all(ctx, c);
     }
-    let out = ops::up(ctx, &start_args(c, workspace_cli)?)?;
+    let out = ops::up(ctx, &start_args(ctx, c, workspace_cli)?)?;
     render::up(&out);
     Ok(())
 }

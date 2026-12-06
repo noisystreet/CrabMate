@@ -155,7 +155,7 @@ fn add_is_idempotent() {
     let decl = dir.join(instances::FILE_NAME);
     let req = AddRequest {
         name: "p".to_string(),
-        workspace: ws.display().to_string(),
+        workspace: Some(ws.display().to_string()),
         profile: None,
         port: None,
         enabled: true,
@@ -176,7 +176,7 @@ fn add_rejects_bad_name_without_writing() {
     for name in ["../etc", "a/b", ""] {
         let req = AddRequest {
             name: name.to_string(),
-            workspace: dir.display().to_string(),
+            workspace: Some(dir.display().to_string()),
             profile: None,
             port: None,
             enabled: true,
@@ -195,7 +195,8 @@ fn add_rejects_missing_workspace_without_writing() {
     let decl = dir.join(instances::FILE_NAME);
     let req = AddRequest {
         name: "p".to_string(),
-        workspace: dir.join("absent").display().to_string(),
+        // 工作区给了但不存在 ⇒ 依然必须拒绝（「可省略」不等于「不校验」）
+        workspace: Some(dir.join("absent").display().to_string()),
         profile: None,
         port: None,
         enabled: true,
@@ -204,6 +205,35 @@ fn add_rejects_missing_workspace_without_writing() {
     assert!(!changed);
     assert!(resp.to_line().contains("bad_workspace"));
     assert!(!decl.exists(), "起点不来的声明不应落盘");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 省略 `workspace` = 待绑定（#1577）：socket `add` 必须接受，且落盘不留占位目录。
+#[test]
+fn add_without_workspace_creates_pending_declaration() {
+    let dir = tempdir("pend");
+    let decl = dir.join(instances::FILE_NAME);
+    let req = AddRequest {
+        name: "p".to_string(),
+        workspace: None,
+        profile: None,
+        port: None,
+        enabled: true,
+    };
+    let (resp, changed) = add(&decl, req);
+    assert!(changed, "新增待绑定声明应触发收敛");
+    assert!(resp.to_line().contains("\"created\":true"));
+
+    let loaded = instances::load(&decl).expect("待绑定声明必须可加载");
+    assert!(
+        loaded.instances["p"].workspace.is_none(),
+        "待绑定不得被写成默认目录或空串"
+    );
+
+    // `list` 必须显示 `workspace: null`——借默认目录伪装成已绑定正是 #1183 §2 ② 要防的
+    let ctx = ctx_at(&dir);
+    let v: Value = serde_json::from_str(&list(&ctx, &decl, false).to_line()).expect("JSON");
+    assert_eq!(v["instances"][0]["workspace"], Value::Null);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -231,7 +261,7 @@ fn remove_is_idempotent_and_clears_declaration() {
         &decl,
         AddRequest {
             name: "p".to_string(),
-            workspace: ws.display().to_string(),
+            workspace: Some(ws.display().to_string()),
             profile: None,
             port: None,
             enabled: true,
@@ -270,7 +300,7 @@ fn list_reports_declared_instances_as_starting_without_record() {
         &decl,
         AddRequest {
             name: "p".to_string(),
-            workspace: ws.display().to_string(),
+            workspace: Some(ws.display().to_string()),
             profile: None,
             port: None,
             enabled: true,
@@ -298,7 +328,7 @@ fn list_reports_stale_observed_when_ready_record_cannot_be_reached() {
         &decl,
         AddRequest {
             name: "p".to_string(),
-            workspace: ws.display().to_string(),
+            workspace: Some(ws.display().to_string()),
             profile: None,
             port: None,
             enabled: true,
