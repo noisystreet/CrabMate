@@ -84,6 +84,45 @@ fn adapt_type_null_array(map: &mut Map<String, Value>) {
     map.insert("nullable".into(), Value::Bool(true));
 }
 
+/// `anyOf: [X, {type:"null"}]` → `nullable: true` + `allOf: [X]`。
+///
+/// schemars 对 `Option<结构体/枚举>` 生成这种形态；OAS 3.0 没有 `type: "null"`，
+/// 且 `$ref` 不能与 `nullable` 并列（同级键会被忽略），故用单元素 `allOf` 包一层。
+fn adapt_any_of_null(map: &mut Map<String, Value>) {
+    let Some(Value::Array(branches)) = map.get("anyOf").cloned() else {
+        return;
+    };
+    let mut non_null = Vec::new();
+    let mut has_null = false;
+    for branch in branches {
+        if branch
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t == "null")
+        {
+            has_null = true;
+        } else {
+            non_null.push(branch);
+        }
+    }
+    if !has_null {
+        return;
+    }
+    map.remove("anyOf");
+    map.insert("nullable".into(), Value::Bool(true));
+    match non_null.len() {
+        0 => {
+            map.insert("type".into(), Value::String("object".into()));
+        }
+        1 => {
+            map.insert("allOf".into(), Value::Array(non_null));
+        }
+        _ => {
+            map.insert("anyOf".into(), Value::Array(non_null));
+        }
+    }
+}
+
 fn adapt_bare_value_property(map: &mut Map<String, Value>) {
     if map.contains_key("type")
         || map.contains_key("$ref")
@@ -128,6 +167,7 @@ fn adapt_node(node: &mut Value) {
             adapt_const(map);
             adapt_items_true(map);
             adapt_type_null_array(map);
+            adapt_any_of_null(map);
             adapt_bare_value_property(map);
             for (k, v) in map.iter_mut() {
                 if k == "$ref" {
@@ -426,6 +466,10 @@ mod tests {
     fn assert_no_json_schema_null_type(path: &str, node: &Value) {
         match node {
             Value::Object(m) => {
+                assert!(
+                    m.get("type").and_then(Value::as_str) != Some("null"),
+                    "{path}: OAS 3.0 has no `type: null`; use nullable:true"
+                );
                 if let Some(Value::Array(types)) = m.get("type") {
                     assert!(
                         !types.iter().any(|t| t.as_str() == Some("null")),

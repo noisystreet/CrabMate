@@ -5,8 +5,13 @@
 //! 全部类型 `Serialize` + `Deserialize` 双向（Client 构造请求体、解析响应体共用）；
 //! 各请求体使用 `deny_unknown_fields` 拒绝拼写错误的额外键。
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
+
+/// `required` 的 `Option<String>`：`schemars` 会丢掉可空性，故显式声明 `string | null`。
+fn schema_nullable_string(_gen: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": ["string", "null"] })
+}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspacePickResponse {
@@ -323,8 +328,15 @@ pub enum WorkspaceGitState {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WorkspaceGitHead {
-    Branch { name: String, oid: Option<String> },
-    Detached { oid: Option<String> },
+    Branch {
+        name: String,
+        #[schemars(required, schema_with = "schema_nullable_string")]
+        oid: Option<String>,
+    },
+    Detached {
+        #[schemars(required, schema_with = "schema_nullable_string")]
+        oid: Option<String>,
+    },
 }
 
 /// 脏摘要：**分类计数**而非文件数去重（同一文件可同时 staged 与 unstaged）。
