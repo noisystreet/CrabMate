@@ -99,18 +99,16 @@
 
 ### 1.6 观测面与文档/契约漂移
 
-- **观测面缺口**：模型可读的 `self_config_info` 中，`tool_registry_section` **只输出 2 个字段**（`background_jobs_enabled`、
-  `parallel_wall_timeout_overrides_count`，[self_config_info.rs](../../src/cm_tools/tools/diagnostics/self_config_info.rs#L266-L273)），
-  25 字段里的策略集合与超时表全部不可见。
-- **文档漂移（双缺口）**：[`docs/命令行与路由.md`](../命令行与路由.md) 自称路由真源，但其受保护 API 鉴权矩阵与路由表**均无 `/tools/jobs/*`**；
-  该端点契约目前只存在于 `docs/openapi.json` 快照、[routes/decl/tool_jobs.rs](../../src/web/routes/decl/tool_jobs.rs)
-  与 `docs/命令行契约.md`。
-- **错误码缺口**：[error_codes.rs](../../src/cm_api_contract/error_codes.rs) 共 23 条常量，**无任何 `TOOL_*` / `PLUGIN_*` / `SKILLS_*`**；
-  `SKILL_INVOKE_FAILED` 只以字面量出现在 handler 与 `命令行契约.md` 表中，未登记为常量。
-- **OpenAPI tag 缺口**：
-  顶层 `tags` 数组为 chat / workspace / system / tasks / tool_jobs / config / user_data /
-  uploads（[openapi/mod.rs](../../src/web/openapi/mod.rs#L34-L43)），**没有 `skills`**，
-  但 `/skills` 声明自带 `tag: "skills"`（[routes/decl/skills.rs](../../src/web/routes/decl/skills.rs#L10)）。
+- **观测面缺口**：模型可读的 `self_config_info` 中，`tool_registry_section` 只输出**后台任务**相关开关与
+  计数（[self_config_info.rs](../../src/cm_tools/tools/diagnostics/self_config_info.rs#L322-L351)）；
+  `disabled_tools` / `disabled_tool_prefixes` 这类**策略集合**与 `parallel_wall_timeout_secs` 的**逐项表**
+  （只给条数）仍不可见。字段个数会变，缺口定义以「哪些维度不可见」为准，别写死条数。
+- **文档 / 契约漂移（已收口）**：`/tools/jobs/*` 已进 [`docs/命令行与路由.md`](../命令行与路由.md)
+  的路由表与鉴权矩阵；[`error_codes.rs`](../../src/cm_api_contract/error_codes.rs) 已登记
+  `TOOL_NOT_FOUND` / `PLUGIN_NOT_FOUND` / `SKILL_INVOKE_FAILED`；顶层 OpenAPI `tags` 已含 `skills`。
+  **不变量**（各由 `web::openapi::tests` 中同名测试钉住，别再靠人肉对照）：
+  tag 必须顶层声明、path+method 必须与源码 `.route(` 双向一致、受保护端点必须声明 401、
+  `$ref` 不得带兄弟键。新增端点/工具时改声明表 + `error_codes.rs`，不要另写一份清单。
 - **待办缺口**：[`待办清单.md`](../待办清单.md) 的 `tools/` 章（L99-L107）只列了长耗时执行、审批分级、新栈扩展与 MCP 扩展，
   **没有「工具清单 / 启停 / 统一收口」条目**。
 

@@ -686,7 +686,11 @@
             "type": "boolean"
           },
           "layout": {
-            "$ref": "#/components/schemas/ConversationLayoutMeta",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationLayoutMeta"
+              }
+            ],
             "description": "会话级布局元数据。**必填**（E4/S3 起）：缺失 / 不可用不是「字段省略」，而是服务端错误\n（`CONVERSATION_LAYOUT_MISSING`），由 `crabmate backfill-layout` 先回填。不随本页 `messages` 窗口切片。"
           },
           "messages": {
@@ -783,7 +787,11 @@
             "type": "string"
           },
           "permission": {
-            "$ref": "#/components/schemas/PermissionView",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PermissionView"
+              }
+            ],
             "description": "写入后按当前配置算出的权限投影（与 `GET /permission` 同一份实现）。"
           }
         },
@@ -1477,7 +1485,11 @@
             "type": "array"
           },
           "caps": {
-            "$ref": "#/components/schemas/PermissionCapsView",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PermissionCapsView"
+              }
+            ],
             "description": "六轴投影，与 `self_config_info` 的 `permission` 小节同源（同一个 [`PermissionCapsView`]），\n避免两处漂移。"
           },
           "ceiling": {
@@ -1500,7 +1512,11 @@
             "type": "string"
           },
           "level_source": {
-            "$ref": "#/components/schemas/PermissionLevelSource",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PermissionLevelSource"
+              }
+            ],
             "description": "`level` 的来源：`config` / `persisted`。"
           }
         },
@@ -2630,7 +2646,11 @@
             "$ref": "#/components/schemas/WorkspaceGitState"
           },
           "untracked_mode": {
-            "$ref": "#/components/schemas/WorkspaceGitUntrackedMode",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceGitUntrackedMode"
+              }
+            ],
             "description": "本轮取数用的未跟踪口径（当前恒为 `folded`）。与 `state` 无关，恒存在。"
           },
           "upstream": {

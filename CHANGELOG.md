@@ -130,6 +130,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`GET /openapi.json`: field descriptions on `$ref`-typed properties are no longer dropped.** schemars
+  emits `{"$ref": …, "description": …}` for doc-commented `Option<Struct/Enum>` fields, and OAS 3.0
+  (JSON Reference) ignores **every sibling of `$ref`** — so 5 field descriptions
+  (`ConversationMessagesResponseBody.layout`, `ConversationStateView.permission`,
+  `PermissionView.caps` / `.level_source`, `WorkspaceGitStatusResponse.untracked_mode`) never reached
+  Swagger UI or code generators. The schemars adaptation now rewrites them as
+  `{"allOf": [{"$ref": …}], "description": …}` — the same trick already used for `anyOf: [X, null]` — and
+  `web::openapi::tests::no_ref_has_sibling_keys` fails if any `$ref` gains a sibling again.
+  **Schema-shape note**: those five properties are now `allOf`-wrapped instead of a bare `$ref`; a consumer
+  that pattern-matches `$ref` directly must follow `allOf[0].$ref`. Also refreshed the stale gap list in
+  `docs/design/tool_management_api.md` (`/tools/jobs/*` route docs, the `TOOL_*` / `SKILL_*` error-code
+  constants and the top-level `skills` tag all landed since it was written).
 - **`GET /openapi.json`: error contracts and response headers now mirror the implementation.** Every
   response of every operation declares **`x-request-id`** (`attach_request_id` writes it on all
   responses). The **429 of `/chat` and `/chat/stream`** additionally declares **`Retry-After`**
