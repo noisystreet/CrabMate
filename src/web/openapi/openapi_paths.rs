@@ -1,4 +1,4 @@
-//! OpenAPI `paths` 对象（由 `openapi::build_openapi_spec` 组装）；声明表渲染 + 剩余手写片段合并。
+//! OpenAPI `paths` 对象（由 `openapi::build_openapi_spec` 组装）；全部由 `routes/decl` 声明表渲染。
 
 use serde_json::Value;
 

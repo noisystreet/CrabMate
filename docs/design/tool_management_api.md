@@ -299,9 +299,10 @@ else if !prefixes.is_empty() { … retain … }
 - **路由对齐是硬约束**：[route_table.rs](../../src/web/openapi/route_table.rs) 递归扫描 `src/web/routes/**`（跳过 `e2e_fixtures`）
   **外加** `src/web/server.rs` 与 `cm_web_host/routes/web_ui.rs`，与 OpenAPI `paths` 双向比对（`openapi_ops_match_axum_route_source`）。
   新增 `/tools*` 条目**必须**同步 OpenAPI，否则该测试直接失败。
-    建议新增 `src/web/openapi/openapi_paths_tools.rs`（现仅有 `openapi_paths_tool_jobs.rs`，两者可共用前缀）
-    并挂到 `openapi_paths_value()`（[openapi_paths.rs](../../src/web/openapi/openapi_paths.rs)
-  的 `merge_path_fragments` **遇重复 path key 会 panic**，勿重复注册 `/tools/jobs/*`），随后重生成快照：
+    在 [routes/decl/tools.rs](../../src/web/routes/decl/tools.rs) /
+  [routes/decl/tool_jobs.rs](../../src/web/routes/decl/tool_jobs.rs) 新增声明，并由
+  [openapi_paths.rs](../../src/web/openapi/openapi_paths.rs) 的
+  `merge_object_fragments` **遇重复 path key 会 panic**，勿重复注册 `/tools/jobs/*`，随后重生成快照：
   `CRABMATE_BLESS=1 cargo test --lib web::openapi::tests::openapi_docs_snapshot_matches_spec`
 - **同步清单**：
   - [routes/mod.rs](../../src/web/routes/mod.rs) 更新 `tools` 子模块的表行说明（现为「`/tools/jobs/*` 后台工具任务轮询与取消」，需扩展到清单/启停）；
