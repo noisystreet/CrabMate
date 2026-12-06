@@ -3732,8 +3732,7 @@
                 "type": "object"
               }
             }
-          },
-          "required": false
+          }
         },
         "responses": {
           "200": {

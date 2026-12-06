@@ -16,21 +16,25 @@
 //! 分批迁移：本文件只定义形状与 `system` 组；其余分组按 `routes/` 逐批迁入（每批 1 commit）。
 
 mod config;
+mod github;
 mod memory;
 mod skills;
 mod system;
 mod tasks;
 mod tool_jobs;
 mod tools;
+mod uploads;
 mod workspace;
 
 pub(crate) use config::decls as config_decls;
+pub(crate) use github::decls as github_decls;
 pub(crate) use memory::decls as memory_decls;
 pub(crate) use skills::decls as skills_decls;
 pub(crate) use system::decls as system_decls;
 pub(crate) use tasks::decls as tasks_decls;
 pub(crate) use tool_jobs::decls as tool_job_decls;
 pub(crate) use tools::decls as tools_decls;
+pub(crate) use uploads::decls as uploads_decls;
 pub(crate) use workspace::decls as workspace_decls;
 
 /// HTTP 方法。渲染时小写，与 axum `.route(.., get(..))` / OpenAPI 键一致。
@@ -225,8 +229,9 @@ pub(crate) enum MediaDecl {
     /// `application/json` + 原样 schema。用于尚未具名化的请求体
     /// （如 `/workspace/clone/stream` 的 `{url,name,depth?,branch?}`）。
     JsonInline(fn() -> serde_json::Value),
-    /// 原样 `content` 段（`media type → {schema, example…}`），用于需要 schema 之外键的请求体。
-    JsonInlineContent(fn() -> serde_json::Value),
+    /// 原样 `content` 段（`media type → {schema, example…}`），用于 schema 之外还要
+    /// `example` 或非 `application/json` 的内联请求体（如 `multipart/form-data`）。
+    ContentInline(fn() -> serde_json::Value),
     /// 单一非 JSON media type + binary schema（`application/octet-stream`）。
     Binary(&'static str),
 }
@@ -287,5 +292,7 @@ pub(crate) fn all() -> Vec<&'static RouteDecl> {
     out.extend(config_decls());
     out.extend(tool_job_decls());
     out.extend(tools_decls());
+    out.extend(uploads_decls());
+    out.extend(github_decls());
     out
 }

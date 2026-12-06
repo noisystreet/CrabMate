@@ -30,7 +30,7 @@ static CONFIG_DECLS: &[RouteDecl] = &[
         params: &[],
         request: Some(RequestBody {
             required: false,
-            media: MediaDecl::JsonInlineContent(config_reload_request_content),
+            media: MediaDecl::ContentInline(config_reload_request_content),
         }),
         responses: &[
             RespDecl {
