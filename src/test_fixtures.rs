@@ -25,23 +25,72 @@ pub(crate) fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// 建一个唯一临时目录并返回其路径（`cmc{tag}{pid}_{nanos}`）。
+/// 临时目录守卫：创建即 `0700`（`mkdtemp`，**不受 `umask` 影响**），`drop` 时递归删除。
 ///
-/// 名字里必须带 pid + 纳秒：多个用例在同进程内并发取临时目录，少这一层就会互相
-/// 覆盖——`cm_ctl` 的 `lock` / `port_pool` 用例依赖该唯一性（#1241：此前 13 份副本）。
+/// 对外 `Deref<Target = Path>`：`tmp.join("x")` / `f(&tmp)` / `tmp.display()` 这些既有
+/// 写法都不必改（deref coercion 会把 `&TempDir` 转成 `&Path`）。
+///
+/// 换掉原先「手搓目录名 + `create_dir_all`」的三个理由：
+///
+/// 1. **权限受 `umask` 影响**：`umask 002` 的机器（Debian/Ubuntu 的 `adduser` 默认就给 002）
+///    上得到 `0775`，会被 `check_private_file` 的父目录写位校验拒绝加载，实测 38 个用例红；
+/// 2. **唯一性靠 `pid + 纳秒`** 仍可能碰撞，`mkdtemp` 自带重试；
+/// 3. **从不删除**：每跑一次测试在 `/tmp` 里堆一批（实测 57 个残留）。
 #[cfg(feature = "server")]
 #[must_use]
-pub(crate) fn tempdir(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!(
-        "cmc{tag}{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::create_dir_all(&p).expect("建临时目录");
-    p
+pub(crate) struct TempDir {
+    path: PathBuf,
+    /// 只为 `drop` 清理而持有；不要直接读。
+    _guard: tempfile::TempDir,
+}
+
+#[cfg(feature = "server")]
+impl std::ops::Deref for TempDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+#[cfg(feature = "server")]
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// 建一个 `0700` 的唯一临时目录（`tag` 只用作目录名前缀，便于排查时认领）。
+///
+/// `#[must_use]` 已在 [`TempDir`] 上，故此处不再重复（`clippy::double_must_use`）。
+#[cfg(feature = "server")]
+pub(crate) fn tempdir(tag: &str) -> TempDir {
+    let prefix = format!("cmc{tag}-");
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(&prefix);
+    // **必须显式给 mode**：`tempfile::Builder` 的 `permissions` 默认是 `None`，
+    // 此时它走 `DirBuilder` 的 `0o777 & ~umask`——`umask 002` 的机器上得到 `0775`，
+    // 于是 `check_private_file` 的父目录写位校验会拒绝加载（实测 38 个用例红）。
+    // 「用 tempfile 就自动 0700」是错的假设，这条注释就是防它再犯。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let guard = builder.tempdir().expect("建临时目录");
+    TempDir {
+        path: guard.path().to_path_buf(),
+        _guard: guard,
+    }
+}
+
+/// 建目录并收紧到 `0700`（**不受 `umask` 影响**）。
+///
+/// 生产侧对应 `cm_xdg::ensure_dir_0700`。测试里造「放 `instances.toml` / `profiles.toml`
+/// 的目录」时必须用它：`create_dir_all` 在 `umask 002` 下得到 `0775`，会被
+/// `check_private_file` 的父目录写位校验拒绝（`instances_file_insecure`）。
+#[cfg(feature = "server")]
+pub(crate) fn mkdir_private(path: impl AsRef<Path>) -> std::io::Result<()> {
+    crate::cm_xdg::ensure_dir_0700(path.as_ref())
 }
 
 /// 金样断言的上下文串：`<path>:<1-based 行号> (<id>)`。

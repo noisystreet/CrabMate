@@ -39,13 +39,20 @@ impl CtlPaths {
     }
 
     /// 测试用：把状态根指向给定目录（字段私有，故由本模块提供构造器）。
+    ///
+    /// 顺带把 `config_dir` 以 `0700` 建出来：测试要往里面放 `instances.toml` /
+    /// `profiles.toml`，而 `check_private_file` 会校验父目录写位——`umask 002` 的
+    /// 机器上 `create_dir_all` 得到 `0775` 就会被拒。这里建好之后，测试里再
+    /// `create_dir_all` 同一路径只是幂等 no-op，不会把权限改回宽松。
     #[cfg(test)]
     pub fn for_test(root: &Path) -> Self {
-        Self {
+        let out = Self {
             state_dir: root.to_path_buf(),
             config_dir: root.join("config"),
             runtime_dir: None,
-        }
+        };
+        let _ = crate::cm_xdg::ensure_dir_0700(&out.config_dir);
+        out
     }
 
     /// 声明文件路径：`$XDG_CONFIG_HOME/crabmate/instances.toml`。

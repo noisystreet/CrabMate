@@ -423,7 +423,7 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
+        crate::test_fixtures::mkdir_private(&dir).expect("建临时目录");
         let instances = dir.join("instances.toml");
         std::fs::write(
             &instances,
@@ -616,7 +616,7 @@ mod tests {
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        std::fs::create_dir_all(&dir).expect("建临时目录");
+        crate::test_fixtures::mkdir_private(&dir).expect("建临时目录");
         let instances = dir.join("instances.toml");
         std::fs::write(&instances, "[instances.a]\n").expect("写声明");
         std::fs::set_permissions(&instances, std::fs::Permissions::from_mode(0o600))
