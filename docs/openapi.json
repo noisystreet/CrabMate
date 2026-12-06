@@ -492,6 +492,7 @@
             "additionalProperties": true,
             "default": null,
             "description": "键为题目的 `id`，值为字符串（或 JSON 数字/布尔，服务端会规范为字符串）。",
+            "nullable": true,
             "type": "object"
           },
           "questionnaire_id": {

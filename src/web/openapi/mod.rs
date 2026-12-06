@@ -232,6 +232,43 @@ mod tests {
         );
     }
 
+    /// `default: null` 必须配 `nullable: true`。
+    ///
+    /// OAS 3.0 要求 `default` **符合同级 `type`**：`{"type":"object","default":null}` 会被
+    /// `openapi-spec-validator` 判整份文档 INVALID（这条规则由 CI 的
+    /// `scripts/check-openapi-spec.sh` 兜底，但该门禁需要装 python 依赖；这里用 Rust 侧
+    /// 的同义断言让本地 `cargo test` 也能立刻发现）。
+    #[test]
+    fn null_default_is_always_nullable() {
+        fn collect(node: &Value, path: &str, out: &mut Vec<String>) {
+            match node {
+                Value::Object(map) => {
+                    if matches!(map.get("default"), Some(Value::Null))
+                        && map.get("nullable").and_then(Value::as_bool) != Some(true)
+                    {
+                        out.push(path.to_string());
+                    }
+                    for (key, value) in map {
+                        collect(value, &format!("{path}/{key}"), out);
+                    }
+                }
+                Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        collect(item, &format!("{path}[{index}]"), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let spec = build_openapi_spec();
+        let mut offenders = Vec::new();
+        collect(&spec, "", &mut offenders);
+        assert!(
+            offenders.is_empty(),
+            "`default: null` 却缺 `nullable: true`（OAS 3.0 判非法）：{offenders:?}"
+        );
+    }
+
     /// 每个响应都声明 `x-request-id`（全站中间件注入）。
     ///
     /// `Retry-After` 只出现在**挂了限流中间件**的端点的 429 上：`/chat`、`/chat/stream`。

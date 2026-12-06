@@ -12,6 +12,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **OpenAPI 规范级门禁：`scripts/check-openapi-spec.sh`（接入即抓到一处真实 INVALID）。** 自写断言
+  （`cargo test --lib openapi`）只覆盖我们想到的不变量，**「这份文档作为 OAS 3.0 是否合法」没人穷举**
+  ——用 `openapi-spec-validator`（版本固定 `0.9.0`，临时 venv 安装）校验提交进库的
+  `docs/openapi.json`（该文件已被快照测试钉死等于 `build_openapi_spec()` 的输出，所以等价于校验
+  运行期产物，且不必先编译 crate）。挂进 `client-contract` CI job（经 `scripts/check-client-contract.sh`）。
+  **首次运行就判整份文档 INVALID**：`ClarifyQuestionnaireAnswersBody.answers` 是
+  `#[serde(default)] serde_json::Value`，schemars 写 `default: null`，而 `schema_with` 给的是
+  `type: object`——OAS 3.0 要求 `default` 符合同级 `type`。已在适配层修掉
+  （`adapt_null_default`：`default: null` 且无 `nullable` 时补 `nullable: true`，`Value::default()`
+  本就是 `Null`，所以语义正确），并补两条 Rust 侧断言：
+  `cm_api_contract::openapi::tests::null_default_gains_nullable` /
+  `non_null_default_is_left_alone`、`web::openapi::tests::null_default_is_always_nullable`
+  （本地 `cargo test` 即可发现，不必装 python 依赖）。顺带新增 `.gitattributes`
+  把 `docs/openapi.json` 标为 `linguist-generated`：GitHub PR 视图默认折叠该文件的 diff，
+  **不改变任何 git 行为**。
 - **In-process rate limiting for `POST /chat` and `POST /chat/stream` (#1153).** Optional token bucket
   (default **off**, `web_chat_rate_limit_per_minute = 0`) applied **after auth and before body parsing**,
   keyed by client IP (`web_chat_rate_limit_key = "ip"`, default; when
