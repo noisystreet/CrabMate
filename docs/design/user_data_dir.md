@@ -42,20 +42,29 @@
 
 ## 3. 目录布局
 
-根目录解析（Rust 单点，三端共用）：
-
-```text
-CM_CRABMATE_USER_DATA_DIR  → 若设置且非空，使用该路径
-否则 XDG_DATA_HOME/crabmate → Linux 通常为 ~/.local/share/crabmate
-```
-
-并列的 XDG 根（实现见 **`crabmate-config::xdg`** / **`user_config_xdg`**）：
+五个根统一由 **`src/cm_xdg.rs`** 解析（单点；`cm_config::xdg` 与 `user_data::path` 已改为转发层）：
 
 | 用途 | 默认 | 覆盖 |
 |------|------|------|
 | 配置 | `$XDG_CONFIG_HOME/crabmate` | `CM_CRABMATE_CONFIG_DIR` |
 | 缓存 | `$XDG_CACHE_HOME/crabmate`（含 `fastembed/`） | `CM_CRABMATE_CACHE_DIR` |
-| 数据 | `$XDG_DATA_HOME/crabmate`（本设计） | `CM_CRABMATE_USER_DATA_DIR` |
+| 数据 | `$XDG_DATA_HOME/crabmate` | `CM_CRABMATE_DATA_DIR`（旧名 `…_USER_DATA_DIR` 仍认） |
+| 状态 | `$XDG_STATE_HOME/crabmate`（ctl 实例目录与日志） | `CM_CRABMATE_STATE_DIR` |
+| 运行时 | `$XDG_RUNTIME_DIR/crabmate`（ctl socket） | `CM_CRABMATE_RUNTIME_DIR` |
+
+两条 **spec 边界**（收敛前三个模块各写一份时都没做）：
+
+- **绝对路径**：`XDG_*` / `CM_*` 里出现相对路径时**视为未设置**并 `warn` 一次。否则 ctl 起的
+  serve（cwd 是实例专属目录）会在每个实例下各建一套目录，表现为「配置没生效」。
+- **空串**等于未设置，并顺带 `trim`（手写 `export` 常带尾随空格）。
+
+`HOME` 缺失时：serve / doctor 退到 cwd 相对路径并 `warn`（容器里宁可降级也别直接失败）；
+**ctl 侧仍然硬失败**（`no_home`）——它的实例目录必须绝对可定位。
+
+目录一律以 **`0700`** 创建并收紧（含已存在的），**实现单点** `cm_xdg::ensure_dir_0700`：
+ctl 的 `create_dir_0700`、user_data 的 `ensure_tree` / `restrict_dir`、cache 子目录都走它
+（已存在但收紧失败只 `warn`，不阻断启动）。`instances.toml` / `profiles.toml` 的 `0600`
+只保护文件内容，父目录若可写就能 unlink 后重建，故 `check_private_file` 同时校验父目录写位。
 
 ```text
 ~/.local/share/crabmate/

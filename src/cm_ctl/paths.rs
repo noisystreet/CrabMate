@@ -24,24 +24,17 @@ pub struct CtlPaths {
 impl CtlPaths {
     /// 按 XDG 规范解析；缺失时回退 `$HOME` 下的约定路径。
     pub fn resolve() -> Result<Self, CtlError> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        // 只校验**存在性**：路径解析统一交给 `cm_xdg`（否则就是第四份实现）。
+        // 保留 `no_home` 的必要性：ctl 的实例目录（子进程 cwd、会话库、日志）必须
+        // 绝对可定位，不能像 serve / doctor 那样容忍退到相对 cwd。
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
             .ok_or_else(|| CtlError::general("no_home", "无法确定 HOME：请设置环境变量 HOME"))?;
 
-        let state_dir = xdg_dir("XDG_STATE_HOME")
-            .map(|d| d.join("crabmate"))
-            .unwrap_or_else(|| home.join(".local").join("state").join("crabmate"));
-
-        let config_dir = xdg_dir("XDG_CONFIG_HOME")
-            .map(|d| d.join("crabmate"))
-            .unwrap_or_else(|| home.join(".config").join("crabmate"));
-
-        let runtime_dir = xdg_dir("XDG_RUNTIME_DIR").map(|d| d.join("crabmate"));
-
         Ok(Self {
-            state_dir,
-            config_dir,
-            runtime_dir,
+            state_dir: crate::cm_xdg::state_dir(),
+            config_dir: crate::cm_xdg::config_dir(),
+            runtime_dir: crate::cm_xdg::runtime_dir(),
         })
     }
 
@@ -156,38 +149,29 @@ impl CtlPaths {
     }
 }
 
-fn xdg_dir(var: &str) -> Option<PathBuf> {
-    let v = std::env::var_os(var)?;
-    let p = PathBuf::from(v);
-    if p.as_os_str().is_empty() {
-        None
-    } else {
-        Some(p)
-    }
-}
-
+/// 建目录并收紧到 `0700`；**已存在时同样收紧**（不只新建）。
+///
+/// 「已存在也收紧」是刻意的：`~/.config/crabmate` 历史上是 `0775`，而它里面放着
+/// `instances.toml` / `profiles.toml`——目录可写等于 `0600` 形同虚设。
 pub(super) fn create_dir_0700(path: &Path) -> Result<(), CtlError> {
-    if path.is_dir() {
-        return Ok(());
-    }
-    fs::create_dir_all(path).map_err(|e| {
-        CtlError::general(
+    match crate::cm_xdg::ensure_dir_0700(path) {
+        Ok(()) => Ok(()),
+        // 目录已存在、只是收紧失败（如属主是别的用户/只读挂载）：**不阻断启动**。
+        // 旧行为是「存在即跳过」，收紧失败从「能起」变成「起不来」是不该有的回归；
+        // 真正的把关在 `check_private_file` —— 它会明确拒绝从可写父目录加载声明文件。
+        Err(e) if path.is_dir() => {
+            log::warn!(
+                target: "crabmate::ctl",
+                "无法把目录收紧到 0700（已存在，继续启动）：{}：{e}",
+                path.display()
+            );
+            Ok(())
+        }
+        Err(e) => Err(CtlError::general(
             "state_dir_unwritable",
-            format!("创建目录失败 {}：{e}", path.display()),
-        )
-    })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(0o700);
-        fs::set_permissions(path, perms).map_err(|e| {
-            CtlError::general(
-                "state_dir_unwritable",
-                format!("设置目录权限 0700 失败 {}：{e}", path.display()),
-            )
-        })?;
+            format!("创建目录失败（要求 0700）{}：{e}", path.display()),
+        )),
     }
-    Ok(())
 }
 
 /// 私有文件闸门：仅本人可读写（`0600` 或更严）且属主是当前用户。
@@ -220,6 +204,31 @@ pub fn check_private_file(
                  请执行 `chmod 600 {}` 后重试",
                 path.display(),
                 path.display()
+            ),
+        ));
+    }
+
+    // 父目录同样不能有 group/other 写位：`0600` 只保护文件内容，挡不住
+    // 「unlink 后重建」——而删除权限由**父目录**的写位决定。`~/.config/crabmate`
+    // 历史上曾是 `0775`，这条检查就是为它加的（否则上面那段 0600 论证是假的）。
+    //
+    // 读不到父目录元数据时**跳过**（fail-open），与下面 `/proc/self` 的处理保持一致：
+    // 这道闸要拦的是「权限配错了却以为安全」，不是在 procfs / 网络挂载等 stat 不可靠的
+    // 环境里把启动判死；何况父目录真不可读时，攻击者同样难以在其中 unlink/rename。
+    let writable_parent = path
+        .parent()
+        .and_then(|p| fs::metadata(p).ok().map(|m| (p, m.mode() & 0o777)))
+        .filter(|(_, mode)| mode & 0o022 != 0);
+    if let Some((parent, pmode)) = writable_parent {
+        return Err(CtlError::general(
+            insecure_code,
+            format!(
+                "拒绝加载{what} {}：父目录 {} 权限 {pmode:03o} 允许组/其他用户写入。\n\
+                 0600 只约束文件本身——父目录可写意味着该文件可被 unlink 后重建，文件权限形同虚设。\n\
+                 请执行 `chmod 700 {}` 后重试",
+                path.display(),
+                parent.display(),
+                parent.display()
             ),
         ));
     }
@@ -354,5 +363,39 @@ mod tests {
         );
         assert_eq!(paths.instance_home("a"), PathBuf::from("/s/instances/a"));
         assert_eq!(paths.log_path("a"), PathBuf::from("/s/instances/a.log"));
+    }
+
+    /// 父目录 group/other 可写 ⇒ 拒载：`0600` 挡不住 unlink 后重建。
+    #[cfg(unix)]
+    #[test]
+    fn private_file_rejects_group_writable_parent() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("cfg");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).expect("chmod dir");
+        let f = dir.join("instances.toml");
+        std::fs::write(&f, "x").expect("write");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).expect("chmod file");
+
+        let err = check_private_file(&f, "声明文件", "insecure", "owner").expect_err("应拒载");
+        assert_eq!(err.error_code, "insecure");
+        let text = format!("{err}");
+        assert!(text.contains("父目录"), "错误应点明父目录：{text}");
+    }
+
+    /// 文件 `0600` + 父目录 `0700` 才通过（正例，避免只有反例）。
+    #[cfg(unix)]
+    #[test]
+    fn private_file_accepts_private_parent() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("cfg");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("chmod dir");
+        let f = dir.join("instances.toml");
+        std::fs::write(&f, "x").expect("write");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).expect("chmod file");
+        check_private_file(&f, "声明文件", "insecure", "owner").expect("应通过");
     }
 }

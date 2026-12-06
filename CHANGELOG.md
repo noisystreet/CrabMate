@@ -94,7 +94,32 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `background_job status`, and note that a long-lived job holds one `background_job_max_concurrent` slot
   until it is cancelled or hits TTL.
 
+### Changed
+
+- **XDG directory resolution is now a single implementation (`cm_xdg`) — relative paths are no longer
+  accepted.** Previously `cm_config::xdg`, `user_data::path` and `cm_ctl::paths` each resolved the same
+  variables with three different answers (three different `HOME`-missing behaviours, inconsistent `CM_*`
+  names). There is now one resolver for CONFIG / DATA / STATE / CACHE / RUNTIME plus `CM_CRABMATE_*_DIR`
+  overrides; the old modules are thin forwarding layers.
+  **Behaviour change:** a *relative* `CM_CRABMATE_*_DIR` / `XDG_*_HOME` used to be taken as cwd-relative
+  and is now treated as unset (with one `warn`), per the XDG spec — a ctl-spawned `serve` has its cwd in
+  the per-instance directory, so honouring relative paths silently created one config tree per instance.
+  Fix: use absolute paths. No data is lost, it just stays at the previous location.
+  `CM_CRABMATE_USER_DATA_DIR` is renamed to `CM_CRABMATE_DATA_DIR`; the old name is still recognised
+  (and warns).
+- **Directory mode tightening is unified on `cm_xdg::ensure_dir_0700`, including already-existing dirs.**
+  ctl's `create_dir_0700` and user_data's `ensure_tree` / `restrict_dir` were two implementations of the
+  same thing; they now share one. An existing directory that cannot be tightened (foreign owner,
+  read-only mount) only `warn`s instead of aborting startup — the old code skipped existing dirs
+  entirely, so "used to start, now refuses" would have been an unintended regression.
+
 ### Fixed
+
+- **`check_private_file` now also checks the parent directory's write bits
+  (`instances.toml` / `profiles.toml`).** A `0600` file does not survive `unlink` + recreate: removal is
+  governed by the *parent* directory's mode, so a group/other-writable parent made the 0600 argument
+  hollow. Loading is refused with an explicit `chmod 700` hint; unreadable parent metadata is skipped
+  (fail-open), matching the `/proc/self` handling in the same function.
 
 - **A workspace changed at runtime on a ctl-managed instance is now persisted and restored (#1183).**
   The declaration may omit `workspace` (the Client binds it after startup), and an instance may also be

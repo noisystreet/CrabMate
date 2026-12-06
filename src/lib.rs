@@ -125,6 +125,10 @@ pub(crate) mod cm_web_host;
 #[cfg(feature = "server")]
 #[doc(hidden)]
 pub mod cm_workflow;
+/// XDG Base Directory 统一解析：CONFIG / DATA / STATE / CACHE / RUNTIME 五个根的唯一实现
+/// （原先由 `cm_config::xdg` / `user_data::path` / `cm_ctl::paths` 各写一份）。
+#[cfg(feature = "server")]
+pub(crate) mod cm_xdg;
 #[cfg(feature = "server")]
 pub(crate) mod cmd_mate;
 #[cfg(feature = "server")]
