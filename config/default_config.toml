@@ -143,6 +143,12 @@ web_api_require_bearer = false
 # web_audit_log_write_tools = true
 # 为 true 时 client_ip 优先取 X-Forwarded-For 首跳（仅置于可信反向代理后）。CM_WEB_AUDIT_TRUST_X_FORWARDED_FOR
 # web_audit_trust_x_forwarded_for = false
+# /chat 与 /chat/stream 进程内限流（令牌桶）：每分钟补充的请求数；0 = 关闭（默认）。CM_WEB_CHAT_RATE_LIMIT_PER_MINUTE
+# web_chat_rate_limit_per_minute = 60
+# 允许的瞬时突发；0 = 同每分钟值。CM_WEB_CHAT_RATE_LIMIT_BURST
+# web_chat_rate_limit_burst = 10
+# 计数身份：ip（默认）| bearer（共享密钥指纹；未携带时回落 IP）。CM_WEB_CHAT_RATE_LIMIT_KEY
+# web_chat_rate_limit_key = "ip"
 # allow_insecure_no_auth_for_non_loopback = false
 # workspace_allowed_roots = []
 # Web 远程浏览器「项目池」：配置后用户可用项目名切换/新建子工作区（须同时配置非空 workspace_allowed_roots，见 docs/配置说明.md）

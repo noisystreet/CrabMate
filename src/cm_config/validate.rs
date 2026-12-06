@@ -266,6 +266,18 @@ fn u64_range_rows_a2() -> &'static [U64RangeRow] {
             86_400,
         ),
         (
+            "web_chat_rate_limit_per_minute",
+            |b| b.web_api.web_chat_rate_limit_per_minute,
+            0,
+            100_000,
+        ),
+        (
+            "web_chat_rate_limit_burst",
+            |b| b.web_api.web_chat_rate_limit_burst,
+            0,
+            100_000,
+        ),
+        (
             "chat_queue_max_concurrent",
             |b| b.chat_queues_cache.chat_queue_max_concurrent,
             1,

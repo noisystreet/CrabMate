@@ -73,15 +73,16 @@ pub use agent_role_spec::AgentRoleSpec;
 #[allow(unused_imports)]
 pub use types::{
     AgentConfig, AgentThinkingTraceConfig, AgentToolStatsConfig, AgentsMdConfigSection,
-    AutonomyConfig, ChatQueuesCacheConfig, CodebaseSemanticConfig, CommandExecConfig,
-    ContextBootstrapInjectConfig, ContextPipelineConfig, ConversationPersistenceConfig,
-    ExposeSecret, HttpFetchConfigSection, LlmConnectionConfig, LlmHttpAuthMode, LlmHttpRetryConfig,
-    LlmSamplingConfig, LlmVendorFlagsConfig, LongTermMemoryConfig, LongTermMemoryVectorBackend,
-    McpClientConfig, PerPlanPolicyConfig, PermissionConfig, RolesPromptsConfig, ScheduledAgentTask,
-    SessionUiConfig, SessionWorkspaceChangelistConfig, SkillsConfigSection,
-    SyncDefaultToolSandboxMode, SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig,
-    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig,
-    WebSearchConfigSection, WebSearchProvider, WorkspaceRootsConfig,
+    AutonomyConfig, ChatQueuesCacheConfig, ChatRateLimitKey, CodebaseSemanticConfig,
+    CommandExecConfig, ContextBootstrapInjectConfig, ContextPipelineConfig,
+    ConversationPersistenceConfig, ExposeSecret, HttpFetchConfigSection, LlmConnectionConfig,
+    LlmHttpAuthMode, LlmHttpRetryConfig, LlmSamplingConfig, LlmVendorFlagsConfig,
+    LongTermMemoryConfig, LongTermMemoryVectorBackend, McpClientConfig, PerPlanPolicyConfig,
+    PermissionConfig, RolesPromptsConfig, ScheduledAgentTask, SessionUiConfig,
+    SessionWorkspaceChangelistConfig, SkillsConfigSection, SyncDefaultToolSandboxMode,
+    SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig, ToolRegistryPolicyConfig,
+    ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig, WebSearchConfigSection,
+    WebSearchProvider, WorkspaceRootsConfig,
 };
 
 /// 进程内共享的 [`AgentConfig`]（`serve` / `repl` / `chat` / `bench`）；热重载时 `write` 更新，回合开始时 `read`+`clone` 得快照传入 `run_agent_turn`。

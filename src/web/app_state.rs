@@ -138,6 +138,8 @@ pub(crate) struct AppStateWebAux {
     /// `GET /status` tiktoken 新会话基线缓存（大工作区同步分词可达数十秒，见 `health_status`）。
     pub(crate) tiktoken_baseline_cache: Arc<std::sync::Mutex<Option<CachedTiktokenBaseline>>>,
     pub(crate) sse_stream_hub: Arc<SseStreamHub>,
+    /// `/chat`、`/chat/stream` 进程内限流状态（见 [`crate::web::chat_rate_limit`]）。
+    pub(crate) chat_rate_limiter: Arc<crate::web::chat_rate_limit::ChatRateLimiter>,
     pub(crate) process_handles: Arc<crate::process_handles::ProcessHandles>,
     pub(crate) async_chat_jobs: super::async_chat_job::AsyncChatJobsMap,
     /// 后台任务注册表（`run_command` 的 `async=true`）；启动时按 `[tool_registry]` 配置构建。

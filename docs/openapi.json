@@ -2171,6 +2171,16 @@
             },
             "description": "助手回复"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "进程内限流（RATE_LIMITED）"
+          },
           "4XX": {
             "content": {
               "application/json": {
@@ -2393,6 +2403,9 @@
               }
             },
             "description": "SSE 字节流"
+          },
+          "429": {
+            "description": "进程内限流（RATE_LIMITED；JSON 体，非 SSE）"
           },
           "4XX": {
             "description": "错误（部分场景仍为 SSE 控制面 `error` 事件）"

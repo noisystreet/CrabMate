@@ -51,6 +51,9 @@ pub(super) struct FinalizeTailScalars {
     pub(super) context_btw_summary_enabled: bool,
     pub(super) health_llm_models_probe: bool,
     pub(super) health_llm_models_probe_cache_secs: u64,
+    pub(super) web_chat_rate_limit_per_minute: u32,
+    pub(super) web_chat_rate_limit_burst: u32,
+    pub(super) web_chat_rate_limit_key: types::ChatRateLimitKey,
     pub(super) chat_queue_max_concurrent: usize,
     pub(super) chat_queue_max_pending: usize,
     pub(super) parallel_readonly_tools_max: usize,
@@ -474,6 +477,9 @@ struct TailSandboxWebScalars {
     web_audit_log_write_tools: bool,
     web_audit_trust_x_forwarded_for: bool,
     allow_insecure_no_auth_for_non_loopback: bool,
+    web_chat_rate_limit_per_minute: u32,
+    web_chat_rate_limit_burst: u32,
+    web_chat_rate_limit_key: types::ChatRateLimitKey,
 }
 
 fn derive_tail_sandbox_web_scalars(b: &ConfigBuilder) -> Result<TailSandboxWebScalars, String> {
@@ -539,6 +545,20 @@ fn derive_tail_sandbox_web_scalars(b: &ConfigBuilder) -> Result<TailSandboxWebSc
         .web_api
         .allow_insecure_no_auth_for_non_loopback
         .unwrap_or(false);
+    let web_chat_rate_limit_per_minute = b
+        .web_api
+        .web_chat_rate_limit_per_minute
+        .unwrap_or(0)
+        .min(100_000) as u32;
+    let web_chat_rate_limit_burst = b
+        .web_api
+        .web_chat_rate_limit_burst
+        .unwrap_or(0)
+        .min(100_000) as u32;
+    let web_chat_rate_limit_key = match b.web_api.web_chat_rate_limit_key.as_deref() {
+        Some(s) => types::ChatRateLimitKey::parse(s)?,
+        None => types::ChatRateLimitKey::default(),
+    };
     Ok(TailSandboxWebScalars {
         sync_default_tool_sandbox_mode,
         sync_default_tool_sandbox_docker_image,
@@ -551,6 +571,9 @@ fn derive_tail_sandbox_web_scalars(b: &ConfigBuilder) -> Result<TailSandboxWebSc
         web_audit_log_write_tools,
         web_audit_trust_x_forwarded_for,
         allow_insecure_no_auth_for_non_loopback,
+        web_chat_rate_limit_per_minute,
+        web_chat_rate_limit_burst,
+        web_chat_rate_limit_key,
     })
 }
 
@@ -733,6 +756,9 @@ fn assemble_finalize_tail_scalars(
         web_audit_log_write_tools: ssw.web_audit_log_write_tools,
         web_audit_trust_x_forwarded_for: ssw.web_audit_trust_x_forwarded_for,
         allow_insecure_no_auth_for_non_loopback: ssw.allow_insecure_no_auth_for_non_loopback,
+        web_chat_rate_limit_per_minute: ssw.web_chat_rate_limit_per_minute,
+        web_chat_rate_limit_burst: ssw.web_chat_rate_limit_burst,
+        web_chat_rate_limit_key: ssw.web_chat_rate_limit_key,
         conversation_store_sqlite_path: sin.conversation_store_sqlite_path,
         conversation_store_ttl_secs: sin.conversation_store_ttl_secs,
         conversation_store_max_entries: sin.conversation_store_max_entries,

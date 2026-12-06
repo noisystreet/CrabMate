@@ -34,6 +34,13 @@ pub(crate) struct ConfigReloadFacet {
     pub(crate) config_path_for_reload: Option<String>,
 }
 
+/// `/chat`、`/chat/stream` 限流中间件：共享配置 + 进程内令牌桶。
+#[derive(Clone)]
+pub(crate) struct ChatRateLimitFacet {
+    pub(crate) cfg: SharedAgentConfig,
+    pub(crate) limiter: Arc<crate::web::chat_rate_limit::ChatRateLimiter>,
+}
+
 /// `POST /upload` / `POST /uploads/delete` / `GET /uploads/{filename}`：当前附图目录。
 #[derive(Clone)]
 pub(crate) struct UploadsFacet {
@@ -338,6 +345,15 @@ impl FromRef<Arc<AppState>> for ConfigReloadFacet {
         Self {
             cfg: Arc::clone(&state.http.cfg),
             config_path_for_reload: state.http.config_path_for_reload.clone(),
+        }
+    }
+}
+
+impl FromRef<Arc<AppState>> for ChatRateLimitFacet {
+    fn from_ref(state: &Arc<AppState>) -> Self {
+        Self {
+            cfg: Arc::clone(&state.http.cfg),
+            limiter: Arc::clone(&state.aux.chat_rate_limiter),
         }
     }
 }

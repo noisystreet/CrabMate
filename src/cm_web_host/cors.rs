@@ -11,8 +11,12 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 /// 跨 Origin 时须暴露给 JS 的响应头（与前端 `chat_stream` / 排障契约对齐）。
 ///
 /// 未列入 `Access-Control-Expose-Headers` 时，浏览器会隐藏这些头，导致会话绑定与断线重连失效。
-pub const CORS_EXPOSE_RESPONSE_HEADERS: &[&str] =
-    &["x-conversation-id", "x-stream-job-id", "x-request-id"];
+pub const CORS_EXPOSE_RESPONSE_HEADERS: &[&str] = &[
+    "x-conversation-id",
+    "x-stream-job-id",
+    "x-request-id",
+    "retry-after",
+];
 
 /// 将配置中的 Origin 字符串解析为合法 `HeaderValue`（trim；非法/空跳过）。
 pub fn parse_cors_origin_header_values(allowed_origins: &[String]) -> Vec<HeaderValue> {
@@ -94,6 +98,7 @@ mod tests {
         assert!(CORS_EXPOSE_RESPONSE_HEADERS.contains(&"x-conversation-id"));
         assert!(CORS_EXPOSE_RESPONSE_HEADERS.contains(&"x-stream-job-id"));
         assert!(CORS_EXPOSE_RESPONSE_HEADERS.contains(&"x-request-id"));
+        assert!(CORS_EXPOSE_RESPONSE_HEADERS.contains(&"retry-after"));
         for name in CORS_EXPOSE_RESPONSE_HEADERS {
             assert!(
                 HeaderName::from_static(name).as_str() == *name,

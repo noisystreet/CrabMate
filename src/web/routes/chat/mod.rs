@@ -17,12 +17,20 @@ use crate::web::chat_handlers::{
     get_upload_file_handler, upload_handler,
 };
 
-pub(crate) fn router() -> Router<Arc<AppState>> {
+/// 需要挂进程内限流层的两条回合入口（`/chat`、`/chat/stream`）。
+///
+/// 由 [`crate::web::server::build_app`] 单独 `route_layer` 限流中间件后再 merge；
+/// 其余 chat 路由见 [`router`]。
+pub(crate) fn rate_limited_router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/chat", post(chat_handler))
+        .route("/chat/stream", post(chat_stream_handler))
+}
+
+pub(crate) fn router() -> Router<Arc<AppState>> {
+    Router::new()
         .route("/chat/async", post(chat_async_handler))
         .route("/chat/jobs/{job_id}", get(chat_job_status_handler))
-        .route("/chat/stream", post(chat_stream_handler))
         .route(
             "/chat/stream/{job_id}/cancel",
             post(chat_stream_cancel_handler),
