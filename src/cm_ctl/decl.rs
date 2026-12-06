@@ -29,9 +29,9 @@ use super::paths;
 /// `add` 的入参：字段面与 socket 的 `AddRequest` 逐字一致。
 pub(crate) struct AddSpec {
     pub name: String,
-    /// 写进声明的工作区。与 socket 一样**必填**：交互式入口不放行「待绑定」，
-    /// 那条路径属于无人值守的声明文件（见 `crabmatectl start <name>` 的 `missing_workspace`）。
-    pub workspace: String,
+    /// 写进声明的工作区。`None` = **待绑定**（与声明文件里省略该键同形）：
+    /// 实例照常收敛，等 client 连上后经 `POST /workspace` 绑定（#1577、#1183）。
+    pub workspace: Option<String>,
     pub profile: Option<String>,
     pub port: Option<u16>,
     pub enabled: bool,
@@ -43,6 +43,11 @@ pub(crate) struct AddOutcome {
     pub name: String,
     /// `false` = 已在声明中，**未改动**（幂等；覆盖会悄悄丢掉手工写的 `env`）。
     pub created: bool,
+    /// 写进声明的这一条**省略了 workspace**（= 待绑定，#1577）。
+    ///
+    /// 由 [`add`] 自己从入参推出，而不是让渲染方拿 `--workspace` 有没有给去猜 ——
+    /// 那是同一条事实的第二份来源，迟早与真正写进声明的内容不一致。
+    pub pending_workspace: bool,
 }
 
 impl AddOutcome {
@@ -90,7 +95,7 @@ impl ToggleOutcome {
 pub(crate) fn add(path: &Path, spec: AddSpec) -> Result<AddOutcome, CtlError> {
     paths::validate_name(&spec.name)?;
     let decl = Declaration {
-        workspace: Some(spec.workspace),
+        workspace: spec.workspace,
         // 控制面与 CLI 都不接受 `config`：否则就成了「按任意路径加载配置」的入口。
         config: None,
         profile: spec.profile,
@@ -102,6 +107,8 @@ pub(crate) fn add(path: &Path, spec: AddSpec) -> Result<AddOutcome, CtlError> {
         env_file: None,
     };
     reject_bad_workspace(&decl)?;
+    // 同一条事实只算一次：写进声明的是不是「省略 workspace」由这里决定，渲染方只消费结果。
+    let pending_workspace = decl.workspace.is_none();
     if instances::load_optional(path)?
         .instances
         .contains_key(&spec.name)
@@ -109,12 +116,14 @@ pub(crate) fn add(path: &Path, spec: AddSpec) -> Result<AddOutcome, CtlError> {
         return Ok(AddOutcome {
             name: spec.name,
             created: false,
+            pending_workspace,
         });
     }
     instances::upsert(path, &spec.name, decl)?;
     Ok(AddOutcome {
         name: spec.name,
         created: true,
+        pending_workspace,
     })
 }
 
@@ -264,7 +273,18 @@ mod tests {
     fn spec(name: &str, ws: &Path) -> AddSpec {
         AddSpec {
             name: name.to_string(),
-            workspace: ws.display().to_string(),
+            workspace: Some(ws.display().to_string()),
+            profile: None,
+            port: None,
+            enabled: true,
+        }
+    }
+
+    /// 同样的入参，但**省略工作区**（待绑定，#1577）。
+    fn pending_spec(name: &str) -> AddSpec {
+        AddSpec {
+            name: name.to_string(),
+            workspace: None,
             profile: None,
             port: None,
             enabled: true,
@@ -358,6 +378,40 @@ mod tests {
         std::fs::create_dir_all(&ws).expect("建 workspace");
         let err = add(&path, spec("../evil", &ws)).expect_err("非法实例名应拒绝");
         assert_eq!(err.error_code, "bad_name");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 省略工作区 = 待绑定（#1577）：`add` 不填 `workspace` 是一条**合法**声明，
+    /// 实例收敛起来后等 client 经 `POST /workspace` 绑定。
+    #[test]
+    fn add_without_workspace_creates_pending_declaration() {
+        let dir = tempdir("add_pending");
+        let path = decl_path(&dir);
+
+        let out = add(&path, pending_spec("a")).expect("省略 workspace 应可新增");
+        assert!(out.created);
+        assert!(
+            out.pending_workspace,
+            "省略 workspace 时结果必须标记待绑定（渲染方据此提示用户）"
+        );
+
+        // 对照：给了 workspace 的声明不得被标成待绑定
+        let other = add(&path, spec("b", &dir)).expect("带 workspace 应可新增");
+        assert!(other.created);
+        assert!(!other.pending_workspace, "给了 workspace 就不是待绑定");
+
+        // 走一遍真实的 TOML 往返：省略键必须读回 `None`，而不是空串或默认目录
+        let file = instances::load(&path).expect("待绑定声明也必须能加载");
+        let d = file.instances.get("a").expect("应有 a");
+        assert!(
+            d.workspace.is_none(),
+            "省略 workspace 必须落成「缺省该键」，写成空串会被 validate 拒"
+        );
+        assert!(
+            d.workspace_path().expect("解析不应报错").is_none(),
+            "待绑定必须解析成 None，不能借默认目录伪装成已绑定"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -456,7 +510,7 @@ mod tests {
             &ctx,
             &AddCmd {
                 name: "a".to_string(),
-                workspace: ws.display().to_string(),
+                workspace: Some(ws.display().to_string()),
                 profile: Some("readonly-audit".to_string()),
                 port: Some(9123),
                 enabled: None,

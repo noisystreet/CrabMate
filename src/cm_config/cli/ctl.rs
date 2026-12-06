@@ -139,7 +139,10 @@ pub struct StartCmd {
     #[arg(long)]
     pub all: bool,
 
-    /// 声明文件路径（默认 `$XDG_CONFIG_HOME/crabmate/instances.toml`；仅 `--all` 使用）
+    /// 声明文件路径（默认 `$XDG_CONFIG_HOME/crabmate/instances.toml`）
+    ///
+    /// `--all` 用它批量启动；单实例 `start` 也用它判断「该实例是否省略了 workspace」，
+    /// 省略时允许以待绑定态启动（#1577）。
     #[arg(long = "instances-file", value_name = "FILE")]
     pub instances_file: Option<String>,
 
@@ -301,12 +304,13 @@ pub struct AddCmd {
     /// 实例名
     pub name: String,
 
-    /// 写进声明的工作区路径（必须存在且是目录）
+    /// 写进声明的工作区路径（给了就必须存在且是目录）
     ///
-    /// 与 socket 控制面同一字段面：**必填**。要「先起来、等 client 绑定工作区」的
-    /// 待绑定实例，请手写声明并省略 `workspace` 键（那是无人值守路径）。
+    /// **省略 = 工作区待绑定**：实例照常创建与启动，等 client 连上后经
+    /// `POST /workspace` 设置；在此之前工具调用返回 `WORKSPACE_NOT_SET`（#1577）。
+    /// 与 socket 控制面同一字段面。
     #[arg(long, value_name = "PATH")]
-    pub workspace: String,
+    pub workspace: Option<String>,
 
     /// 引用 `profiles.toml` 的预设名
     #[arg(long, value_name = "NAME")]
@@ -385,7 +389,7 @@ pub const SUBCOMMAND_NAMES: &[&str] = &[
     long_about = None
 )]
 pub struct CtlCli {
-    /// 实例 workspace 路径（`start` / `run` 必填；其余子命令忽略）
+    /// 实例 workspace 路径（`run` 必填；`start` 在声明里省略 workspace 时可省；其余子命令忽略）
     #[arg(long, global = true, value_name = "PATH")]
     pub workspace: Option<String>,
 
@@ -456,5 +460,27 @@ mod tests {
         let mut expected: Vec<String> = SUBCOMMAND_NAMES.iter().map(|s| s.to_string()).collect();
         expected.sort();
         assert_eq!(actual, expected);
+    }
+
+    /// `--workspace` 在 `add` 上必须**可选**（省略 = 待绑定，#1577）：
+    /// 定义若退回必填，这条会先红，而不是等运行时才发现「只 add 一下」做不到。
+    #[test]
+    fn add_workspace_is_optional() {
+        let cli =
+            CtlCli::try_parse_from(["crabmatectl", "add", "a"]).expect("省略 --workspace 应可解析");
+        let CtlSubCmd::Add(c) = cli.sub else {
+            panic!("应解析成 add");
+        };
+        assert!(
+            c.workspace.is_none(),
+            "省略即待绑定：不得被 clap 填成空串，也不得回落成某个默认目录"
+        );
+
+        let cli = CtlCli::try_parse_from(["crabmatectl", "add", "a", "--workspace", "/tmp/ws"])
+            .expect("带 --workspace 仍应可解析");
+        let CtlSubCmd::Add(c) = cli.sub else {
+            panic!("应解析成 add");
+        };
+        assert_eq!(c.workspace.as_deref(), Some("/tmp/ws"));
     }
 }

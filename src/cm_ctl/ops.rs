@@ -910,3 +910,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ops_restart_tests.rs"]
 mod restart_tests;
+
+#[cfg(test)]
+#[path = "ops_up_tests.rs"]
+mod up_tests;

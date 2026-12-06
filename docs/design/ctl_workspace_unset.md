@@ -186,8 +186,11 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 1. `cm_internal/process_handles.rs` 的 `run_command_working_dir` 回落**不拒绝**：
   那里解析的是长期记忆库的**存储路径**（`run_command_working_dir/.crabmate/long_term_memory.db`），属服务自身数据落点，不是工具作用域。
   工具面 gate 只认 `workspace_is_set`。
-2. socket 控制面的 `add` **仍必填 `workspace`**（`cm_ctl/control.rs` 的 `AddRequest.workspace: String`）：client 知道目录才 `add`，使『声明带工作区』
-  与『待绑定』两种模式并存，且不影响既有调用方。
+2. ~~socket 控制面的 `add` **仍必填 `workspace`**~~（`cm_ctl/control.rs` 的 `AddRequest.workspace: String`）——
+  **已改判（#1577）**：`add`（CLI 与 socket）的 `workspace` 改为**可选**，省略即待绑定，与手写 `instances.toml`
+  省略该键同形。原理由「client 知道目录才 `add`」把「先建实例、连上后再绑定」这条流程挡在门外（只能手写 TOML），
+  而 §2 ④ 的担心不需要靠必填来解决：`crabmatectl run` 与「声明里**已写** workspace 时的 `start`」仍要求显式
+  `--workspace`，只有**声明省略** workspace 的实例才允许待绑定启动，且 `add` 输出会明说「工作区待绑定」。
 3. 错误码定为 **`WORKSPACE_NOT_SET`**（`cm_api_contract/error_codes.rs`），SSE 侧沿用既有的小写 `workspace_not_set`（[SSE 协议](../SSE协议.md)）。
 
 实现时确认的一条边界（本设计原未写明）：gate **只拦 `SyncDefault` 类工具**，出网类（`http_fetch` / `web_search` 等）

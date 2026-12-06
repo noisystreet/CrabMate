@@ -204,12 +204,14 @@ pub struct ListRequest {
     pub include_unmanaged: bool,
 }
 
-/// `{"op":"add",...}`：`workspace` 之外的字段都可省略。
+/// `{"op":"add",...}`：所有字段都可省略，`name` 除外。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddRequest {
     pub name: String,
-    pub workspace: String,
+    /// 工作区；**省略 = 待绑定**（#1577），实例起来后等 client 经 `POST /workspace` 设置。
+    #[serde(default)]
+    pub workspace: Option<String>,
     #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]

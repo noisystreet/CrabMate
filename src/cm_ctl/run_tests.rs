@@ -53,7 +53,8 @@ fn start(name: &str) -> Step {
 /// 既没给名字、也没给 `--all`：必须是用法错误，而不是「起了一个空名字的实例」。
 #[test]
 fn up_without_name_or_all_is_missing_name() {
-    let e = start_args(&cmd(None), None).expect_err("应报错");
+    let tmp = std::env::temp_dir();
+    let e = start_args(&ctx_at(&tmp), &cmd(None), None).expect_err("应报错");
     assert_eq!(e.error_code, "missing_name");
 }
 
@@ -310,6 +311,199 @@ fn restart_without_record_starts_from_declaration() {
     assert_eq!(
         e.error_code, "bad_workspace",
         "不该是 instance_not_found：{e:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+// ---- `start` 的待绑定工作区（#1577）----
+
+/// 写一份声明（`0600`）到 `dir/config/instances.toml`，返回路径。
+fn write_decl(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("config").join(instances::FILE_NAME);
+    std::fs::create_dir_all(path.parent().expect("父目录")).expect("建配置目录");
+    std::fs::write(&path, body).expect("写声明");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("0600");
+    path
+}
+
+/// 建一个临时 `Ctx` 与它的目录（各测试独立，互不干扰）。
+fn temp_ctx(tag: &str) -> (Ctx, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!(
+        "cm_ctl_{tag}_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(dir.join("config")).expect("建目录");
+    (ctx_at(&dir), dir)
+}
+
+/// 声明里省略 workspace ⇒ `start` 免 `--workspace`，以待绑定态启动。
+#[test]
+fn start_without_workspace_accepts_pending_declaration() {
+    let (ctx, dir) = temp_ctx("pending_start");
+    let decl = write_decl(&dir, "[instances.pending]\nport = 18080\n");
+    let mut c = cmd(Some("pending"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let args = start_args(&ctx, &c, None).expect("待绑定实例应允许省略 --workspace");
+    assert!(
+        args.workspace.is_none(),
+        "省略 workspace 的声明必须以待绑定态启动，不得代填任何占位目录"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 对照：声明**写了** workspace 时，人工 `start` 仍要显式 `--workspace`
+/// —— 声明不是人工启动的 workspace 来源，改了声明值不该悄悄换掉目录。
+#[test]
+fn start_without_workspace_still_requires_flag_when_declaration_has_one() {
+    let (ctx, dir) = temp_ctx("bound_start");
+    let decl = write_decl(&dir, "[instances.bound]\nworkspace = \"/tmp/nope-bound\"\n");
+    let mut c = cmd(Some("bound"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let e = start_args(&ctx, &c, None).expect_err("声明写了 workspace 时仍应要求 --workspace");
+    assert_eq!(e.error_code, "missing_workspace");
+    assert!(
+        e.message.contains("--workspace"),
+        "提示必须说清该给什么：{}",
+        e.message
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明不存在 / 读不出来时，判定只用于放宽 ⇒ 旧行为逐字不变（仍报 `missing_workspace`）。
+#[test]
+fn start_without_workspace_and_missing_declaration_keeps_old_error() {
+    let (ctx, dir) = temp_ctx("nodecl_start");
+    let mut c = cmd(Some("ghost"));
+    c.instances_file = Some(dir.join("config").join("absent.toml").display().to_string());
+
+    let e = start_args(&ctx, &c, None).expect_err("无声明时仍应要求 --workspace");
+    assert_eq!(e.error_code, "missing_workspace");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 显式 `--workspace` 永远优先：待绑定只放宽「省略」这一种情形。
+#[test]
+fn start_explicit_workspace_wins_over_pending_declaration() {
+    let (ctx, dir) = temp_ctx("explicit_start");
+    let decl = write_decl(&dir, "[instances.pending]\n");
+    let mut c = cmd(Some("pending"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let args = start_args(&ctx, &c, Some("/tmp/chosen")).expect("显式 workspace 应直接采用");
+    assert_eq!(args.workspace.as_deref(), Some("/tmp/chosen"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 待绑定实例此前被 client 绑定过 ⇒ `start` 沿用运行期绑定（`stop` → `start` 不丢目录）。
+///
+/// `restart` / `supervise` / `ls` 都读 `<state>/instances/<name>/.workspace-bound`
+/// （#1183 §2 ②）；`start` 若只看声明，用户一条 `stop` + `start` 就会退回待绑定。
+#[test]
+fn start_pending_declaration_reuses_runtime_binding() {
+    let (ctx, dir) = temp_ctx("bound_reuse");
+    let decl = write_decl(&dir, "[instances.pending]\n");
+    let mut c = cmd(Some("pending"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let home = ctx
+        .paths
+        .instance_home_checked("pending")
+        .expect("实例 home 路径");
+    std::fs::create_dir_all(&home).expect("建实例 home");
+    std::fs::write(
+        crate::cm_ctl::record::workspace_binding_path(&home),
+        serde_json::to_vec("/tmp/bound-ws").expect("序列化绑定值"),
+    )
+    .expect("写绑定文件");
+
+    let args = start_args(&ctx, &c, None).expect("应沿用运行期绑定");
+    assert_eq!(
+        args.workspace.as_deref(),
+        Some("/tmp/bound-ws"),
+        "stop → start 不得丢掉 client 选过的目录"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 空串绑定 = client 显式复位到默认目录：原样带出，由 `ops::resolve_workspace` 归一成待绑定
+/// （这里刻意不特判，否则与 `restart` 的口径就分叉了）。
+#[test]
+fn start_pending_declaration_passes_empty_binding_through() {
+    let (ctx, dir) = temp_ctx("empty_bind");
+    let decl = write_decl(&dir, "[instances.pending]\n");
+    let mut c = cmd(Some("pending"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let home = ctx
+        .paths
+        .instance_home_checked("pending")
+        .expect("实例 home 路径");
+    std::fs::create_dir_all(&home).expect("建实例 home");
+    std::fs::write(
+        crate::cm_ctl::record::workspace_binding_path(&home),
+        serde_json::to_vec("").expect("序列化空绑定"),
+    )
+    .expect("写绑定文件");
+
+    let args = start_args(&ctx, &c, None).expect("空串绑定应可带出");
+    assert_eq!(
+        args.workspace.as_deref(),
+        Some(""),
+        "空串是「显式复位」，不是「从未绑定」——归一交给 ops 层"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明文件不可读 ⇒ 仍报 `missing_workspace`，但**必须带上原因**：
+/// 否则用户只会看到「需要 --workspace」，永远想不到是 `chmod` 的问题。
+#[test]
+fn start_without_workspace_and_unreadable_declaration_reports_reason() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (ctx, dir) = temp_ctx("insecure_start");
+    let decl = write_decl(&dir, "[instances.pending]\n");
+    std::fs::set_permissions(&decl, std::fs::Permissions::from_mode(0o644)).expect("放宽文件权限");
+    let mut c = cmd(Some("pending"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let e = start_args(&ctx, &c, None).expect_err("声明不可读时仍应要求 --workspace");
+    assert_eq!(e.error_code, "missing_workspace");
+    assert!(
+        e.message.contains("声明文件当前不可用"),
+        "错误消息必须点出声明不可用：{}",
+        e.message
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明里没有该实例 ⇒ 提示先 `add`，而不是笼统的「需要 --workspace」。
+#[test]
+fn start_without_workspace_and_absent_instance_hints_add() {
+    let (ctx, dir) = temp_ctx("absent_start");
+    let decl = write_decl(&dir, "[instances.other]\nworkspace = \"/tmp/nope-other\"\n");
+    let mut c = cmd(Some("ghost"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let e = start_args(&ctx, &c, None).expect_err("声明里没有该实例时应要求 --workspace");
+    assert_eq!(e.error_code, "missing_workspace");
+    assert!(
+        e.message.contains("crabmatectl add"),
+        "应引导到 add：{}",
+        e.message
     );
 
     let _ = std::fs::remove_dir_all(&dir);

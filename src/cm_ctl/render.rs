@@ -359,11 +359,18 @@ fn human_bytes(n: u64) -> String {
 
 /// `add` 输出。
 ///
-/// 必须当场说清两件事：它写的是**声明**不是进程；重复 `add` 不动既有条目
-/// （覆盖会悄悄丢掉手工写的 `env`）。这两点是这条命令最容易误会的地方。
+/// 必须当场说清三件事：它写的是**声明**不是进程；重复 `add` 不动既有条目
+/// （覆盖会悄悄丢掉手工写的 `env`）；**省略 `--workspace` 时工作区是待绑定的**——不说
+/// 这句，用户会以为实例已有目录，直到第一次工具调用撞上 `WORKSPACE_NOT_SET`。
 pub fn decl_add(out: &decl::AddOutcome, path: &Path) {
     if out.created {
         println!("已在声明中新增实例 {}（{}）", out.name, path.display());
+        if out.pending_workspace {
+            println!(
+                "  工作区待绑定：client 连上后经 `POST /workspace` 设置路径；\
+                 在此之前工具调用返回 `WORKSPACE_NOT_SET`"
+            );
+        }
         println!(
             "  提示：只写了声明，进程还没起 —— 用 `crabmatectl start {}`，或让常驻 `supervise --watch` 收敛",
             out.name
