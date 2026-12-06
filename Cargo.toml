@@ -65,7 +65,7 @@ zip = { version = "9.0", default-features = false, features = ["deflate", "time"
 
 # HTTP / optional UI (feature-gated)
 axum = { version = "0.8", default-features = false }
-bollard = { version = "0.21", default-features = false }
+bollard = { version = "0.22", default-features = false }
 clap_mangen = { version = "0.3", default-features = false }
 fastembed = "7.0"
 rmcp = { version = "3.0", default-features = false }
