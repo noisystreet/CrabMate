@@ -2903,6 +2903,7 @@
   "paths": {
     "/chat": {
       "post": {
+        "operationId": "postChat",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2964,6 +2965,7 @@
     },
     "/chat/approval": {
       "post": {
+        "operationId": "postChatApproval",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3033,6 +3035,7 @@
     "/chat/async": {
       "post": {
         "description": "立即返回 job_id；执行与 POST /chat 相同 JSON 队列路径。状态仅存本进程内存，serve 重启丢失。需工具审批请用 POST /chat/stream。",
+        "operationId": "postChatAsync",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3084,6 +3087,7 @@
     },
     "/chat/branch": {
       "post": {
+        "operationId": "postChatBranch",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3162,6 +3166,7 @@
     },
     "/chat/jobs/{job_id}": {
       "get": {
+        "operationId": "getChatJobsByJobId",
         "parameters": [
           {
             "in": "path",
@@ -3205,6 +3210,7 @@
     "/chat/stream": {
       "post": {
         "description": "响应 `Content-Type: text/event-stream`；成功时响应头可含 `x-conversation-id`。事件载荷见 `docs/SSE协议.md`。",
+        "operationId": "postChatStream",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3254,6 +3260,7 @@
     "/chat/stream/{job_id}/cancel": {
       "post": {
         "description": "置位与 `x-stream-job-id` 相同的协作取消标志，并取消该回合发起的后台 `run_command` 任务。仅断开 SSE **不会**取消（以便 `stream_resume`）。任务已结束或不存在则 410 `STREAM_JOB_GONE`（与 `stream_resume` 同码）。",
+        "operationId": "postChatStreamByJobIdCancel",
         "parameters": [
           {
             "in": "path",
@@ -3313,6 +3320,7 @@
     },
     "/config/reload": {
       "post": {
+        "operationId": "postConfigReload",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3361,6 +3369,7 @@
     },
     "/config/session/conversation-store": {
       "post": {
+        "operationId": "postConfigSessionConversationStore",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3410,6 +3419,7 @@
     "/conversation/messages": {
       "get": {
         "description": "供 Web 刷新后与 `conversation_id` 对齐；不含长期记忆/变更集/首轮工作区画像注入；404 表示不存在或已过期。",
+        "operationId": "getConversationMessages",
         "parameters": [
           {
             "in": "query",
@@ -3488,6 +3498,7 @@
     "/conversation/state": {
       "post": {
         "description": "供 Client 在**空闲态**切换权限等级 / 会话模式 / 命名角色后立即落库：只改 `active_*` 意图列，不碰消息、不 bump revision（因此不会让进行中回合的落盘变成 CONVERSATION_CONFLICT）。三个字段至少给一个；未知取值 400；会话不存在 404（不做 upsert）。写入的是**意图**，生效仍按回合内的 min 链重算，故不构成提权通道。响应回带与 `GET /permission` 同一份 `PermissionView`。",
+        "operationId": "postConversationState",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3550,6 +3561,7 @@
     "/conversation/{conversation_id}": {
       "delete": {
         "description": "删除服务端会话记录；会话不存在或已过期同样返回 204。仅删服务端记录，Client 侧栏索引由其自行维护。",
+        "operationId": "deleteConversationByConversationId",
         "parameters": [
           {
             "description": "与 `/chat*` 的 `x-conversation-id` 同一命名空间；仅允许字母、数字、- _ . :，长度上限 128",
@@ -3585,6 +3597,7 @@
     },
     "/github/oauth/device/cancel": {
       "post": {
+        "operationId": "postGithubOauthDeviceCancel",
         "responses": {
           "204": {
             "description": "已取消"
@@ -3606,6 +3619,7 @@
     },
     "/github/oauth/device/logout": {
       "post": {
+        "operationId": "postGithubOauthDeviceLogout",
         "responses": {
           "204": {
             "description": "已清除 Cookie"
@@ -3627,6 +3641,7 @@
     },
     "/github/oauth/device/start": {
       "post": {
+        "operationId": "postGithubOauthDeviceStart",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3676,6 +3691,7 @@
     },
     "/github/oauth/device/status": {
       "get": {
+        "operationId": "getGithubOauthDeviceStatus",
         "parameters": [
           {
             "in": "header",
@@ -3717,6 +3733,7 @@
     },
     "/github/oauth/token/refresh": {
       "post": {
+        "operationId": "postGithubOauthTokenRefresh",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3768,6 +3785,7 @@
     },
     "/github/pr/current/checks": {
       "get": {
+        "operationId": "getGithubPrCurrentChecks",
         "responses": {
           "200": {
             "content": {
@@ -3796,6 +3814,7 @@
     },
     "/github/repo-context": {
       "get": {
+        "operationId": "getGithubRepoContext",
         "responses": {
           "200": {
             "content": {
@@ -3824,6 +3843,7 @@
     },
     "/health": {
       "get": {
+        "operationId": "getHealth",
         "responses": {
           "200": {
             "content": {
@@ -3845,6 +3865,7 @@
     "/memory/list": {
       "get": {
         "description": "scope 即 `conversation_id`；响应不含 embedding 与内部 source_role/source_kind。空 scope 返回 200 空列表。长期记忆未启用时 503 LONG_TERM_MEMORY_DISABLED（响应体含 enabled:false）。",
+        "operationId": "getMemoryList",
         "parameters": [
           {
             "description": "作用域；仅允许字母、数字、- _ . :，长度上限 128",
@@ -3960,6 +3981,7 @@
     "/memory/{id}": {
       "delete": {
         "description": "行不存在 / 已过期 / 不属于该 conversation_id 均返回 204（不泄露 id 是否存在）。",
+        "operationId": "deleteMemoryById",
         "parameters": [
           {
             "in": "path",
@@ -4007,6 +4029,7 @@
     },
     "/openapi.json": {
       "get": {
+        "operationId": "getOpenapiJson",
         "responses": {
           "200": {
             "content": {
@@ -4028,6 +4051,7 @@
     "/permission": {
       "get": {
         "description": "客户端等级选择器的数据源：`available` 是选项集（全部 ≤ 上限，并已扣除角色上限与会话模式钳制），`clamped_by` 与 `ceiling_source` 解释「为什么本机不能选 L4」。刻意不提供写上限的接口（设计 §16.3）。",
+        "operationId": "getPermission",
         "parameters": [
           {
             "description": "即将使用的命名角色 id（决定角色上限 max_permission_level）；省略时按默认角色计算，未知角色返回 400 INVALID_AGENT_ROLE",
@@ -4082,6 +4106,7 @@
     },
     "/skills": {
       "get": {
+        "operationId": "getSkills",
         "responses": {
           "200": {
             "content": {
@@ -4110,6 +4135,7 @@
     },
     "/status": {
       "get": {
+        "operationId": "getStatus",
         "parameters": [
           {
             "description": "为 shell 时返回 Web 壳层稳定子集 StatusShellView；省略则返回完整运行状态（StatusResponseBody）",
@@ -4151,6 +4177,7 @@
     },
     "/tasks": {
       "get": {
+        "operationId": "getTasks",
         "responses": {
           "200": {
             "content": {
@@ -4177,6 +4204,7 @@
         ]
       },
       "post": {
+        "operationId": "postTasks",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4216,6 +4244,7 @@
     "/tools": {
       "get": {
         "description": "只读投影；**绝不建立 MCP 会话**，MCP 源仅取已缓存会话快照与已配置 server。`counts` 为过滤后、分页前计数。每项另有 `available_at_level: bool`：是否在当前权限等级（进程默认档，经 `permission_level_max` 钳制）下可用——它与 `present` 是两条独立的轴（在场 ≠ 调得动），本端点**不**按等级过滤，等级选择器请用 `GET /permission`。",
+        "operationId": "getTools",
         "parameters": [
           {
             "description": "按来源过滤，可重复；取值 builtin / dynamic / mcp。非法取值 400 INVALID_TOOL_FILTER",
@@ -4410,6 +4439,7 @@
     },
     "/tools/jobs/{tool_job_id}": {
       "get": {
+        "operationId": "getToolsJobsByToolJobId",
         "parameters": [
           {
             "in": "path",
@@ -4466,6 +4496,7 @@
     },
     "/tools/jobs/{tool_job_id}/cancel": {
       "post": {
+        "operationId": "postToolsJobsByToolJobIdCancel",
         "parameters": [
           {
             "in": "path",
@@ -4525,6 +4556,7 @@
     },
     "/tools/jobs/{tool_job_id}/output": {
       "get": {
+        "operationId": "getToolsJobsByToolJobIdOutput",
         "parameters": [
           {
             "in": "path",
@@ -4592,6 +4624,7 @@
     },
     "/tools/plugins": {
       "get": {
+        "operationId": "getToolsPlugins",
         "responses": {
           "200": {
             "content": {
@@ -4632,6 +4665,7 @@
     "/tools/plugins/{file}": {
       "get": {
         "description": "返回该文件的 `parameters` / `args` / `pass_args_json` 与校验结果；不做写/删。`file` 仅允许 `[A-Za-z0-9_-]+\\.json`（显式拒绝分隔符与 `..`）。",
+        "operationId": "getToolsPluginsByFile",
         "parameters": [
           {
             "description": "插件文件名，须匹配 `[A-Za-z0-9_-]+\\.json`",
@@ -4723,6 +4757,7 @@
     },
     "/tools/{tool_name}": {
       "get": {
+        "operationId": "getToolsByToolName",
         "parameters": [
           {
             "in": "path",
@@ -4834,6 +4869,7 @@
     "/tools/{tool_name}/enabled": {
       "put": {
         "description": "幂等：始终写入显式 bool。写入后立即更新运行中配置，无需重启；重启/reload 亦生效。`tool_overrides.json` 仅解除精确禁用集；若该名仍被 `disabled_tool_prefixes` 命中，响应 `present:false` 且带 `absent_reason`（不谎报生效）。",
+        "operationId": "putToolsByToolNameEnabled",
         "parameters": [
           {
             "in": "path",
@@ -4919,6 +4955,7 @@
     },
     "/upload": {
       "post": {
+        "operationId": "postUpload",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -4973,6 +5010,7 @@
     },
     "/uploads/delete": {
       "post": {
+        "operationId": "postUploadsDelete",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5011,6 +5049,7 @@
     },
     "/uploads/{filename}": {
       "get": {
+        "operationId": "getUploadsByFilename",
         "parameters": [
           {
             "description": "单段文件名（与 POST /upload 返回的 /uploads/<filename> 一致）",
@@ -5129,6 +5168,7 @@
     },
     "/user-data/llm-overrides": {
       "get": {
+        "operationId": "getUserDataLlmOverrides",
         "responses": {
           "200": {
             "content": {
@@ -5155,6 +5195,7 @@
         ]
       },
       "put": {
+        "operationId": "putUserDataLlmOverrides",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5196,6 +5237,7 @@
     },
     "/user-data/mcp-servers": {
       "get": {
+        "operationId": "getUserDataMcpServers",
         "responses": {
           "200": {
             "content": {
@@ -5222,6 +5264,7 @@
         ]
       },
       "put": {
+        "operationId": "putUserDataMcpServers",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5273,6 +5316,7 @@
     },
     "/user-data/mcp-servers/import": {
       "post": {
+        "operationId": "postUserDataMcpServersImport",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5319,6 +5363,7 @@
     },
     "/user-data/mcp-servers/probe-all": {
       "post": {
+        "operationId": "postUserDataMcpServersProbeAll",
         "responses": {
           "200": {
             "content": {
@@ -5350,6 +5395,7 @@
     },
     "/user-data/mcp-servers/status": {
       "get": {
+        "operationId": "getUserDataMcpServersStatus",
         "responses": {
           "200": {
             "content": {
@@ -5378,6 +5424,7 @@
     },
     "/user-data/mcp-servers/{id}/probe": {
       "post": {
+        "operationId": "postUserDataMcpServersByIdProbe",
         "parameters": [
           {
             "in": "path",
@@ -5426,6 +5473,7 @@
     },
     "/user-data/mcp-servers/{id}/remote-auth": {
       "put": {
+        "operationId": "putUserDataMcpServersByIdRemoteAuth",
         "parameters": [
           {
             "in": "path",
@@ -5502,6 +5550,7 @@
     },
     "/user-data/prefs": {
       "get": {
+        "operationId": "getUserDataPrefs",
         "responses": {
           "200": {
             "content": {
@@ -5528,6 +5577,7 @@
         ]
       },
       "put": {
+        "operationId": "putUserDataPrefs",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5569,6 +5619,7 @@
     },
     "/user-data/secrets/status": {
       "get": {
+        "operationId": "getUserDataSecretsStatus",
         "responses": {
           "200": {
             "content": {
@@ -5597,6 +5648,7 @@
     },
     "/user-data/secrets/web-api-bearer": {
       "put": {
+        "operationId": "putUserDataSecretsWebApiBearer",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5638,6 +5690,7 @@
     },
     "/user-data/workspaces": {
       "get": {
+        "operationId": "getUserDataWorkspaces",
         "responses": {
           "200": {
             "content": {
@@ -5679,6 +5732,7 @@
     },
     "/user-data/workspaces/current/sessions": {
       "get": {
+        "operationId": "getUserDataWorkspacesCurrentSessions",
         "responses": {
           "200": {
             "content": {
@@ -5705,6 +5759,7 @@
         ]
       },
       "put": {
+        "operationId": "putUserDataWorkspacesCurrentSessions",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5756,6 +5811,7 @@
     },
     "/web-ui": {
       "get": {
+        "operationId": "getWebUi",
         "responses": {
           "200": {
             "content": {
@@ -5776,6 +5832,7 @@
     },
     "/workspace": {
       "get": {
+        "operationId": "getWorkspace",
         "parameters": [
           {
             "description": "相对子路径，可选",
@@ -5813,6 +5870,7 @@
         ]
       },
       "post": {
+        "operationId": "postWorkspace",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5870,6 +5928,7 @@
     },
     "/workspace/changelog": {
       "get": {
+        "operationId": "getWorkspaceChangelog",
         "parameters": [
           {
             "in": "query",
@@ -5909,6 +5968,7 @@
     "/workspace/clone/stream": {
       "post": {
         "description": "仅当已配置 web_workspace_pool。请求 JSON：url、name，可选 depth、branch。成功路径：phase → log/progress → phase=activate → done(name,path)。墙钟超时 20 分钟。",
+        "operationId": "postWorkspaceCloneStream",
         "requestBody": {
           "content": {
             "application/json": {
@@ -5982,6 +6042,7 @@
     },
     "/workspace/dir": {
       "delete": {
+        "operationId": "deleteWorkspaceDir",
         "parameters": [
           {
             "in": "query",
@@ -6034,6 +6095,7 @@
         ]
       },
       "post": {
+        "operationId": "postWorkspaceDir",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6072,6 +6134,7 @@
     },
     "/workspace/dir/archive": {
       "get": {
+        "operationId": "getWorkspaceDirArchive",
         "parameters": [
           {
             "description": "相对目录；省略或空表示工作区根；禁止 `..`",
@@ -6115,6 +6178,7 @@
     },
     "/workspace/file": {
       "delete": {
+        "operationId": "deleteWorkspaceFile",
         "parameters": [
           {
             "description": "单路径删除的目标相对路径（批量删除时省略）",
@@ -6161,6 +6225,7 @@
         ]
       },
       "get": {
+        "operationId": "getWorkspaceFile",
         "parameters": [
           {
             "in": "query",
@@ -6216,6 +6281,7 @@
         ]
       },
       "post": {
+        "operationId": "postWorkspaceFile",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6254,6 +6320,7 @@
     },
     "/workspace/file/download": {
       "get": {
+        "operationId": "getWorkspaceFileDownload",
         "parameters": [
           {
             "description": "工作区相对路径；禁止 `..`",
@@ -6297,6 +6364,7 @@
     },
     "/workspace/file/move": {
       "post": {
+        "operationId": "postWorkspaceFileMove",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6331,6 +6399,7 @@
     },
     "/workspace/file/raw": {
       "get": {
+        "operationId": "getWorkspaceFileRaw",
         "parameters": [
           {
             "description": "工作区相对路径；禁止 `..`；不含 svg",
@@ -6390,6 +6459,7 @@
         ]
       },
       "put": {
+        "operationId": "putWorkspaceFileRaw",
         "parameters": [
           {
             "description": "工作区相对路径；禁止 `..`",
@@ -6455,6 +6525,7 @@
     "/workspace/git": {
       "get": {
         "description": "一律 200，用 `state` 表达可用性：`ok` / `not_a_repo` / `git_unavailable` / `failed`（后者看 `reason_code`）。`dirty` 只代表「当前工作区根下」有未提交改动，**不**代表仓库干净。`source` 为 `probe` / `cache` / `stale_cache`；`refresh=true` 只跳过缓存读，仍回写缓存。`files=true` 才带 `files`（`items` / `truncated` / `limit`），与 `counts` 同一次探测同口径；`path` 为工作区根相对、不带引号或转义，未跟踪目录折叠成一条 `kind=dir`。",
+        "operationId": "getWorkspaceGit",
         "parameters": [
           {
             "description": "跳过缓存读，强制重新探测（仍回写缓存）",
@@ -6503,6 +6574,7 @@
     },
     "/workspace/pick": {
       "get": {
+        "operationId": "getWorkspacePick",
         "responses": {
           "200": {
             "content": {
@@ -6531,6 +6603,7 @@
     },
     "/workspace/profile": {
       "get": {
+        "operationId": "getWorkspaceProfile",
         "responses": {
           "200": {
             "content": {
@@ -6559,6 +6632,7 @@
     },
     "/workspace/projects": {
       "get": {
+        "operationId": "getWorkspaceProjects",
         "responses": {
           "200": {
             "content": {
@@ -6595,6 +6669,7 @@
         ]
       },
       "post": {
+        "operationId": "postWorkspaceProjects",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6653,6 +6728,7 @@
     },
     "/workspace/search": {
       "post": {
+        "operationId": "postWorkspaceSearch",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6722,6 +6798,10 @@
     {
       "description": "配置热重载",
       "name": "config"
+    },
+    {
+      "description": "GitHub 只读在线模式与 Device Flow 授权",
+      "name": "github"
     },
     {
       "description": "长期记忆只读列表与按 id 删除",

@@ -38,6 +38,7 @@ pub fn build_openapi_spec() -> Value {
             { "name": "tools", "description": "工具清单、详情与进程级启停" },
             { "name": "tool_jobs", "description": "后台工具任务轮询与取消" },
             { "name": "config", "description": "配置热重载" },
+            { "name": "github", "description": "GitHub 只读在线模式与 Device Flow 授权" },
             { "name": "memory", "description": "长期记忆只读列表与按 id 删除" },
             { "name": "user_data", "description": "本机用户数据（~/.local/share/crabmate）" },
             { "name": "uploads", "description": "上传与删除" }
@@ -55,7 +56,194 @@ pub(crate) async fn openapi_json_handler() -> axum::Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
+
+    const HTTP_METHOD_KEYS: &[&str] = &["get", "put", "post", "delete", "patch", "head", "options"];
+
+    /// 遍历 `paths` 下的全部 operation。
+    fn operations(spec: &Value) -> Vec<(&str, &str, &Value)> {
+        let mut out = Vec::new();
+        let Some(paths) = spec["paths"].as_object() else {
+            return out;
+        };
+        for (path, item) in paths {
+            let Some(methods) = item.as_object() else {
+                continue;
+            };
+            for (method, operation) in methods {
+                if HTTP_METHOD_KEYS.contains(&method.as_str()) {
+                    out.push((path.as_str(), method.as_str(), operation));
+                }
+            }
+        }
+        out
+    }
+
+    fn collect_refs(node: &Value, out: &mut Vec<String>) {
+        match node {
+            Value::Object(map) => {
+                if let Some(Value::String(reference)) = map.get("$ref") {
+                    out.push(reference.clone());
+                }
+                for value in map.values() {
+                    collect_refs(value, out);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    collect_refs(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn schema_name(reference: &str) -> Option<String> {
+        reference
+            .strip_prefix("#/components/schemas/")
+            .map(str::to_string)
+    }
+
+    /// 每个 operation 都必须带 `operationId`，且全局唯一、只含标识符安全字符。
+    ///
+    /// 客户端生成器（OpenAPI Generator / orval 等）用 `operationId` 命名方法；
+    /// 缺失会退化成按 path 拼接的实现相关名字，重名则直接生成失败。
+    #[test]
+    fn every_operation_has_unique_operation_id() {
+        let spec = build_openapi_spec();
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        let mut missing = Vec::new();
+        for (path, method, operation) in operations(&spec) {
+            let Some(id) = operation.get("operationId").and_then(Value::as_str) else {
+                missing.push(format!("{method} {path}"));
+                continue;
+            };
+            assert!(
+                !id.is_empty() && id.chars().all(|ch| ch.is_ascii_alphanumeric()),
+                "operationId 必须是标识符安全字符（{method} {path}）：{id:?}"
+            );
+            if let Some(previous) = seen.insert(id.to_string(), format!("{method} {path}")) {
+                panic!("operationId `{id}` 同时用于 {previous} 与 {method} {path}");
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "这些 operation 缺少 operationId：{missing:?}"
+        );
+        assert_eq!(
+            seen.len(),
+            operations(&spec).len(),
+            "operationId 数量必须与 operation 数量一致"
+        );
+    }
+
+    /// operation 用到的 tag 必须在顶层 `tags` 声明，否则 Swagger UI 分组成空。
+    #[test]
+    fn operation_tags_are_declared_at_top_level() {
+        let spec = build_openapi_spec();
+        let declared: BTreeSet<&str> = spec["tags"]
+            .as_array()
+            .expect("top-level tags array")
+            .iter()
+            .filter_map(|tag| tag["name"].as_str())
+            .collect();
+        let mut missing = Vec::new();
+        for (path, method, operation) in operations(&spec) {
+            for tag in operation["tags"].as_array().into_iter().flatten() {
+                if let Some(name) = tag.as_str()
+                    && !declared.contains(name)
+                {
+                    missing.push((format!("{method} {path}"), name.to_string()));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "operation 用了未在顶层 tags 声明的 tag（operation, tag）：{missing:?}"
+        );
+    }
+
+    /// 成功响应（200/201）必须有 `content`：只写 description 的 200 会让客户端生成器
+    /// 产出无返回值的空方法。
+    #[test]
+    fn success_responses_have_content() {
+        let spec = build_openapi_spec();
+        let mut missing = Vec::new();
+        for (path, method, operation) in operations(&spec) {
+            let Some(responses) = operation["responses"].as_object() else {
+                continue;
+            };
+            for status in ["200", "201"] {
+                if responses
+                    .get(status)
+                    .is_some_and(|response| response.get("content").is_none())
+                {
+                    missing.push(format!("{method} {path} {status}"));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "200/201 响应缺少 content（method path status）：{missing:?}"
+        );
+    }
+
+    /// 最终 spec 里的每个 `$ref` 都必须能在文档内解析。
+    #[test]
+    fn all_refs_in_spec_resolve() {
+        let spec = build_openapi_spec();
+        let mut refs = Vec::new();
+        collect_refs(&spec, &mut refs);
+        assert!(!refs.is_empty(), "spec 里至少应有一处 schema 引用");
+        let unresolved: Vec<&String> = refs
+            .iter()
+            .filter(|reference| {
+                reference
+                    .strip_prefix('#')
+                    .is_none_or(|pointer| spec.pointer(pointer).is_none())
+            })
+            .collect();
+        assert!(
+            unresolved.is_empty(),
+            "这些 $ref 无法在文档内解析：{unresolved:?}"
+        );
+    }
+
+    /// `components.schemas` 里不允许有从任何 operation 都不可达的 orphan。
+    ///
+    /// 可达 = 从 `paths` 的 `$ref` 出发，沿 schema 内的 `$ref` 传递闭包。只被别的
+    /// schema 嵌套引用（schemars 提升的 `$defs`）不算 orphan，因此要算闭包而不是只看顶层。
+    #[test]
+    fn component_schemas_are_all_reachable() {
+        let spec = build_openapi_spec();
+        let schemas = spec["components"]["schemas"]
+            .as_object()
+            .expect("components.schemas object");
+        let mut roots = Vec::new();
+        collect_refs(&spec["paths"], &mut roots);
+        let mut reached: BTreeSet<String> = BTreeSet::new();
+        let mut stack: Vec<String> = roots.iter().filter_map(|r| schema_name(r)).collect();
+        while let Some(name) = stack.pop() {
+            if !reached.insert(name.clone()) {
+                continue;
+            }
+            let Some(schema) = schemas.get(&name) else {
+                continue;
+            };
+            let mut nested = Vec::new();
+            collect_refs(schema, &mut nested);
+            stack.extend(nested.iter().filter_map(|r| schema_name(r)));
+        }
+        let orphans: Vec<&String> = schemas
+            .keys()
+            .filter(|name| !reached.contains(*name))
+            .collect();
+        assert!(
+            orphans.is_empty(),
+            "components.schemas 存在从任何 operation 都不可达的 orphan：{orphans:?}"
+        );
+    }
 
     #[test]
     fn openapi_ops_match_axum_route_source() {
