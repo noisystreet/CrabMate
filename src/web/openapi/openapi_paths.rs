@@ -117,6 +117,18 @@ fn openapi_paths_fragment_chat_extras() -> Value {
                     "200": {
                         "description": "审批结果",
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ChatApprovalResponseBody" }))
+                    },
+                    "400": {
+                        "description": "approval_session_id 或 decision 非法（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                    },
+                    "404": {
+                        "description": "审批会话不存在或已结束（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                    },
+                    "410": {
+                        "description": "审批会话已关闭（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
                     }
                 }
             }
@@ -134,6 +146,22 @@ fn openapi_paths_fragment_chat_extras() -> Value {
                     "200": {
                         "description": "截断结果",
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ChatBranchResponseBody" }))
+                    },
+                    "400": {
+                        "description": "conversation_id 非法（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                    },
+                    "404": {
+                        "description": "会话不存在或已过期（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                    },
+                    "409": {
+                        "description": "revision 缺失或不匹配（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                    },
+                    "422": {
+                        "description": "分支点早于归档保留窗口，无法安全回放（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
                     }
                 }
             }
@@ -213,6 +241,11 @@ fn openapi_paths_fragment_chat_extras() -> Value {
                 }
             }
         },
+    })
+}
+
+fn openapi_paths_fragment_chat_uploads() -> Value {
+    json!({
         "/upload": {
             "post": {
                 "tags": ["uploads"],
@@ -235,6 +268,10 @@ fn openapi_paths_fragment_chat_extras() -> Value {
                     "200": {
                         "description": "上传结果",
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/UploadResponseBody" }))
+                    },
+                    "4XX": {
+                        "description": "multipart 解析失败、文件类型不支持或体积超限（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
                     }
                 }
             }
@@ -254,7 +291,24 @@ fn openapi_paths_fragment_chat_extras() -> Value {
                     }
                 ],
                 "responses": {
-                    "200": { "description": "文件字节" },
+                    "200": {
+                        "description": "文件字节；Content-Type 按内容嗅探与扩展名决定",
+                        "content": {
+                            "image/jpeg": { "schema": { "type": "string", "format": "binary" } },
+                            "image/png": { "schema": { "type": "string", "format": "binary" } },
+                            "image/gif": { "schema": { "type": "string", "format": "binary" } },
+                            "image/webp": { "schema": { "type": "string", "format": "binary" } },
+                            "audio/mpeg": { "schema": { "type": "string", "format": "binary" } },
+                            "audio/wav": { "schema": { "type": "string", "format": "binary" } },
+                            "audio/mp4": { "schema": { "type": "string", "format": "binary" } },
+                            "audio/ogg": { "schema": { "type": "string", "format": "binary" } },
+                            "video/mp4": { "schema": { "type": "string", "format": "binary" } },
+                            "video/webm": { "schema": { "type": "string", "format": "binary" } },
+                            "video/quicktime": { "schema": { "type": "string", "format": "binary" } },
+                            "video/x-matroska": { "schema": { "type": "string", "format": "binary" } },
+                            "application/octet-stream": { "schema": { "type": "string", "format": "binary" } }
+                        }
+                    },
                     "400": { "description": "非法文件名" },
                     "404": { "description": "不存在或已过期" }
                 }
@@ -279,6 +333,7 @@ fn openapi_paths_fragment_chat_extras() -> Value {
         },
     })
 }
+
 fn openapi_paths_fragment_workspace_tasks_and_config() -> Value {
     json!({
         "/tasks": {
@@ -326,6 +381,10 @@ fn openapi_paths_fragment_workspace_tasks_and_config() -> Value {
                     "200": {
                         "description": "重载结果",
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ConfigReloadResponseBody" }))
+                    },
+                    "400": {
+                        "description": "配置加载或校验失败（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
                     }
                 }
             }
@@ -343,6 +402,10 @@ fn openapi_paths_fragment_workspace_tasks_and_config() -> Value {
                     "200": {
                         "description": "切换结果",
                         "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ConfigReloadResponseBody" }))
+                    },
+                    "400": {
+                        "description": "切换失败（JSON ApiError）",
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
                     }
                 }
             }
@@ -360,7 +423,7 @@ fn openapi_paths_fragment_github() -> Value {
                 "responses": {
                     "200": {
                         "description": "仓库与分支摘要",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/GithubRepoContextResponse" }))
                     }
                 }
             }
@@ -373,7 +436,7 @@ fn openapi_paths_fragment_github() -> Value {
                 "responses": {
                     "200": {
                         "description": "checks 摘要",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/GithubPrCurrentChecksResponse" }))
                     }
                 }
             }
@@ -396,7 +459,7 @@ fn openapi_paths_fragment_github() -> Value {
                 "responses": {
                     "200": {
                         "description": "user_code 与 verification_uri_complete 等",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/GithubDeviceStartResponse" }))
                     },
                     "400": { "description": "GITHUB_OAUTH_CLIENT_ID_REQUIRED" }
                 }
@@ -418,7 +481,7 @@ fn openapi_paths_fragment_github() -> Value {
                 "responses": {
                     "200": {
                         "description": "state / login / error；壳可选 access_token / refresh_token 与有效期秒数",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/GithubDeviceStatusResponse" }))
                     }
                 }
             }
@@ -441,7 +504,7 @@ fn openapi_paths_fragment_github() -> Value {
                 "responses": {
                     "200": {
                         "description": "新 access_token（GitHub App 另含轮换 refresh_token 与有效期秒数）并 Set-Cookie 更新",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/GithubTokenRefreshResponse" }))
                     },
                     "400": { "description": "GITHUB_REFRESH_TOKEN_REQUIRED / GITHUB_OAUTH_CLIENT_ID_REQUIRED" },
                     "401": { "description": "GITHUB_REFRESH_TOKEN_REJECTED" }
@@ -479,6 +542,7 @@ pub(super) fn openapi_paths_value() -> Value {
             openapi_paths_chat_stream::openapi_paths_fragment_chat_stream_cancel(),
             openapi_paths_fragment_chat_async(),
             openapi_paths_fragment_chat_extras(),
+            openapi_paths_fragment_chat_uploads(),
             super::route_render::render_route_decls(crate::web::routes::decl::workspace_decls()),
             openapi_paths_skills::openapi_paths_fragment_skills(),
             openapi_paths_fragment_github(),

@@ -316,6 +316,173 @@ fn openapi_components_schemas_workspace_git() -> Value {
     })
 }
 
+/// 工作区项目池与文件读取的响应/请求体 schema。
+///
+/// 这些类型在 `cm_api_contract::workspace` 里尚未派生 `JsonSchema`，故按实现形状手写；
+/// 字段与 serde 的 `skip_serializing_if` 保持一致（可选字段不进 `required`）。
+fn openapi_components_schemas_workspace_projects() -> Value {
+    json!({
+        "WorkspaceSetResponse": {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {
+                "ok": { "type": "boolean" },
+                "path": {
+                    "type": "string",
+                    "description": "成功时为规范化的绝对路径；显式复位为空串"
+                },
+                "code": {
+                    "type": "string",
+                    "description": "失败时的机器可读错误码（如 WORKSPACE_ALREADY_SET）"
+                },
+                "error": { "type": "string", "description": "失败时的用户可读错误信息" }
+            }
+        },
+        "WorkspaceProjectsListResponse": {
+            "type": "object",
+            "required": ["enabled"],
+            "properties": {
+                "enabled": { "type": "boolean", "description": "是否配置了 web_workspace_pool" },
+                "pool_path": { "type": "string", "nullable": true },
+                "projects": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "项目池内的目录名；为空时整个字段省略"
+                }
+            }
+        },
+        "WorkspaceProjectPostBody": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+                "name": { "type": "string", "description": "项目名（项目池内的目录名）" },
+                "create": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "为 true 且目录不存在时创建；默认 false 仅切换到已存在项目"
+                }
+            }
+        },
+        "WorkspaceProjectPostResponse": {
+            "type": "object",
+            "required": ["ok", "name", "path"],
+            "properties": {
+                "ok": { "type": "boolean" },
+                "name": { "type": "string" },
+                "path": {
+                    "type": "string",
+                    "description": "成功时为规范化的项目绝对路径；失败时为空串"
+                },
+                "error": { "type": "string", "description": "失败时的用户可读错误信息" }
+            }
+        },
+        "WorkspaceFileReadResponse": {
+            "type": "object",
+            "required": ["content"],
+            "properties": {
+                "content": { "type": "string", "description": "文件文本内容（按 encoding 解码）" },
+                "error": { "type": "string", "description": "读取或解码失败时的错误信息" }
+            }
+        }
+    })
+}
+
+/// GitHub 只读在线模式与 Device Flow 的响应 schema。
+///
+/// `GithubApiResponse<T>` 把 `data` 直接 flatten 到响应根上，因此下面按摊平后的字段声明。
+fn openapi_components_schemas_github() -> Value {
+    json!({
+        "GithubRepoContextResponse": {
+            "type": "object",
+            "required": ["connected", "is_git_repo", "gh_available"],
+            "properties": {
+                "connected": { "type": "boolean" },
+                "is_git_repo": { "type": "boolean" },
+                "gh_available": { "type": "boolean" },
+                "repo": { "type": "string", "nullable": true },
+                "url": { "type": "string", "nullable": true },
+                "default_branch": { "type": "string", "nullable": true },
+                "current_branch": { "type": "string", "nullable": true },
+                "error": { "type": "string", "nullable": true }
+            }
+        },
+        "GithubPrCheckItem": {
+            "type": "object",
+            "required": ["name", "state"],
+            "properties": {
+                "name": { "type": "string" },
+                "state": { "type": "string" },
+                "bucket": { "type": "string", "nullable": true },
+                "link": { "type": "string", "nullable": true }
+            }
+        },
+        "GithubChecksSummary": {
+            "type": "object",
+            "required": ["total", "passing", "failing", "pending"],
+            "properties": {
+                "total": { "type": "integer" },
+                "passing": { "type": "integer" },
+                "failing": { "type": "integer" },
+                "pending": { "type": "integer" }
+            }
+        },
+        "GithubPrCurrentChecksResponse": {
+            "type": "object",
+            "required": ["checks", "summary"],
+            "properties": {
+                "pr_number": { "type": "integer", "format": "int64", "nullable": true },
+                "pr_title": { "type": "string", "nullable": true },
+                "pr_url": { "type": "string", "nullable": true },
+                "checks": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/GithubPrCheckItem" }
+                },
+                "summary": { "$ref": "#/components/schemas/GithubChecksSummary" },
+                "error": { "type": "string", "nullable": true }
+            }
+        },
+        "GithubDeviceStartResponse": {
+            "type": "object",
+            "required": ["user_code", "verification_uri", "verification_uri_complete", "expires_in", "interval"],
+            "properties": {
+                "user_code": { "type": "string" },
+                "verification_uri": { "type": "string" },
+                "verification_uri_complete": { "type": "string" },
+                "expires_in": { "type": "integer", "format": "int64" },
+                "interval": { "type": "integer", "format": "int64" }
+            }
+        },
+        "GithubDeviceStatusResponse": {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+                "state": {
+                    "type": "string",
+                    "enum": ["pending", "slow_down", "success", "denied", "expired", "cancelled", "error"]
+                },
+                "login": { "type": "string", "nullable": true },
+                "scopes": { "type": "string", "nullable": true },
+                "error": { "type": "string", "nullable": true },
+                "access_token": { "type": "string", "nullable": true },
+                "refresh_token": { "type": "string", "nullable": true },
+                "expires_in": { "type": "integer", "format": "int64", "nullable": true },
+                "refresh_token_expires_in": { "type": "integer", "format": "int64", "nullable": true }
+            }
+        },
+        "GithubTokenRefreshResponse": {
+            "type": "object",
+            "required": ["access_token"],
+            "properties": {
+                "access_token": { "type": "string" },
+                "refresh_token": { "type": "string", "nullable": true },
+                "expires_in": { "type": "integer", "format": "int64", "nullable": true },
+                "refresh_token_expires_in": { "type": "integer", "format": "int64", "nullable": true },
+                "scope": { "type": "string", "nullable": true }
+            }
+        }
+    })
+}
+
 fn openapi_components_schemas_memory() -> Value {
     json!({
         "MemoryEntryView": {
@@ -366,6 +533,8 @@ pub(super) fn openapi_components_value() -> Value {
             openapi_components_schemas_chat_core(),
             openapi_components_schemas_workspace_tasks_config(),
             openapi_components_schemas_workspace_git(),
+            openapi_components_schemas_workspace_projects(),
+            openapi_components_schemas_github(),
             openapi_components_schemas_memory(),
             openapi_components_schemas_tool_jobs(),
             openapi_components_user_data::openapi_components_schemas_user_data(),

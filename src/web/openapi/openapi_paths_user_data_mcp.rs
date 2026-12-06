@@ -11,15 +11,15 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "security": super::openapi_helpers::protected_security(),
                 "requestBody": {
                     "required": true,
-                    "content": super::openapi_helpers::json_content(json!({
-                                "type": "object",
-                                "properties": {
-                                    "token": { "type": "string" },
-                                    "api_key": { "type": "string" }
-                                }
-                            }))
+                    "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/SecretWriteBody" }))
                 },
-                "responses": { "204": { "description": "已写入或已清除" } }
+                "responses": {
+                    "204": { "description": "已写入或已清除" },
+                    "500": {
+                        "description": "钥匙串写入失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
+                }
             }
         },
         "/user-data/mcp-servers": {
@@ -30,7 +30,7 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "responses": {
                     "200": {
                         "description": "mcp_servers 公共视图",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/McpServersFilePublic" }))
                     }
                 }
             },
@@ -44,7 +44,14 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 },
                 "responses": {
                     "204": { "description": "已保存" },
-                    "400": { "description": "JSON 无效" }
+                    "400": {
+                        "description": "MCP 配置 JSON 无效（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    },
+                    "500": {
+                        "description": "写盘失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
                 }
             }
         },
@@ -60,9 +67,12 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "responses": {
                     "200": {
                         "description": "导入结果",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/McpServersImportResponse" }))
                     },
-                    "400": { "description": "JSON 无效" }
+                    "400": {
+                        "description": "JSON 无效（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
                 }
             }
         },
@@ -74,7 +84,7 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "responses": {
                     "200": {
                         "description": "global_enabled / servers[]",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/McpServersStatusResponse" }))
                     }
                 }
             }
@@ -87,7 +97,10 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "responses": {
                     "200": {
                         "description": "各服务器探测结果",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "array", "items": { "type": "object" } }))
+                        "content": super::openapi_helpers::json_content(json!({
+                                    "type": "array",
+                                    "items": { "$ref": "#/components/schemas/McpServerStatusEntry" }
+                                }))
                     }
                 }
             }
@@ -112,8 +125,18 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 },
                 "responses": {
                     "204": { "description": "已写入或已清除" },
-                    "400": { "description": "非远程服务器或 id 无效" },
-                    "404": { "description": "未找到 MCP 服务器" }
+                    "400": {
+                        "description": "非远程服务器或 id 无效（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    },
+                    "404": {
+                        "description": "未找到 MCP 服务器（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    },
+                    "500": {
+                        "description": "钥匙串写入失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
                 }
             }
         },
@@ -131,9 +154,12 @@ pub(super) fn openapi_paths_fragment_user_data_mcp() -> Value {
                 "responses": {
                     "200": {
                         "description": "探测结果",
-                        "content": super::openapi_helpers::json_content(json!({ "type": "object" }))
+                        "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/McpServerStatusEntry" }))
                     },
-                    "404": { "description": "未找到 MCP 服务器" }
+                    "404": {
+                        "description": "未找到 MCP 服务器（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
                 }
             }
         }

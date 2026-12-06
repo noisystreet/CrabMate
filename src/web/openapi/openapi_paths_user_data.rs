@@ -24,7 +24,13 @@ pub(super) fn openapi_paths_fragment_user_data() -> Value {
                     "required": true,
                     "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/UserPrefs" }))
                 },
-                "responses": { "204": { "description": "已保存" } }
+                "responses": {
+                    "204": { "description": "已保存" },
+                    "500": {
+                        "description": "写盘失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
+                }
             }
         },
         "/user-data/llm-overrides": {
@@ -47,7 +53,13 @@ pub(super) fn openapi_paths_fragment_user_data() -> Value {
                     "required": true,
                     "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/LlmOverridesFile" }))
                 },
-                "responses": { "204": { "description": "已保存" } }
+                "responses": {
+                    "204": { "description": "已保存" },
+                    "500": {
+                        "description": "写盘失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
+                }
             }
         },
         "/user-data/secrets/status": {
@@ -83,7 +95,17 @@ pub(super) fn openapi_paths_fragment_user_data() -> Value {
                     "required": true,
                     "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/PutWebSessionsBody" }))
                 },
-                "responses": { "204": { "description": "已保存" } }
+                "responses": {
+                    "204": { "description": "已保存" },
+                    "400": {
+                        "description": "会话列表结构非法（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    },
+                    "500": {
+                        "description": "写盘失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
+                    }
+                }
             }
         },
         "/user-data/workspaces": {
@@ -98,6 +120,10 @@ pub(super) fn openapi_paths_fragment_user_data() -> Value {
                                     "type": "array",
                                     "items": { "$ref": "#/components/schemas/WorkspaceListEntry" }
                                 }))
+                    },
+                    "500": {
+                        "description": "读取工作区清单失败（text/plain 错误信息）",
+                        "content": super::openapi_helpers::text_content()
                     }
                 }
             }
