@@ -160,6 +160,35 @@ fn adapt_items_true(map: &mut Map<String, Value>) {
     }
 }
 
+/// `{ "$ref": X, <其它键> }` → `{ "allOf": [{ "$ref": X }], <其它键> }`。
+///
+/// OAS 3.0（JSON Reference 语义）里 `$ref` 的兄弟键**一律被忽略**，而 schemars 会给
+/// 「带 doc 注释的 `Option<结构体/枚举>` 字段」生成 `$ref` + `description`——不搬进
+/// `allOf`，这些字段说明在 Swagger UI 与代码生成器里就静默消失。
+///
+/// 与 [`adapt_any_of_null`] 同一个套路：`$ref` 通过与它并列的键表达约束时必须包一层。
+/// 反方向由 `web::openapi::tests::no_ref_has_sibling_keys` 钉住（漏了会红）。
+fn adapt_ref_siblings(map: &mut Map<String, Value>) {
+    if map.len() < 2 {
+        return;
+    }
+    let Some(reference) = map.remove("$ref") else {
+        return;
+    };
+    // 内层 `$ref` 仍会被 adapt_node 的递归走到，`#/$defs/` 前缀在那里统一改写
+    // （有 `ref_siblings_become_all_of_and_keep_defs_rewrite` 钉住这个顺序依赖）。
+    //
+    // 用 entry 而不是 `insert`：直接 insert 会**静默覆盖**已有的 `allOf`，
+    // 把原来的约束丢掉——宁可显式 `unreachable!` 也不做无声的减法。
+    let entry = map
+        .entry("allOf")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(items) = entry else {
+        unreachable!("allOf from schemars is always an array");
+    };
+    items.insert(0, json!({ "$ref": reference }));
+}
+
 /// `type: [T, "null"]` → `type: T` + `nullable: true`；`items: true` → 开放 object。
 fn adapt_node(node: &mut Value) {
     match node {
@@ -169,6 +198,7 @@ fn adapt_node(node: &mut Value) {
             adapt_type_null_array(map);
             adapt_any_of_null(map);
             adapt_bare_value_property(map);
+            adapt_ref_siblings(map);
             for (k, v) in map.iter_mut() {
                 if k == "$ref" {
                     if let Some(s) = v.as_str() {
@@ -461,6 +491,48 @@ mod tests {
             Some(2)
         );
         assert!(v.get("archive").is_none(), "empty archive must be omitted");
+    }
+
+    /// `adapt_ref_siblings` 把 `$ref` 搬进 `allOf` 之后，内层 `$ref` 仍必须经
+    /// [`rewrite_ref`] 改成 `#/components/schemas/…`。这一步只靠 [`adapt_node`] 的递归
+    /// 顺序成立；顺序被改坏时 spec 里会留下无法解析的 `#/$defs/…`（`all_refs_in_spec_resolve`
+    /// 兜得住，但报错点离这里很远，所以在此直接钉住）。
+    #[test]
+    fn ref_siblings_become_all_of_and_keep_defs_rewrite() {
+        let mut node = json!({
+            "$ref": "#/$defs/Foo",
+            "description": "字段说明",
+        });
+        adapt_node(&mut node);
+        assert_eq!(
+            node,
+            json!({
+                "allOf": [{ "$ref": "#/components/schemas/Foo" }],
+                "description": "字段说明",
+            })
+        );
+    }
+
+    /// 已有 `allOf` 时只能追加，不能覆盖（覆盖等于静默丢掉原有约束）。
+    #[test]
+    fn ref_siblings_append_to_existing_all_of() {
+        let mut node = json!({
+            "$ref": "#/$defs/Foo",
+            "allOf": [{ "type": "object" }],
+        });
+        adapt_node(&mut node);
+        let branches = node["allOf"].as_array().expect("allOf array");
+        assert_eq!(branches.len(), 2, "原有 allOf 分支必须保留");
+        assert_eq!(branches[0], json!({ "$ref": "#/components/schemas/Foo" }));
+        assert_eq!(branches[1], json!({ "type": "object" }));
+    }
+
+    /// 单独的 `$ref`（没有兄弟键）不包 `allOf`：包了会让 schema 形状无谓变深。
+    #[test]
+    fn lone_ref_is_not_wrapped() {
+        let mut node = json!({ "$ref": "#/$defs/Foo" });
+        adapt_node(&mut node);
+        assert_eq!(node, json!({ "$ref": "#/components/schemas/Foo" }));
     }
 
     fn assert_no_json_schema_null_type(path: &str, node: &Value) {

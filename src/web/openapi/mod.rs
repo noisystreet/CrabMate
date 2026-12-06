@@ -299,6 +299,46 @@ mod tests {
         );
     }
 
+    /// `$ref` 不得带兄弟键。
+    ///
+    /// OAS 3.0（JSON Reference 语义）里 `$ref` 的兄弟键**一律被忽略**，表现为「字段说明
+    /// 在 Swagger UI 与代码生成器里静默消失」。schemars 会给带 doc 注释的
+    /// `Option<结构体/枚举>` 字段生成 `$ref` + `description`，由
+    /// `cm_api_contract::openapi::adapt_ref_siblings` 搬进 `allOf` 包一层。
+    #[test]
+    fn no_ref_has_sibling_keys() {
+        fn collect(node: &Value, path: &str, out: &mut Vec<String>) {
+            match node {
+                Value::Object(map) => {
+                    if map.contains_key("$ref") && map.len() > 1 {
+                        let siblings: Vec<&str> = map
+                            .keys()
+                            .map(String::as_str)
+                            .filter(|key| *key != "$ref")
+                            .collect();
+                        out.push(format!("{path}（兄弟键 {siblings:?}）"));
+                    }
+                    for (key, value) in map {
+                        collect(value, &format!("{path}/{key}"), out);
+                    }
+                }
+                Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        collect(item, &format!("{path}[{index}]"), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let spec = build_openapi_spec();
+        let mut offenders = Vec::new();
+        collect(&spec, "", &mut offenders);
+        assert!(
+            offenders.is_empty(),
+            "$ref 带兄弟键（OAS 3.0 下会被忽略，应包进 allOf）：{offenders:?}"
+        );
+    }
+
     /// `components.schemas` 里不允许有从任何 operation 都不可达的 orphan。
     ///
     /// 可达 = 从 `paths` 的 `$ref` 出发，沿 schema 内的 `$ref` 传递闭包。只被别的
