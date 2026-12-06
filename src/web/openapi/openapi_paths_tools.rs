@@ -176,8 +176,14 @@ fn tool_plugin_detail_path() -> Value {
                                 }
                             }))
                 },
-                "400": { "description": "文件名不合法（INVALID_PLUGIN_DEFINITION）" },
-                "404": { "description": "未找到动态工具文件（PLUGIN_NOT_FOUND）" }
+                "400": {
+                    "description": "文件名不合法（INVALID_PLUGIN_DEFINITION）",
+                    "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                },
+                "404": {
+                    "description": "未找到动态工具文件（PLUGIN_NOT_FOUND）",
+                    "content": super::openapi_helpers::json_content(json!({ "$ref": "#/components/schemas/ApiError" }))
+                }
             }
         }
     })

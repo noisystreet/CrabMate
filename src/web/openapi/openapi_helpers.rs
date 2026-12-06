@@ -20,3 +20,8 @@ pub(super) fn protected_security() -> Value {
 pub(super) fn json_content(schema: Value) -> Value {
     json!({ "application/json": { "schema": schema } })
 }
+
+/// `text/plain` 响应体：handler 返回 `(StatusCode, String)` 时的 axum 线型。
+pub(super) fn text_content() -> Value {
+    json!({ "text/plain": { "schema": { "type": "string" } } })
+}

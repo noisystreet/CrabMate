@@ -875,6 +875,234 @@
         "title": "ExecutorLlmBody",
         "type": "object"
       },
+      "GithubChecksSummary": {
+        "properties": {
+          "failing": {
+            "type": "integer"
+          },
+          "passing": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "passing",
+          "failing",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "GithubDeviceStartResponse": {
+        "properties": {
+          "expires_in": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "interval": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          },
+          "verification_uri_complete": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in",
+          "interval"
+        ],
+        "type": "object"
+      },
+      "GithubDeviceStatusResponse": {
+        "properties": {
+          "access_token": {
+            "nullable": true,
+            "type": "string"
+          },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "expires_in": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "login": {
+            "nullable": true,
+            "type": "string"
+          },
+          "refresh_token": {
+            "nullable": true,
+            "type": "string"
+          },
+          "refresh_token_expires_in": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "scopes": {
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "slow_down",
+              "success",
+              "denied",
+              "expired",
+              "cancelled",
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "GithubPrCheckItem": {
+        "properties": {
+          "bucket": {
+            "nullable": true,
+            "type": "string"
+          },
+          "link": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "GithubPrCurrentChecksResponse": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/GithubPrCheckItem"
+            },
+            "type": "array"
+          },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pr_number": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "pr_title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pr_url": {
+            "nullable": true,
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/GithubChecksSummary"
+          }
+        },
+        "required": [
+          "checks",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "GithubRepoContextResponse": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "current_branch": {
+            "nullable": true,
+            "type": "string"
+          },
+          "default_branch": {
+            "nullable": true,
+            "type": "string"
+          },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "gh_available": {
+            "type": "boolean"
+          },
+          "is_git_repo": {
+            "type": "boolean"
+          },
+          "repo": {
+            "nullable": true,
+            "type": "string"
+          },
+          "url": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "connected",
+          "is_git_repo",
+          "gh_available"
+        ],
+        "type": "object"
+      },
+      "GithubTokenRefreshResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "refresh_token": {
+            "nullable": true,
+            "type": "string"
+          },
+          "refresh_token_expires_in": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "scope": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token"
+        ],
+        "type": "object"
+      },
       "HealthCheckItemView": {
         "description": "单项健康检查结果（`checks` 的值；`detail` 为 `None` 时出站省略该键）。",
         "properties": {
@@ -913,6 +1141,216 @@
       },
       "LlmOverridesFile": {
         "description": "llm_overrides.json",
+        "type": "object"
+      },
+      "McpRemoteToolSummary": {
+        "properties": {
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "McpServerEntryPublic": {
+        "description": "MCP 服务器公开视图（命令/参数/环境变量只暴露是否存在，不回传明文）",
+        "properties": {
+          "created_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_args": {
+            "type": "boolean"
+          },
+          "has_bearer": {
+            "description": "系统钥匙串中是否已设置 Bearer",
+            "type": "boolean"
+          },
+          "has_command": {
+            "type": "boolean"
+          },
+          "has_cwd": {
+            "type": "boolean"
+          },
+          "has_env": {
+            "type": "boolean"
+          },
+          "has_headers": {
+            "type": "boolean"
+          },
+          "has_url": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updated_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "enabled",
+          "has_command",
+          "created_at_ms",
+          "updated_at_ms"
+        ],
+        "type": "object"
+      },
+      "McpServerStatusEntry": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "last_error_kind": {
+            "description": "连接失败分类（如 dns / tls / unauthorized / handshake）",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openai_tool_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remote_tools": {
+            "items": {
+              "$ref": "#/components/schemas/McpRemoteToolSummary"
+            },
+            "type": "array"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "remote",
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "enabled",
+          "connected",
+          "transport",
+          "openai_tool_names",
+          "remote_tools"
+        ],
+        "type": "object"
+      },
+      "McpServersFilePublic": {
+        "properties": {
+          "global_enabled": {
+            "type": "boolean"
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/McpServerEntryPublic"
+            },
+            "type": "array"
+          },
+          "tool_timeout_secs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "global_enabled",
+          "tool_timeout_secs",
+          "servers"
+        ],
+        "type": "object"
+      },
+      "McpServersImportResponse": {
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/McpServersFilePublic"
+          },
+          "imported_count": {
+            "type": "integer"
+          },
+          "skipped_remote": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "imported_count",
+          "warnings",
+          "skipped_remote"
+        ],
+        "type": "object"
+      },
+      "McpServersStatusResponse": {
+        "properties": {
+          "global_enabled": {
+            "type": "boolean"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/McpServerStatusEntry"
+            },
+            "type": "array"
+          },
+          "tool_timeout_secs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "global_enabled",
+          "tool_timeout_secs",
+          "servers"
+        ],
         "type": "object"
       },
       "MemoryEntryView": {
@@ -1820,6 +2258,22 @@
         ],
         "type": "object"
       },
+      "WorkspaceFileReadResponse": {
+        "properties": {
+          "content": {
+            "description": "文件文本内容（按 encoding 解码）",
+            "type": "string"
+          },
+          "error": {
+            "description": "读取或解码失败时的错误信息",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
       "WorkspaceFileWriteBody": {
         "properties": {
           "content": {
@@ -2060,6 +2514,70 @@
         },
         "type": "object"
       },
+      "WorkspaceProjectPostBody": {
+        "properties": {
+          "create": {
+            "default": false,
+            "description": "为 true 且目录不存在时创建；默认 false 仅切换到已存在项目",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "项目名（项目池内的目录名）",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "WorkspaceProjectPostResponse": {
+        "properties": {
+          "error": {
+            "description": "失败时的用户可读错误信息",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "成功时为规范化的项目绝对路径；失败时为空串",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "name",
+          "path"
+        ],
+        "type": "object"
+      },
+      "WorkspaceProjectsListResponse": {
+        "properties": {
+          "enabled": {
+            "description": "是否配置了 web_workspace_pool",
+            "type": "boolean"
+          },
+          "pool_path": {
+            "nullable": true,
+            "type": "string"
+          },
+          "projects": {
+            "description": "项目池内的目录名；为空时整个字段省略",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "WorkspaceResponse": {
         "properties": {
           "entries": {
@@ -2124,6 +2642,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "WorkspaceSetResponse": {
+        "properties": {
+          "code": {
+            "description": "失败时的机器可读错误码（如 WORKSPACE_ALREADY_SET）",
+            "type": "string"
+          },
+          "error": {
+            "description": "失败时的用户可读错误信息",
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "成功时为规范化的绝对路径；显式复位为空串",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
         "type": "object"
       }
     },
@@ -2231,6 +2772,36 @@
               }
             },
             "description": "审批结果"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "approval_session_id 或 decision 非法（JSON ApiError）"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "审批会话不存在或已结束（JSON ApiError）"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "审批会话已关闭（JSON ApiError）"
           }
         },
         "security": [
@@ -2321,6 +2892,46 @@
               }
             },
             "description": "截断结果"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "conversation_id 非法（JSON ApiError）"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话不存在或已过期（JSON ApiError）"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "revision 缺失或不匹配（JSON ApiError）"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "分支点早于归档保留窗口，无法安全回放（JSON ApiError）"
           }
         },
         "security": [
@@ -2510,6 +3121,16 @@
               }
             },
             "description": "重载结果"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "配置加载或校验失败（JSON ApiError）"
           }
         },
         "security": [
@@ -2548,6 +3169,16 @@
               }
             },
             "description": "切换结果"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "切换失败（JSON ApiError）"
           }
         },
         "security": [
@@ -2807,7 +3438,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GithubDeviceStartResponse"
                 }
               }
             },
@@ -2851,7 +3482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GithubDeviceStatusResponse"
                 }
               }
             },
@@ -2897,7 +3528,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GithubTokenRefreshResponse"
                 }
               }
             },
@@ -2931,7 +3562,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GithubPrCurrentChecksResponse"
                 }
               }
             },
@@ -2959,7 +3590,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/GithubRepoContextResponse"
                 }
               }
             },
@@ -3845,9 +4476,23 @@
             "description": "单文件详情（含校验结果与原始参数）"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "文件名不合法（INVALID_PLUGIN_DEFINITION）"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "未找到动态工具文件（PLUGIN_NOT_FOUND）"
           }
         },
@@ -4089,6 +4734,16 @@
               }
             },
             "description": "上传结果"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "multipart 解析失败、文件类型不支持或体积超限（JSON ApiError）"
           }
         },
         "security": [
@@ -4158,7 +4813,87 @@
         ],
         "responses": {
           "200": {
-            "description": "文件字节"
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/mpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "video/mp4": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "video/quicktime": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "video/webm": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "video/x-matroska": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "文件字节；Content-Type 按内容嗅探与扩展名决定"
           },
           "400": {
             "description": "非法文件名"
@@ -4222,6 +4957,16 @@
         "responses": {
           "204": {
             "description": "已保存"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "写盘失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4245,7 +4990,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/McpServersFilePublic"
                 }
               }
             },
@@ -4281,7 +5026,24 @@
             "description": "已保存"
           },
           "400": {
-            "description": "JSON 无效"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "MCP 配置 JSON 无效（text/plain 错误信息）"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "写盘失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4313,14 +5075,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/McpServersImportResponse"
                 }
               }
             },
             "description": "导入结果"
           },
           "400": {
-            "description": "JSON 无效"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "JSON 无效（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4345,7 +5114,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/McpServerStatusEntry"
                   },
                   "type": "array"
                 }
@@ -4375,7 +5144,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/McpServersStatusResponse"
                 }
               }
             },
@@ -4413,14 +5182,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/McpServerStatusEntry"
                 }
               }
             },
             "description": "探测结果"
           },
           "404": {
-            "description": "未找到 MCP 服务器"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "未找到 MCP 服务器（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4469,10 +5245,34 @@
             "description": "已写入或已清除"
           },
           "400": {
-            "description": "非远程服务器或 id 无效"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "非远程服务器或 id 无效（text/plain 错误信息）"
           },
           "404": {
-            "description": "未找到 MCP 服务器"
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "未找到 MCP 服务器（text/plain 错误信息）"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "钥匙串写入失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4530,6 +5330,16 @@
         "responses": {
           "204": {
             "description": "已保存"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "写盘失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4580,15 +5390,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "properties": {
-                  "api_key": {
-                    "type": "string"
-                  },
-                  "token": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
+                "$ref": "#/components/schemas/SecretWriteBody"
               }
             }
           },
@@ -4597,6 +5399,16 @@
         "responses": {
           "204": {
             "description": "已写入或已清除"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "钥匙串写入失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4628,6 +5440,16 @@
               }
             },
             "description": "manifest 摘要列表"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "读取工作区清单失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4685,6 +5507,26 @@
         "responses": {
           "204": {
             "description": "已保存"
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "会话列表结构非法（text/plain 错误信息）"
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "写盘失败（text/plain 错误信息）"
           }
         },
         "security": [
@@ -4771,7 +5613,34 @@
         },
         "responses": {
           "200": {
-            "description": "设置结果（JSON，形状与实现一致）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSetResponse"
+                }
+              }
+            },
+            "description": "设置结果（含规范化路径；显式复位时 path 为空串）"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSetResponse"
+                }
+              }
+            },
+            "description": "实例已绑定其他工作区（WORKSPACE_ALREADY_SET）"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSetResponse"
+                }
+              }
+            },
+            "description": "路径非法或策略拒绝（JSON，含 ok=false 与 error）"
           }
         },
         "security": [
@@ -4860,6 +5729,14 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "text/event-stream（phase/log/progress/done/error）"
           },
           "400": {
@@ -5094,10 +5971,24 @@
         ],
         "responses": {
           "200": {
-            "description": "文件正文或 JSON 包装（与实现一致）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceFileReadResponse"
+                }
+              }
+            },
+            "description": "文件文本内容（按 encoding 解码，JSON 包装）"
           },
           "4XX": {
-            "description": "路径或编码错误"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceFileReadResponse"
+                }
+              }
+            },
+            "description": "路径或编码错误（JSON，含 content 为空与 error）"
           }
         },
         "security": [
@@ -5459,7 +6350,24 @@
       "get": {
         "responses": {
           "200": {
-            "description": "enabled / pool_path / projects"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProjectsListResponse"
+                }
+              }
+            },
+            "description": "项目池状态与项目名列表"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "读取项目池目录失败（JSON `{ok,error}`）"
           }
         },
         "security": [
@@ -5476,9 +6384,46 @@
         ]
       },
       "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceProjectPostBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "切换结果（含 path）"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProjectPostResponse"
+                }
+              }
+            },
+            "description": "切换结果（含规范化 path）"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProjectPostResponse"
+                }
+              }
+            },
+            "description": "名称非法、项目不存在或策略拒绝（JSON，含 ok=false 与 error）"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceProjectPostResponse"
+                }
+              }
+            },
+            "description": "创建项目目录失败（JSON，含 ok=false 与 error）"
           }
         },
         "security": [

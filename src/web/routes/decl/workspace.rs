@@ -86,11 +86,23 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
             required: false,
             media: MediaDecl::JsonRef("WorkspaceSetBody"),
         }),
-        responses: &[RespDecl {
-            status: "200",
-            description: "设置结果（JSON，形状与实现一致）",
-            body: RespBody::None,
-        }],
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "设置结果（含规范化路径；显式复位时 path 为空串）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceSetResponse")),
+            },
+            RespDecl {
+                status: "4XX",
+                description: "路径非法或策略拒绝（JSON，含 ok=false 与 error）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceSetResponse")),
+            },
+            RespDecl {
+                status: "409",
+                description: "实例已绑定其他工作区（WORKSPACE_ALREADY_SET）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceSetResponse")),
+            },
+        ],
         override_kind: Override::None,
     },
     RouteDecl {
@@ -118,11 +130,18 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         protected: true,
         params: &[],
         request: None,
-        responses: &[RespDecl {
-            status: "200",
-            description: "enabled / pool_path / projects",
-            body: RespBody::None,
-        }],
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "项目池状态与项目名列表",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceProjectsListResponse")),
+            },
+            RespDecl {
+                status: "5XX",
+                description: "读取项目池目录失败（JSON `{ok,error}`）",
+                body: RespBody::Json(SchemaDecl::Object),
+            },
+        ],
         override_kind: Override::None,
     },
     RouteDecl {
@@ -133,12 +152,27 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         description: None,
         protected: true,
         params: &[],
-        request: None,
-        responses: &[RespDecl {
-            status: "200",
-            description: "切换结果（含 path）",
-            body: RespBody::None,
-        }],
+        request: Some(RequestBody {
+            required: true,
+            media: MediaDecl::JsonRef("WorkspaceProjectPostBody"),
+        }),
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "切换结果（含规范化 path）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceProjectPostResponse")),
+            },
+            RespDecl {
+                status: "4XX",
+                description: "名称非法、项目不存在或策略拒绝（JSON，含 ok=false 与 error）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceProjectPostResponse")),
+            },
+            RespDecl {
+                status: "5XX",
+                description: "创建项目目录失败（JSON，含 ok=false 与 error）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceProjectPostResponse")),
+            },
+        ],
         override_kind: Override::None,
     },
     RouteDecl {
@@ -159,7 +193,10 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "200",
                 description: "text/event-stream（phase/log/progress/done/error）",
-                body: RespBody::None,
+                body: RespBody::Media(&[MediaTypeDecl {
+                    media: "text/event-stream",
+                    schema: SchemaDecl::Binary,
+                }]),
             },
             RespDecl {
                 status: "400",
@@ -312,13 +349,13 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         responses: &[
             RespDecl {
                 status: "200",
-                description: "文件正文或 JSON 包装（与实现一致）",
-                body: RespBody::None,
+                description: "文件文本内容（按 encoding 解码，JSON 包装）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceFileReadResponse")),
             },
             RespDecl {
                 status: "4XX",
-                description: "路径或编码错误",
-                body: RespBody::None,
+                description: "路径或编码错误（JSON，含 content 为空与 error）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceFileReadResponse")),
             },
         ],
         override_kind: Override::None,
