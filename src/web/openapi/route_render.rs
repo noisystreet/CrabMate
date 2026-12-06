@@ -53,6 +53,7 @@ fn render_operation(decl: &RouteDecl) -> Value {
     );
 
     let mut operation = Map::new();
+    operation.insert("operationId".to_string(), json!(decl.operation_id()));
     operation.insert("tags".to_string(), json!([decl.tag]));
     operation.insert("summary".to_string(), json!(decl.summary));
     if let Some(description) = decl.description {
@@ -292,6 +293,7 @@ mod tests {
     fn groups_methods_under_one_path_and_renders_skeleton() {
         let rendered = render_route_decls(&MOCK_DECLS);
         let get = &rendered["/mock"]["get"];
+        assert_eq!(get["operationId"], json!("getMock"));
         assert_eq!(get["tags"], json!(["system"]));
         assert_eq!(get["summary"], json!("读"));
         assert_eq!(get["description"], json!("读说明"));
@@ -516,7 +518,13 @@ mod tests {
             responses: &[],
             override_kind: Override::None,
         }];
-        let param = &render_route_decls(&DECLS)["/memory/{id}"]["get"]["parameters"][0];
+        let rendered = render_route_decls(&DECLS);
+        assert_eq!(
+            rendered["/memory/{id}"]["get"]["operationId"],
+            json!("getMemoryById"),
+            "路径参数段以 By 前缀并入 operationId"
+        );
+        let param = &rendered["/memory/{id}"]["get"]["parameters"][0];
         assert_eq!(
             param["in"],
             json!("path"),

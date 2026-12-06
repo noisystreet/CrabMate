@@ -264,6 +264,28 @@ pub(crate) struct RouteDecl {
 }
 
 impl RouteDecl {
+    /// OpenAPI `operationId`：由 method + path 确定性派生（issue #1563）。
+    ///
+    /// 不另设手写字段：`operationId` 只用于客户端生成器与工具链引用，派生规则
+    /// （`get` + 各路径段 PascalCase，`{param}` 段加 `By` 前缀）稳定且不会与
+    /// path/method 漂移；唯一性由 `web::openapi` 的对照测试保证。
+    pub(crate) fn operation_id(&self) -> String {
+        let mut id = self.method.as_str().to_string();
+        for segment in self.path.split('/').filter(|segment| !segment.is_empty()) {
+            match segment
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+            {
+                Some(param) => {
+                    id.push_str("By");
+                    id.push_str(&pascal_case(param));
+                }
+                None => id.push_str(&pascal_case(segment)),
+            }
+        }
+        id
+    }
+
     /// 收集该端点引用到的全部 component 名。
     #[cfg(test)]
     pub(crate) fn collect_refs(&self, out: &mut Vec<&'static str>) {
@@ -285,6 +307,26 @@ impl RouteDecl {
             }
         }
     }
+}
+
+/// 非字母数字都视为分隔符，各段首字母大写后拼接。
+fn pascal_case(segment: &str) -> String {
+    segment
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut out = String::new();
+                    out.push(first.to_ascii_uppercase());
+                    out.push_str(chars.as_str());
+                    out
+                }
+                None => String::new(),
+            }
+        })
+        .collect()
 }
 
 /// 全部已迁入的分组。分批迁移期间按组拼接；迁完即可作为「端点真源」。
