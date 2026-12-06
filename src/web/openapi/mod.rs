@@ -140,6 +140,46 @@ mod tests {
         );
     }
 
+    /// `properties` 里不许出现 `additionalProperties` 这一**关键字同名的假字段**。
+    ///
+    /// 来源：`adapt_bare_value_property` 的启发式曾把 `properties` **容器**误当裸值属性，
+    /// 给容器补上 `type` / `additionalProperties`，于是 schema 里凭空多出两个字段。
+    /// 该 bug 只在「派生出的 schema 含有名为 `description` 的字段」时触发（issue #1566
+    /// 把 `tools` 响应改成 `JsonSchema` 派生后首次暴露），`openapi-spec-validator` 判 INVALID。
+    ///
+    /// 只查 `additionalProperties`：`items` / `required` / `type` 都**可以**是合法字段名
+    /// （`TasksData.items` 就是），拿它们做断言会误报——第一版护栏正是这么踩的。
+    #[test]
+    fn properties_never_contain_bogus_keyword_fields() {
+        fn collect(node: &Value, path: &str, out: &mut Vec<String>) {
+            match node {
+                Value::Object(map) => {
+                    if let Some(Value::Object(props)) = map.get("properties")
+                        && props.contains_key("additionalProperties")
+                    {
+                        out.push(format!("{path}/properties/additionalProperties"));
+                    }
+                    for (key, value) in map {
+                        collect(value, &format!("{path}/{key}"), out);
+                    }
+                }
+                Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        collect(item, &format!("{path}[{index}]"), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let spec = build_openapi_spec();
+        let mut offenders = Vec::new();
+        collect(&spec, "", &mut offenders);
+        assert!(
+            offenders.is_empty(),
+            "`properties` 里出现了关键字同名的假字段（适配器把容器当成了 schema）：{offenders:?}"
+        );
+    }
+
     /// 每个参数都必须有非空 `description`。
     ///
     /// 参数没有说明时，客户端生成器只能产出 `param1` 这类名字，第三方集成方得去读 handler

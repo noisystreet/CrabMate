@@ -2,11 +2,13 @@
 //!
 //! 拆成多段 `json!` + `merge_component_objects`，降低单函数 `nloc`（`fn-nloc` 棘轮）；运行时合并为单一 object。
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::fragment_merge::merge_object_fragments;
 
 use super::openapi_components_user_data;
+
+use crate::cm_api_contract::openapi::insert_adapted_schema;
 
 fn openapi_components_schemas_from_contract() -> Value {
     Value::Object(crate::cm_api_contract::openapi::openapi_component_schemas())
@@ -242,6 +244,7 @@ pub(super) fn openapi_components_value() -> Value {
             openapi_components_schemas_chat_core(),
             openapi_components_schemas_workspace_tasks_config(),
             openapi_components_schemas_github(),
+            openapi_components_schemas_tools(),
             openapi_components_schemas_memory(),
             openapi_components_schemas_tool_jobs(),
             openapi_components_user_data::openapi_components_schemas_user_data(),
@@ -253,6 +256,29 @@ pub(super) fn openapi_components_value() -> Value {
     let mut root = sec_root;
     root.insert("schemas".to_string(), schemas_merged);
     Value::Object(root)
+}
+
+fn openapi_components_schemas_tools() -> Value {
+    use crate::cm_web_host::http_types::tools::{
+        DynamicToolFileDetail, DynamicToolFileView, PluginsListResponse, ToolDetailView,
+        ToolEnabledResponse, ToolListItem, ToolPolicyView, ToolSourceCounts, ToolsListResponse,
+    };
+
+    // 这些类型住在 `cm_web_host`（`server + web` 门控），`cm_api_contract` 属 `protocol`
+    // 层、不能反向引用它们（`--no-default-features` 下模块不存在）。所以 component 在
+    // **本层**注册，但适配逻辑复用 `cm_api_contract::openapi::insert_adapted_schema`，
+    // 与契约层同一套 OAS 3.0 处理（issue #1566）。
+    let mut map = Map::new();
+    insert_adapted_schema::<ToolSourceCounts>(&mut map, "ToolSourceCounts");
+    insert_adapted_schema::<ToolListItem>(&mut map, "ToolListItem");
+    insert_adapted_schema::<ToolsListResponse>(&mut map, "ToolsListResponse");
+    insert_adapted_schema::<ToolPolicyView>(&mut map, "ToolPolicyView");
+    insert_adapted_schema::<ToolDetailView>(&mut map, "ToolDetailView");
+    insert_adapted_schema::<ToolEnabledResponse>(&mut map, "ToolEnabledResponse");
+    insert_adapted_schema::<DynamicToolFileView>(&mut map, "DynamicToolFileView");
+    insert_adapted_schema::<PluginsListResponse>(&mut map, "PluginsListResponse");
+    insert_adapted_schema::<DynamicToolFileDetail>(&mut map, "DynamicToolFileDetail");
+    Value::Object(map)
 }
 
 fn openapi_components_schemas_tool_jobs() -> Value {

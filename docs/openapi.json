@@ -841,6 +841,98 @@
         "title": "DeleteUploadsResponseBody",
         "type": "object"
       },
+      "DynamicToolFileDetail": {
+        "description": "`GET /tools/plugins/{file}` 单文件详情投影（只读）。",
+        "properties": {
+          "args": {
+            "description": "原始 `args` 字段。",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command_allowed": {
+            "description": "其 `command` 程序名是否在 `allowed_commands` 白名单中。",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "file": {
+            "description": "文件名（相对 `<workspace>/plugins/`）。",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "原始 `parameters` JSON Schema（解析失败时为 `null`）。",
+            "nullable": true,
+            "type": "object"
+          },
+          "pass_args_json": {
+            "description": "原始 `pass_args_json` 字段。",
+            "type": "boolean"
+          },
+          "valid": {
+            "description": "是否通过 `plugins/*.json` 校验。",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file",
+          "name",
+          "description",
+          "valid",
+          "command_allowed",
+          "parameters",
+          "args",
+          "pass_args_json"
+        ],
+        "title": "DynamicToolFileDetail",
+        "type": "object"
+      },
+      "DynamicToolFileView": {
+        "description": "`GET /tools/plugins` 单条工作区动态工具文件投影。",
+        "properties": {
+          "command_allowed": {
+            "description": "其 `command` 程序名是否在 `allowed_commands` 白名单中。",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "error": {
+            "nullable": true,
+            "type": "string"
+          },
+          "file": {
+            "description": "文件名（相对 `<workspace>/plugins/`）。",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "valid": {
+            "description": "是否通过 `plugins/*.json` 校验。",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file",
+          "name",
+          "description",
+          "valid",
+          "command_allowed"
+        ],
+        "title": "DynamicToolFileView",
+        "type": "object"
+      },
       "ExecutorLlmBody": {
         "additionalProperties": false,
         "description": "`ChatRequestBody::executor_llm` 的 JSON 形状（与前端 `executor_llm` 对象一致）。",
@@ -1533,6 +1625,28 @@
         "title": "PermissionView",
         "type": "object"
       },
+      "PluginsListResponse": {
+        "description": "`GET /tools/plugins` 响应。",
+        "properties": {
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/DynamicToolFileView"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plugins",
+          "total"
+        ],
+        "title": "PluginsListResponse",
+        "type": "object"
+      },
       "PutWebSessionsBody": {
         "properties": {
           "active_session_id": {
@@ -1913,6 +2027,114 @@
         ],
         "type": "object"
       },
+      "ToolDetailView": {
+        "description": "`GET /tools/{tool_name}` 响应。",
+        "properties": {
+          "absent_reason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "available_at_level": {
+            "description": "是否在**当前权限等级**下可用；与 [`ToolListItem::available_at_level`] 同一条判据、\n同一档基准，否则清单与详情页会给出互相矛盾的答案（设计 §16.4）。",
+            "type": "boolean"
+          },
+          "category": {
+            "description": "工具类别：`basic` / `development`。",
+            "enum": [
+              "basic",
+              "development"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dev_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "工具的 JSON Schema `parameters`（内置走编译期缓存；动态工具读盘）。",
+            "type": "object"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ToolPolicyView"
+          },
+          "present": {
+            "type": "boolean"
+          },
+          "source": {
+            "description": "工具来源：`builtin` / `dynamic` / `mcp`。",
+            "enum": [
+              "builtin",
+              "dynamic",
+              "mcp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "category",
+          "source",
+          "dev_tags",
+          "present",
+          "available_at_level",
+          "parameters",
+          "policy"
+        ],
+        "title": "ToolDetailView",
+        "type": "object"
+      },
+      "ToolEnabledResponse": {
+        "description": "`PUT /tools/{tool_name}/enabled` 响应。",
+        "properties": {
+          "absent_reason": {
+            "description": "仍不在场时的原因（`feature_not_built` / `config_disabled` / `disabled_by_policy`）；在场时省略。",
+            "nullable": true,
+            "type": "string"
+          },
+          "effective_after_reload": {
+            "description": "已写入 `tool_overrides.json` 并就地生效，无需重启。",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "present": {
+            "description": "落盘并就地生效后，按 D1 口径重算的真实在场态（供调用方察觉被前缀策略拦截等）。",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "工具来源：`builtin` / `dynamic` / `mcp`。",
+            "enum": [
+              "builtin",
+              "dynamic",
+              "mcp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "source",
+          "effective_after_reload",
+          "present"
+        ],
+        "title": "ToolEnabledResponse",
+        "type": "object"
+      },
       "ToolJobCancelResponseBody": {
         "properties": {
           "status": {
@@ -2048,6 +2270,204 @@
           "workspace_changed",
           "result_version"
         ],
+        "type": "object"
+      },
+      "ToolListItem": {
+        "description": "`GET /tools` 单条工具投影。",
+        "properties": {
+          "absent_reason": {
+            "description": "`feature_not_built` / `config_disabled` / `disabled_by_policy`。",
+            "nullable": true,
+            "type": "string"
+          },
+          "available_at_level": {
+            "description": "是否在**当前权限等级**下可用（设计 `permission_levels.md` §16.4）。\n\n与 `present` 是两条独立的轴：`present` 说「本回合能不能被注册」（feature /\n配置开关 / `disabled_tools`），本字段说「注册了能不能调」（等级投影后的\n`tool_allowed_by_caps`）。两者都为 `true` 才真的调得动。\n\n基准是**进程默认等级**（`permission_level` 经 ceiling 钳制），不是某个会话的\n等级——`GET /tools` 是「枚举 + 策略投影」，不引入 `?permission_level=` 过滤（Q7）。",
+            "type": "boolean"
+          },
+          "category": {
+            "description": "工具类别：`basic` / `development`。",
+            "enum": [
+              "basic",
+              "development"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dev_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "present": {
+            "description": "是否在场；`false` 时给出 `absent_reason`。",
+            "type": "boolean"
+          },
+          "source": {
+            "description": "工具来源：`builtin` / `dynamic` / `mcp`。",
+            "enum": [
+              "builtin",
+              "dynamic",
+              "mcp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "category",
+          "source",
+          "dev_tags",
+          "present",
+          "available_at_level"
+        ],
+        "title": "ToolListItem",
+        "type": "object"
+      },
+      "ToolPolicyView": {
+        "description": "`GET /tools/{tool_name}` 策略投影。",
+        "properties": {
+          "background_job_capable": {
+            "type": "boolean"
+          },
+          "parallel_readonly_batch_allowed": {
+            "type": "boolean"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "retry_eligible": {
+            "type": "boolean"
+          },
+          "sub_agent_extra_allow": {
+            "description": "命中的 `sub_agent_*_extra_tools` 集合名（如 `sub_agent_patch_write_extra_tools`）。",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sync_default_inline": {
+            "type": "boolean"
+          },
+          "wall_timeout_secs": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "write_effect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "read_only",
+          "write_effect",
+          "parallel_readonly_batch_allowed",
+          "sync_default_inline",
+          "wall_timeout_secs",
+          "sub_agent_extra_allow",
+          "background_job_capable",
+          "retry_eligible"
+        ],
+        "title": "ToolPolicyView",
+        "type": "object"
+      },
+      "ToolSourceCounts": {
+        "description": "过滤后、分页前按来源计数（满足 `builtin + dynamic + mcp == total`）。",
+        "properties": {
+          "builtin": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dynamic": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mcp": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "present": {
+            "description": "在场（可被本回合注册）工具数。",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "builtin",
+          "dynamic",
+          "mcp",
+          "present"
+        ],
+        "title": "ToolSourceCounts",
+        "type": "object"
+      },
+      "ToolsListResponse": {
+        "description": "`GET /tools` 响应。",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ToolSourceCounts"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "limit": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "permission_level": {
+            "description": "本清单的**等级基准**（`chat` / `read` / `workspace` / `approved` / `unrestricted`）。\n\n即 `available_at_level` 按哪一档算出来的：进程默认档经 `permission_level_max`\n钳制后的值。必须回传——会话可以持久化自己的等级（S5b），与该档常常不同；\n只给 bool 不给基准，客户端看到 `false` 无从解释，看到 `true` 也不知道能不能当真。",
+            "enum": [
+              "chat",
+              "read",
+              "workspace",
+              "approved",
+              "unrestricted"
+            ],
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolListItem"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspace_root": {
+            "description": "当前工作区根；未设置工作区时省略。",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tools",
+          "total",
+          "limit",
+          "offset",
+          "has_more",
+          "counts",
+          "permission_level"
+        ],
+        "title": "ToolsListResponse",
         "type": "object"
       },
       "UploadResponseBody": {
@@ -5357,97 +5777,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "counts": {
-                      "properties": {
-                        "builtin": {
-                          "type": "integer"
-                        },
-                        "dynamic": {
-                          "type": "integer"
-                        },
-                        "mcp": {
-                          "type": "integer"
-                        },
-                        "present": {
-                          "type": "integer"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "has_more": {
-                      "type": "boolean"
-                    },
-                    "limit": {
-                      "type": "integer"
-                    },
-                    "offset": {
-                      "type": "integer"
-                    },
-                    "permission_level": {
-                      "description": "`available_at_level` 的等级基准（进程默认档经 `permission_level_max` 钳制）；会话可持久化自己的等级，故这是解释该字段的前提",
-                      "enum": [
-                        "chat",
-                        "read",
-                        "workspace",
-                        "approved",
-                        "unrestricted"
-                      ],
-                      "type": "string"
-                    },
-                    "tools": {
-                      "items": {
-                        "properties": {
-                          "absent_reason": {
-                            "type": "string"
-                          },
-                          "available_at_level": {
-                            "description": "该工具在 `permission_level` 档下是否可调用；与 `present` 是两条独立的轴（在场 ≠ 调得动）",
-                            "type": "boolean"
-                          },
-                          "category": {
-                            "enum": [
-                              "basic",
-                              "development"
-                            ],
-                            "type": "string"
-                          },
-                          "description": {
-                            "type": "string"
-                          },
-                          "dev_tags": {
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "present": {
-                            "type": "boolean"
-                          },
-                          "source": {
-                            "enum": [
-                              "builtin",
-                              "dynamic",
-                              "mcp"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "total": {
-                      "type": "integer"
-                    },
-                    "workspace_root": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/ToolsListResponse"
                 }
               }
             },
@@ -5929,18 +6259,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "plugins": {
-                      "items": {
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "total": {
-                      "type": "integer"
-                    }
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/PluginsListResponse"
                 }
               }
             },
@@ -6007,39 +6326,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "args": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "command_allowed": {
-                      "type": "boolean"
-                    },
-                    "description": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "file": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "parameters": {
-                      "type": "object"
-                    },
-                    "pass_args_json": {
-                      "type": "boolean"
-                    },
-                    "valid": {
-                      "type": "boolean"
-                    }
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/DynamicToolFileDetail"
                 }
               }
             },
@@ -6141,73 +6428,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "absent_reason": {
-                      "type": "string"
-                    },
-                    "available_at_level": {
-                      "description": "与 `GET /tools` 清单同一条判据、同一档基准",
-                      "type": "boolean"
-                    },
-                    "category": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": "string"
-                    },
-                    "dev_tags": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "parameters": {
-                      "type": "object"
-                    },
-                    "policy": {
-                      "properties": {
-                        "background_job_capable": {
-                          "type": "boolean"
-                        },
-                        "parallel_readonly_batch_allowed": {
-                          "type": "boolean"
-                        },
-                        "read_only": {
-                          "type": "boolean"
-                        },
-                        "retry_eligible": {
-                          "type": "boolean"
-                        },
-                        "sub_agent_extra_allow": {
-                          "description": "命中的 sub_agent_*_extra_tools 集合名",
-                          "items": {
-                            "type": "string"
-                          },
-                          "type": "array"
-                        },
-                        "sync_default_inline": {
-                          "type": "boolean"
-                        },
-                        "wall_timeout_secs": {
-                          "type": "integer"
-                        },
-                        "write_effect": {
-                          "type": "boolean"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "present": {
-                      "type": "boolean"
-                    },
-                    "source": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/ToolDetailView"
                 }
               }
             },
@@ -6328,27 +6549,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "absent_reason": {
-                      "type": "string"
-                    },
-                    "effective_after_reload": {
-                      "type": "boolean"
-                    },
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "present": {
-                      "type": "boolean"
-                    },
-                    "source": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
+                  "$ref": "#/components/schemas/ToolEnabledResponse"
                 }
               }
             },

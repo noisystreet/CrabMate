@@ -9,135 +9,11 @@ use super::{
     RouteDecl, SchemaDecl,
 };
 
-fn tools_list_response() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "tools": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "name": { "type": "string" },
-                        "description": { "type": "string" },
-                        "category": { "type": "string", "enum": ["basic", "development"] },
-                        "source": { "type": "string", "enum": ["builtin", "dynamic", "mcp"] },
-                        "dev_tags": { "type": "array", "items": { "type": "string" } },
-                        "present": { "type": "boolean" },
-                        "absent_reason": { "type": "string" },
-                        "available_at_level": {
-                            "type": "boolean",
-                            "description": "该工具在 `permission_level` 档下是否可调用；与 `present` 是两条独立的轴（在场 ≠ 调得动）"
-                        }
-                    }
-                }
-            },
-            "total": { "type": "integer" },
-            "limit": { "type": "integer" },
-            "offset": { "type": "integer" },
-            "has_more": { "type": "boolean" },
-            "counts": {
-                "type": "object",
-                "properties": {
-                    "builtin": { "type": "integer" },
-                    "dynamic": { "type": "integer" },
-                    "mcp": { "type": "integer" },
-                    "present": { "type": "integer" }
-                }
-            },
-            "permission_level": {
-                "type": "string",
-                "enum": ["chat", "read", "workspace", "approved", "unrestricted"],
-                "description": "`available_at_level` 的等级基准（进程默认档经 `permission_level_max` 钳制）；会话可持久化自己的等级，故这是解释该字段的前提"
-            },
-            "workspace_root": { "type": "string" }
-        }
-    })
-}
-
-fn tools_plugins_response() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "plugins": { "type": "array", "items": { "type": "object" } },
-            "total": { "type": "integer" }
-        }
-    })
-}
-
-fn tool_plugin_detail_response() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "file": { "type": "string" },
-            "name": { "type": "string" },
-            "description": { "type": "string" },
-            "valid": { "type": "boolean" },
-            "error": { "type": "string" },
-            "command_allowed": { "type": "boolean" },
-            "parameters": { "type": "object" },
-            "args": { "type": "array", "items": { "type": "string" } },
-            "pass_args_json": { "type": "boolean" }
-        }
-    })
-}
-
-fn tool_detail_response() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "name": { "type": "string" },
-            "description": { "type": "string" },
-            "category": { "type": "string" },
-            "source": { "type": "string" },
-            "dev_tags": { "type": "array", "items": { "type": "string" } },
-            "present": { "type": "boolean" },
-            "absent_reason": { "type": "string" },
-            "available_at_level": {
-                "type": "boolean",
-                "description": "与 `GET /tools` 清单同一条判据、同一档基准"
-            },
-            "parameters": { "type": "object" },
-            "policy": {
-                "type": "object",
-                "properties": {
-                    "read_only": { "type": "boolean" },
-                    "write_effect": { "type": "boolean" },
-                    "parallel_readonly_batch_allowed": { "type": "boolean" },
-                    "sync_default_inline": { "type": "boolean" },
-                    "wall_timeout_secs": { "type": "integer" },
-                    "sub_agent_extra_allow": {
-                        "type": "array",
-                        "items": { "type": "string" },
-                        "description": "命中的 sub_agent_*_extra_tools 集合名"
-                    },
-                    "background_job_capable": { "type": "boolean" },
-                    "retry_eligible": { "type": "boolean" }
-                }
-            }
-        }
-    })
-}
-
 fn tool_enabled_request() -> Value {
     json!({
         "type": "object",
         "required": ["enabled"],
         "properties": { "enabled": { "type": "boolean" } }
-    })
-}
-
-fn tool_enabled_response() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "name": { "type": "string" },
-            "enabled": { "type": "boolean" },
-            "source": { "type": "string" },
-            "effective_after_reload": { "type": "boolean" },
-            "present": { "type": "boolean" },
-            "absent_reason": { "type": "string" }
-        }
     })
 }
 
@@ -226,7 +102,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "200",
                 description: "工具清单（含 total/limit/offset/has_more/counts）",
-                body: RespBody::Json(SchemaDecl::Inline(tools_list_response)),
+                body: RespBody::Json(SchemaDecl::Ref("ToolsListResponse")),
             },
             RespDecl {
                 status: "400",
@@ -248,7 +124,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
         responses: &[RespDecl {
             status: "200",
             description: "动态工具文件清单（含校验失败原因与命令白名单判定）",
-            body: RespBody::Json(SchemaDecl::Inline(tools_plugins_response)),
+            body: RespBody::Json(SchemaDecl::Ref("PluginsListResponse")),
         }],
         override_kind: Override::None,
     },
@@ -273,7 +149,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "200",
                 description: "单文件详情（含校验结果与原始参数）",
-                body: RespBody::Json(SchemaDecl::Inline(tool_plugin_detail_response)),
+                body: RespBody::Json(SchemaDecl::Ref("DynamicToolFileDetail")),
             },
             RespDecl {
                 status: "400",
@@ -301,7 +177,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "200",
                 description: "工具详情（含 parameters 与 policy）",
-                body: RespBody::Json(SchemaDecl::Inline(tool_detail_response)),
+                body: RespBody::Json(SchemaDecl::Ref("ToolDetailView")),
             },
             RespDecl {
                 status: "400",
@@ -334,7 +210,7 @@ static TOOLS_DECLS: &[RouteDecl] = &[
             RespDecl {
                 status: "200",
                 description: "已写入并生效",
-                body: RespBody::Json(SchemaDecl::Inline(tool_enabled_response)),
+                body: RespBody::Json(SchemaDecl::Ref("ToolEnabledResponse")),
             },
             RespDecl {
                 status: "400",

@@ -145,6 +145,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`GET /openapi.json`：`/tools*` 响应 schema 改由 serde 类型派生（消除手抄漂移，#1566）。** `#1562`
+  迁 `/tools*` 到声明表时为求快照零 diff，用 `SchemaDecl::Inline` 手抄了
+  `cm_web_host/http_types/tools.rs` 里的 serde 结构体；两份定义会各自漂移。现在 9 个类型派生
+  `JsonSchema`，`routes/decl/tools.rs` 的 5 处 `Inline` 改成 `$ref`，删掉约 130 行手抄 schema。
+  组件在 `web/openapi/openapi_components.rs` 注册：`cm_api_contract` 属 `protocol` 层、
+  **不能**反向引用 `cm_web_host`（`--no-default-features` 下模块不存在），但复用同一套
+  OAS 3.0 适配（`insert_adapted_schema` 改为 `pub(crate)`），不复制第二份适配实现。
+  **契约变准**：`required` / `nullable` 现在来自 serde 真实形状（`absent_reason` /
+  `workspace_root` 为可选 + nullable）；`plugins[].items` 从 `{type: object}` 展开为
+  `DynamicToolFileView` 全结构；`usize` / `u64` 字段带 `format: uint` / `uint64` +
+  `minimum: 0`。手抄里的枚举约束（`category` / `source` / `permission_level`）**保留**——
+  serde 侧是 `String`，用 `#[schemars(schema_with = …)]` 表达，不弱化契约。
+  顺带修掉一个**潜伏的适配器 bug**：`adapt_bare_value_property` 会把 `properties` **容器**
+  误当裸值属性，只要容器里有名为 `description` 的字段就给它补 `type` /
+  `additionalProperties: true`，凭空长出两个假字段，`openapi-spec-validator` 因此判整份文档
+  INVALID（本次派生首次触发）。新增 `properties_never_contain_bogus_keyword_fields` 钉住。
 - **`GET /openapi.json`: every parameter now carries a `description`.** 20 parameters shipped without one
   (`job_id`, `tool_job_id`, `tool_name`, memory `offset` / `kind` / `sort` / `id`, MCP server `id`,
   `DELETE /workspace/dir` 的 `path` / `confirm` / `recursive`, …), which left client generators
