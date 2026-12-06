@@ -160,6 +160,20 @@ fn adapt_items_true(map: &mut Map<String, Value>) {
     }
 }
 
+/// `default: null` 必须配 `nullable: true`。
+///
+/// OAS 3.0 要求 `default` **符合同级 `type`**：`{"type":"object","default":null}` 是非法
+/// schema（`null` 不是 object），`openapi-spec-validator` 直接判整份文档 INVALID。
+/// schemars 对 `#[serde(default)]` 的 `serde_json::Value` 字段就会写 `default: null`
+/// （`Value::default()` 是 `Null`）；走 `anyOf: [T, null]` 的字段已由
+/// [`adapt_any_of_null`] 补过 `nullable`，这里兜住其余形态（`schema_with` 自定义、
+/// 裸对象等）。反方向由 `web::openapi::tests::null_default_is_always_nullable` 钉住。
+fn adapt_null_default(map: &mut Map<String, Value>) {
+    if matches!(map.get("default"), Some(Value::Null)) && !map.contains_key("nullable") {
+        map.insert("nullable".into(), Value::Bool(true));
+    }
+}
+
 /// `{ "$ref": X, <其它键> }` → `{ "allOf": [{ "$ref": X }], <其它键> }`。
 ///
 /// OAS 3.0（JSON Reference 语义）里 `$ref` 的兄弟键**一律被忽略**，而 schemars 会给
@@ -198,6 +212,7 @@ fn adapt_node(node: &mut Value) {
             adapt_type_null_array(map);
             adapt_any_of_null(map);
             adapt_bare_value_property(map);
+            adapt_null_default(map);
             adapt_ref_siblings(map);
             for (k, v) in map.iter_mut() {
                 if k == "$ref" {
@@ -533,6 +548,30 @@ mod tests {
         let mut node = json!({ "$ref": "#/$defs/Foo" });
         adapt_node(&mut node);
         assert_eq!(node, json!({ "$ref": "#/components/schemas/Foo" }));
+    }
+
+    /// `default: null` 必须补 `nullable: true`，否则 OAS 3.0 判非法（`default` 要符合同级 `type`）。
+    ///
+    /// 真实触发点：`ClarifyQuestionnaireAnswersBody.answers` 是
+    /// `#[serde(default)] serde_json::Value`，schemars 写 `default: null`，
+    /// 而 `schema_with` 给的是 `type: object`——`openapi-spec-validator` 因此判整份文档 INVALID。
+    #[test]
+    fn null_default_gains_nullable() {
+        let mut node = json!({
+            "type": "object",
+            "additionalProperties": true,
+            "default": null,
+        });
+        adapt_node(&mut node);
+        assert_eq!(node["nullable"], json!(true));
+    }
+
+    /// 已有 `nullable` 时不重复加（也不能把非 null 的 default 动成 nullable）。
+    #[test]
+    fn non_null_default_is_left_alone() {
+        let mut node = json!({ "type": "string", "default": "x" });
+        adapt_node(&mut node);
+        assert!(node.get("nullable").is_none());
     }
 
     fn assert_no_json_schema_null_type(path: &str, node: &Value) {

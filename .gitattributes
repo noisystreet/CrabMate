@@ -1,0 +1,8 @@
+# GitHub PR 视图里默认折叠生成物：`docs/openapi.json` 是 `build_openapi_spec()` 的重生成
+# 产物（真源是 `src/web/routes/decl/**` 的声明表 + schemars 契约类型），逐行审阅没有意义；
+# 改动应当看声明表与 `git log -1 docs/openapi.json` 的说明。
+#
+# `linguist-generated` 只影响 GitHub 的展示（默认折叠 Diff、不计入语言统计），
+# **不改变任何 git 行为**（diff / merge / blame 照旧）。快照一致性仍由
+# `web::openapi::tests::openapi_docs_snapshot_matches_spec` 守着。
+docs/openapi.json linguist-generated=true

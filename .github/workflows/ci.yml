@@ -84,8 +84,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL / libssh2 / Wayland / python3-venv)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev python3-venv
 
       - uses: dtolnay/rust-toolchain@stable
 

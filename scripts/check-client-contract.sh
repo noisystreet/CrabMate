@@ -16,6 +16,9 @@ cargo test --lib openapi -- --nocapture
 echo "[client-contract] OpenAPI core paths (crabmate)"
 cargo test --lib openapi_spec_has_core_paths_and_version -- --nocapture
 
+echo "[client-contract] OpenAPI 规范级校验 (scripts/check-openapi-spec.sh)"
+bash scripts/check-openapi-spec.sh
+
 echo "[client-contract] single-crate protocol feature (Cargo.toml)"
 grep -q '^name = "crabmate"$' "$ROOT/Cargo.toml"
 grep -q '^protocol = \[\]$' "$ROOT/Cargo.toml"
