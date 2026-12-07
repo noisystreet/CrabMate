@@ -74,7 +74,6 @@ pub(crate) use crate::cm_tool_registry::json_schema as tool_json_schema;
 pub(crate) use crate::cm_tool_registry::param_types as tool_param_types;
 mod net;
 mod tool_specs_registry;
-mod tool_summary_args;
 mod workspace_image_chat_hint;
 mod write_sse_preview;
 

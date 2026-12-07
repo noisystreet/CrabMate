@@ -7,7 +7,7 @@ use super::{
 
 /// `codebase_semantic_search`：旧结构体五个字段全带 `#[serde(default)]`（缺键宽容、类型不符
 /// 整体失败）。先把五个字段取完再分支，别因为当前走 query 分支就跳过 `incremental` 的校验。
-impl ToolArgsSummary for super::super::tool_param_types::CodebaseSemanticSearchArgs {
+impl ToolArgsSummary for super::super::param_types::CodebaseSemanticSearchArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let rebuild_index = arg_bool_default(args, "rebuild_index")?;
         let path = arg_opt_str(args, "path")?;
@@ -119,7 +119,7 @@ pub(super) fn terminal_session_arg_display_token(arg: &str) -> String {
 ///
 /// 旧结构体里 `action` 有 `#[serde(default)]`、`path` 是**必填**、`line` / `query` 是
 /// `Option`，但四个字段都会先反序列化——与当前 action 无关的字段类型不符同样没有摘要。
-impl ToolArgsSummary for super::super::tool_param_types::RustAnalyzerArgs {
+impl ToolArgsSummary for super::super::param_types::RustAnalyzerArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let action = arg_str_default(args, "action")?;
         let path = arg_str_raw(args, "path")?;
@@ -171,7 +171,7 @@ fn rust_analyzer_label(action: &str) -> &str {
 
 /// 旧的 `PythonSnippetRunSummaryArgs` 只有 `use_uv: bool` + `#[serde(default)]`：
 /// 缺键 ⇒ false；`null` / 类型不符 ⇒ 整条摘要消失。
-impl ToolArgsSummary for super::super::tool_param_types::PythonSnippetRunArgs {
+impl ToolArgsSummary for super::super::param_types::PythonSnippetRunArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let use_uv = arg_bool_default(args, "use_uv")?;
         Some(if use_uv {
@@ -186,7 +186,7 @@ impl ToolArgsSummary for super::super::tool_param_types::PythonSnippetRunArgs {
 #[cfg(test)]
 mod rust_analyzer_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::RustAnalyzerArgs;
+    use crate::cm_tool_registry::param_types::RustAnalyzerArgs;
     use serde_json::json;
 
     fn line(v: serde_json::Value) -> Option<String> {
@@ -247,7 +247,7 @@ mod rust_analyzer_summary_tests {
 #[cfg(test)]
 mod codebase_semantic_search_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::CodebaseSemanticSearchArgs;
+    use crate::cm_tool_registry::param_types::CodebaseSemanticSearchArgs;
     use serde_json::json;
 
     fn line(v: serde_json::Value) -> Option<String> {
@@ -308,7 +308,7 @@ mod codebase_semantic_search_summary_tests {
 #[cfg(test)]
 mod python_snippet_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::PythonSnippetRunArgs;
+    use crate::cm_tool_registry::param_types::PythonSnippetRunArgs;
     use serde_json::json;
 
     #[test]

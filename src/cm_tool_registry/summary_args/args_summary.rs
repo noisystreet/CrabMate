@@ -15,7 +15,7 @@ use super::{ToolArgsSummary, arg_bool, arg_str, arg_str_any, arg_str_raw, arg_st
 // 输出文本必须与迁移前逐字一致——`fixtures/tool_registry_golden.json` 的
 // `dynamic_summary_samples` 钉住了这一点。
 
-impl ToolArgsSummary for super::super::tool_param_types::ReadFileArgs {
+impl ToolArgsSummary for super::super::param_types::ReadFileArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path")?;
         let suffix = match arg_u64(args, "anchor_line") {
@@ -52,7 +52,7 @@ fn read_file_range_suffix(start: Option<u64>, end: Option<u64>, max_lines: Optio
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::FileWriteArgs {
+impl ToolArgsSummary for super::super::param_types::FileWriteArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path")?;
         Some(format!("create file: {path}"))
@@ -61,7 +61,7 @@ impl ToolArgsSummary for super::super::tool_param_types::FileWriteArgs {
 
 // ── P2 批：代码度量 / 后台任务的 5 个小摘要 ────────────────────────────────
 
-impl ToolArgsSummary for super::super::tool_param_types::CodeStatsArgs {
+impl ToolArgsSummary for super::super::param_types::CodeStatsArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         // 旧结构体是 `Option<String>` + `unwrap_or(".")`：缺失回落 `.`，显式空白串则 trim
         // 成空串而**不**回落——用 `arg_str_raw` 保持这条边界，`arg_str` 会把它当「没给」。
@@ -70,7 +70,7 @@ impl ToolArgsSummary for super::super::tool_param_types::CodeStatsArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::DependencyGraphArgs {
+impl ToolArgsSummary for super::super::param_types::DependencyGraphArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let format = arg_str_raw(args, "format").unwrap_or("mermaid");
         let kind = arg_str_raw(args, "kind").unwrap_or("auto");
@@ -78,7 +78,7 @@ impl ToolArgsSummary for super::super::tool_param_types::DependencyGraphArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::CoverageReportArgs {
+impl ToolArgsSummary for super::super::param_types::CoverageReportArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str_raw(args, "path").unwrap_or("").trim();
         if path.is_empty() {
@@ -89,7 +89,7 @@ impl ToolArgsSummary for super::super::tool_param_types::CoverageReportArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::DeleteDirArgs {
+impl ToolArgsSummary for super::super::param_types::DeleteDirArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path")?;
         Some(if arg_bool(args, "recursive").unwrap_or(false) {
@@ -100,7 +100,7 @@ impl ToolArgsSummary for super::super::tool_param_types::DeleteDirArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::BackgroundJobCancelArgs {
+impl ToolArgsSummary for super::super::param_types::BackgroundJobCancelArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         match arg_str(args, "tool_job_id") {
             Some(id) => Some(format!("cancel background job: {id}")),
@@ -118,25 +118,25 @@ fn truncate_chars(s: &str, max: usize) -> String {
         s.to_string()
     }
 }
-impl ToolArgsSummary for super::super::tool_param_types::ReadBinaryMetaArgs {
+impl ToolArgsSummary for super::super::param_types::ReadBinaryMetaArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("binary metadata: {}", arg_str(args, "path")?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::AppendFileArgs {
+impl ToolArgsSummary for super::super::param_types::AppendFileArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("append to file: {}", arg_str(args, "path")?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::CreateDirArgs {
+impl ToolArgsSummary for super::super::param_types::CreateDirArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("create directory: {}", arg_str(args, "path")?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::DeleteFilesArgs {
+impl ToolArgsSummary for super::super::param_types::DeleteFilesArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         // 旧结构体是 `paths: Vec<String>`：字段缺失或不是数组都等于「没给」。
         let paths = args.get("paths")?.as_array()?;
@@ -157,7 +157,7 @@ impl ToolArgsSummary for super::super::tool_param_types::DeleteFilesArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::GhReleaseCreateArgs {
+impl ToolArgsSummary for super::super::param_types::GhReleaseCreateArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let tag = arg_str(args, "tag")?;
         let draft = arg_bool(args, "draft") == Some(true);
@@ -168,7 +168,7 @@ impl ToolArgsSummary for super::super::tool_param_types::GhReleaseCreateArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::GhIssueCreateArgs {
+impl ToolArgsSummary for super::super::param_types::GhIssueCreateArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let title = arg_str(args, "title")?;
         Some(format!(
@@ -179,7 +179,7 @@ impl ToolArgsSummary for super::super::tool_param_types::GhIssueCreateArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::GhApiArgs {
+impl ToolArgsSummary for super::super::param_types::GhApiArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path")?;
         // `method` 走 `arg_str_raw`：旧实现是 `unwrap_or("GET").trim()`，显式空白串会得到
@@ -194,7 +194,7 @@ impl ToolArgsSummary for super::super::tool_param_types::GhApiArgs {
 
 // ── P2 批：后台任务族（含 `AsyncOnly` 的 run_command / terminal_session）─────────
 
-impl ToolArgsSummary for super::super::tool_param_types::RunCommandArgs {
+impl ToolArgsSummary for super::super::param_types::RunCommandArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         // `command` 既可能是字符串也可能是数组（模型两种都发），所以不走 `arg_str`，
         // 直接看原始 JSON；数组会被拼成一整条命令行。
@@ -210,7 +210,7 @@ impl ToolArgsSummary for super::super::tool_param_types::RunCommandArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::TerminalSessionArgs {
+impl ToolArgsSummary for super::super::param_types::TerminalSessionArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let action_raw = arg_str_raw(args, "action").unwrap_or("").trim();
         let action = action_raw.to_ascii_lowercase();
@@ -260,7 +260,7 @@ impl ToolArgsSummary for super::super::tool_param_types::TerminalSessionArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::BackgroundJobArgs {
+impl ToolArgsSummary for super::super::param_types::BackgroundJobArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let action = arg_str_raw(args, "action").unwrap_or("").trim();
         let id = args
@@ -293,7 +293,7 @@ impl ToolArgsSummary for super::super::tool_param_types::BackgroundJobArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::BackgroundJobWaitArgs {
+impl ToolArgsSummary for super::super::param_types::BackgroundJobWaitArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let id = args
             .get("tool_job_id")
@@ -323,7 +323,7 @@ impl ToolArgsSummary for super::super::tool_param_types::BackgroundJobWaitArgs {
 
 // ── P2 批：检索 / 结构化 / 受控 HTTP ────────────────────────────────────────
 
-impl ToolArgsSummary for super::super::tool_param_types::SearchInFilesEnhancedArgs {
+impl ToolArgsSummary for super::super::param_types::SearchInFilesEnhancedArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let pat = truncate_chars(arg_str(args, "pattern")?, 40);
         Some(match arg_str(args, "path") {
@@ -333,7 +333,7 @@ impl ToolArgsSummary for super::super::tool_param_types::SearchInFilesEnhancedAr
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::SearchReplaceArgs {
+impl ToolArgsSummary for super::super::param_types::SearchReplaceArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path")?;
         // 读的是**原始 JSON**（不是 typed struct），所以新名与旧别名都要认：只读 `search`
@@ -341,8 +341,8 @@ impl ToolArgsSummary for super::super::tool_param_types::SearchReplaceArgs {
         let short = truncate_chars(
             arg_str_any(
                 args,
-                super::super::tool_param_types::SEARCH_REPLACE_OLD_TEXT_KEY,
-                super::super::tool_param_types::SEARCH_REPLACE_OLD_TEXT_ALIASES,
+                super::super::param_types::SEARCH_REPLACE_OLD_TEXT_KEY,
+                super::super::param_types::SEARCH_REPLACE_OLD_TEXT_ALIASES,
             )?,
             30,
         );
@@ -369,7 +369,7 @@ impl ToolArgsSummary for super::super::tool_param_types::SearchReplaceArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::StructuredArgs {
+impl ToolArgsSummary for super::super::param_types::StructuredArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let path = arg_str(args, "path");
         match arg_str_raw(args, "action").unwrap_or("").trim() {
@@ -409,7 +409,7 @@ fn html_text_suffix(args: &serde_json::Value) -> &'static str {
     }
 }
 
-impl ToolArgsSummary for crate::cm_tools::tools::http_fetch::HttpFetchArgs {
+impl ToolArgsSummary for crate::cm_tool_registry::param_types::HttpFetchArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let url = arg_str(args, "url")?;
         let method = arg_str(args, "method")
@@ -419,7 +419,7 @@ impl ToolArgsSummary for crate::cm_tools::tools::http_fetch::HttpFetchArgs {
     }
 }
 
-impl ToolArgsSummary for crate::cm_tools::tools::http_fetch::HttpRequestArgs {
+impl ToolArgsSummary for crate::cm_tool_registry::param_types::HttpRequestArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let url = arg_str(args, "url")?;
         // 与 `http_fetch` 不同，这里的 `method` 是必填：缺了就不出摘要。
@@ -462,26 +462,26 @@ pub(crate) fn summary_move_file(args: &serde_json::Value) -> Option<String> {
     from_to_line(args, "move file")
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::ReadDirEnhancedArgs {
+impl ToolArgsSummary for super::super::param_types::ReadDirEnhancedArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("read dir: {}", path_or_dot(args)?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::GlobFilesArgs {
+impl ToolArgsSummary for super::super::param_types::GlobFilesArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let pattern = arg_str(args, "pattern")?;
         Some(format!("glob {pattern} @ {}", path_or_dot(args)?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::ListTreeArgs {
+impl ToolArgsSummary for super::super::param_types::ListTreeArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("list tree: {}", path_or_dot(args)?))
     }
 }
 
-impl ToolArgsSummary for super::super::tool_param_types::MarkdownCheckLinksArgs {
+impl ToolArgsSummary for super::super::param_types::MarkdownCheckLinksArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let joined = arg_str_vec(args, "roots")?
             .into_iter()
@@ -512,7 +512,7 @@ mod args_summary_tests {
     fn read_file_summary_tolerates_unknown_keys() {
         let v = json!({"path": "src/lib.rs", "bogus": 1, "anchor_line": 7});
         assert_eq!(
-            super::super::super::tool_param_types::ReadFileArgs::summary_line(&v).as_deref(),
+            super::super::super::param_types::ReadFileArgs::summary_line(&v).as_deref(),
             Some("read file: src/lib.rs [@L7 ±120]")
         );
     }
@@ -521,7 +521,7 @@ mod args_summary_tests {
     fn read_file_summary_keeps_range_and_encoding_forms() {
         let v = json!({"path": "a.rs", "start_line": 9, "end_line": 3, "encoding": " gbk "});
         assert_eq!(
-            super::super::super::tool_param_types::ReadFileArgs::summary_line(&v).as_deref(),
+            super::super::super::param_types::ReadFileArgs::summary_line(&v).as_deref(),
             Some("read file: a.rs [3-9] enc=gbk")
         );
     }
@@ -530,13 +530,11 @@ mod args_summary_tests {
     #[test]
     fn create_file_summary_requires_path() {
         assert!(
-            super::super::super::tool_param_types::FileWriteArgs::summary_line(
-                &json!({"content": ""})
-            )
-            .is_none()
+            super::super::super::param_types::FileWriteArgs::summary_line(&json!({"content": ""}))
+                .is_none()
         );
         assert_eq!(
-            super::super::super::tool_param_types::FileWriteArgs::summary_line(
+            super::super::super::param_types::FileWriteArgs::summary_line(
                 &json!({"path": " notes/a.md ", "content": ""})
             )
             .as_deref(),
@@ -548,7 +546,7 @@ mod args_summary_tests {
 #[cfg(test)]
 mod background_family_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::{BackgroundJobArgs, RunCommandArgs};
+    use crate::cm_tool_registry::param_types::{BackgroundJobArgs, RunCommandArgs};
     use serde_json::json;
 
     // 下列案例从 `fragment_gh_archive.rs` / `fragment_git_files_tail.rs` 的旧测试
@@ -612,8 +610,8 @@ mod background_family_summary_tests {
 #[cfg(test)]
 mod field_family_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::http_fetch::{HttpFetchArgs, HttpRequestArgs};
-    use crate::cm_tools::tools::tool_param_types::{SearchReplaceArgs, StructuredArgs};
+    use crate::cm_tool_registry::param_types::{HttpFetchArgs, HttpRequestArgs};
+    use crate::cm_tool_registry::param_types::{SearchReplaceArgs, StructuredArgs};
     use serde_json::json;
 
     // 这组钉的是「同一份入参下摘要必须能区分语义」的边界，快照样本覆盖不到。
@@ -700,7 +698,7 @@ mod field_family_summary_tests {
 #[cfg(test)]
 mod path_family_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::{
+    use crate::cm_tool_registry::param_types::{
         GlobFilesArgs, ListTreeArgs, MarkdownCheckLinksArgs, ReadDirEnhancedArgs,
     };
     use serde_json::json;
