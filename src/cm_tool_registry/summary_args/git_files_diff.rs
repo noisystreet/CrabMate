@@ -7,7 +7,7 @@ use super::{ToolArgsSummary, arg_opt_bool, arg_opt_str, arg_str_default};
 ///
 /// 旧 `GitSummaryArgs` 的每个字段都带 `#[serde(default)]`：缺键宽容，类型不符整体失败
 /// （= 没有摘要）。所以七个字段**一律先取值**，不因为当前 action 用不到就跳过校验。
-impl ToolArgsSummary for super::super::tool_param_types::GitArgs {
+impl ToolArgsSummary for super::super::param_types::GitArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let action = arg_str_default(args, "action")?;
         let mode = arg_opt_str(args, "mode")?;
@@ -91,7 +91,7 @@ fn git_static_label(action: &str) -> &'static str {
 #[cfg(test)]
 mod git_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::GitArgs;
+    use crate::cm_tool_registry::param_types::GitArgs;
     use serde_json::json;
 
     #[test]

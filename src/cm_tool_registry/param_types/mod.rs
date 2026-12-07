@@ -12,6 +12,7 @@ mod delegation;
 mod diagnostics;
 mod exec_file;
 mod git;
+mod net;
 mod schedule;
 mod structured;
 
@@ -44,6 +45,7 @@ pub use self::exec_file::{
 };
 
 pub use self::git::{GitAction, GitArgs};
+pub use self::net::{HttpFetchArgs, HttpRequestArgs};
 
 pub use self::schedule::{
     AddEventArgs, AddReminderArgs, CallGraphSketchArgs, CodeNavAction, CodeNavArgs, EventAction,

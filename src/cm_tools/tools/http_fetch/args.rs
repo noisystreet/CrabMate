@@ -1,29 +1,9 @@
 use reqwest::Url;
-use schemars::JsonSchema;
-use serde::Deserialize;
 
-/// `http_fetch` 工具入参（与发给模型的 `parameters` 同源，见 `tool_specs_registry` 中 `schema_of::<HttpFetchArgs>`）。
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HttpFetchArgs {
-    /// 完整 http(s) URL
-    pub url: String,
-    /// `GET` / `HEAD`（大小写均可），默认 `GET`
-    pub method: Option<String>,
-    /// `raw`（默认）或 `html_text` 等
-    pub text_format: Option<String>,
-}
-
-/// `http_request` 工具入参。
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HttpRequestArgs {
-    pub url: String,
-    pub method: String,
-    /// 可选 JSON 请求体
-    pub json_body: Option<serde_json::Value>,
-    pub text_format: Option<String>,
-}
+// #1583 P1：入参结构已归位到 `cm_tool_registry::param_types`（Args 与 spec 同源，见 `AGENTS.md` §4.9）。
+// 这里只再导出，既有 `http_fetch::args::HttpFetchArgs` 路径与 `use super::args::*` 全部不变；
+// 依赖 `reqwest` 的解析逻辑（`FetchMethod` / `RequestMethod` / `parse_*`）仍留在本文件。
+pub use crate::cm_tool_registry::param_types::{HttpFetchArgs, HttpRequestArgs};
 
 /// 响应体硬上限（与配置 `http_fetch_max_response_bytes` 上界一致）
 pub const ABS_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;

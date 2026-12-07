@@ -4,6 +4,8 @@
 //! `tool_param_types`、`tool_summary_args`、`runners`、`dev_tag`、
 //! `tool_write_effect`、`registry_policy`），其中 `ToolSpec` 的 `name` / `parameters` /
 //! `runner` / `summary` 与 `tool_summary_args` 的字段子集结构全是**同一件事的重复抄写**。
+//! （其中 `tool_param_types` / `tool_summary_args` 已归位到
+//! `cm_tool_registry::{param_types, summary_args}`，见 #1583 P1。）
 //!
 //! 目标形态是「写一次 Args，spec 与摘要由宏派生」：Args 结构（`tool_param_types`）
 //! 已经是 schema 与 runner 反序列化的共同真源，所以
@@ -32,7 +34,7 @@ macro_rules! builtin_tool {
     // ── 同步执行体 + 每工具一份的动态摘要 fn ──────────────────────────────────
     // 用于「多个工具**共用同一个** Args 类型、但摘要要带各自的动词」的情形
     // （当前只有 `copy_file` / `move_file` 共用 `FileFromToOverwriteArgs`）。
-    // 仍然不重抄字段子集结构：`$fn` 与 Args 同侧定义在 `tool_summary_args`。
+    // 仍然不重抄字段子集结构：`$fn` 与 Args 同侧定义在 `cm_tool_registry::summary_args`。
     (
         name: $name:expr,
         args: $args:ty,
@@ -72,7 +74,7 @@ macro_rules! builtin_tool {
             category: $category,
             tags: [$($tag),*],
             summary: ToolSummaryKind::Dynamic(
-                <$args as $crate::cm_tools::tools::tool_summary_args::ToolArgsSummary>::summary_line,
+                <$args as $crate::cm_tool_registry::summary_args::ToolArgsSummary>::summary_line,
             ),
             args_coercion: $crate::cm_tools::tools::builtin_tool!(@coerce $args $(, $coerce)?),
             description: $description,

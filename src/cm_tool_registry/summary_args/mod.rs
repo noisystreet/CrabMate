@@ -14,7 +14,7 @@
 /// 给的 `arguments` 常多带一两个字段。旧的 `*SummaryArgs` 是**故意**不带该属性、只声明
 /// 摘要用得到的字段子集。若改成反序列化整个 Args，「参数合法但多一个字段」会让摘要
 /// **静默消失**——Chat 面板少一行，且没有任何错误提示。因此摘要侧只按字段名取值。
-pub(super) trait ToolArgsSummary {
+pub(crate) trait ToolArgsSummary {
     /// 缺失 / 类型不符的字段按「没给」处理，不影响其余部分。
     fn summary_line(args: &serde_json::Value) -> Option<String>;
 }
@@ -120,7 +120,7 @@ pub(super) fn arg_str_default<'a>(args: &'a serde_json::Value, key: &str) -> Opt
 // 同一作用域，属「假模块」——rust-analyzer 看不到边界、`tests` 名不能复用只能加前缀。
 // 现改为真子模块，各自 `use super::{…}` 显式依赖 helper 与 trait。
 // `specs/*.inc.rs` 用 `ts::summary_copy_file` / `ts::summary_move_file` 指定摘要函数。
-pub(super) use args_summary::{summary_copy_file, summary_move_file};
+pub(crate) use args_summary::{summary_copy_file, summary_move_file};
 
 mod args_summary;
 mod core;

@@ -4,7 +4,7 @@ use super::{ToolArgsSummary, arg_str_raw};
 
 /// 旧的 `WebSearchSummaryArgs` 里 `query: String` 是**必填**（没有 `#[serde(default)]`）：
 /// 缺键 / `null` / 类型不符 ⇒ 整条摘要消失；空白串能反序列化成功，但 trim 后为空 ⇒ 也不出摘要。
-impl ToolArgsSummary for super::super::tool_param_types::WebSearchArgs {
+impl ToolArgsSummary for super::super::param_types::WebSearchArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let q = arg_str_raw(args, "query")?.trim();
         (!q.is_empty()).then(|| format!("web search: {q}"))
@@ -14,7 +14,7 @@ impl ToolArgsSummary for super::super::tool_param_types::WebSearchArgs {
 #[cfg(test)]
 mod web_search_summary_tests {
     use super::*;
-    use crate::cm_tools::tools::tool_param_types::WebSearchArgs;
+    use crate::cm_tool_registry::param_types::WebSearchArgs;
     use serde_json::json;
 
     #[test]
