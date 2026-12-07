@@ -6,18 +6,16 @@
 //!
 //! 现在每条规则都是**数据**（[`FieldCoercion`]），并**绑在 Args 类型上**（[`ArgsCoercion`]）：
 //! spec 写 `coerce: auto`，`builtin_tool!` 展开成 `<Args as ArgsCoercion>::POLICY` 挂到
-//! [`ToolSpec`]，运行时按 spec 查表 —— 既不看工具名，也不由 spec 选常量。
+//! `ToolSpec`（定义在工具层），运行时按 spec 查表 —— 既不看工具名，也不由 spec 选常量。
 //!
 //! 声明可被测试枚举：`tool_args_validate` 的 6 条门禁遍历 `tool_specs()`，把「漏声明」
 //! 「目标键不在 schema」「下界 / 类型 / 枚举写错」「关键工具字段缩水」都变成测试失败。
 //!
 //! **只做入站兼容**：任何策略都不得让 schema 的 `properties` 多出键，别名不反写 schema。
-//!
-//! [`ToolSpec`]: super::ToolSpec
 
 use serde_json::{Map, Value};
 
-use super::tool_param_types::{
+use super::param_types::{
     AppendFileArgs, CodeNavArgs, CodeStatsArgs, CodebaseSemanticSearchArgs, CoverageReportArgs,
     CreateDirArgs, DeleteDirArgs, FileFromToOverwriteArgs, FileWriteArgs, GhApiArgs, GitArgs,
     GlobFilesArgs, ListTreeArgs, ModifyFileArgs, ReadBinaryMetaArgs, ReadDirEnhancedArgs,

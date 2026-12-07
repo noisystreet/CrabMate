@@ -135,10 +135,10 @@ macro_rules! builtin_tool {
     // 写别的值会编译失败：策略与类型是**一一绑定**的（`impl ArgsCoercion for XArgs`），
     // 所以「把策略挂错工具」写不出来 —— 那类错的后果是某工具静默失去别名容错。
     (@coerce $args:ty) => {
-        &$crate::cm_tools::tools::tool_args_coerce::NO_COERCION
+        &$crate::cm_tool_registry::args_coerce::NO_COERCION
     };
     (@coerce $args:ty, auto) => {
-        <$args as $crate::cm_tools::tools::tool_args_coerce::ArgsCoercion>::POLICY
+        <$args as $crate::cm_tool_registry::args_coerce::ArgsCoercion>::POLICY
     };
     // ── 装配：各写法最终收敛到这一处 ─────────────────────────────────────────
     (
