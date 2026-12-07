@@ -83,6 +83,10 @@ pub(crate) mod cm_session_store;
 pub mod cm_agent;
 #[cfg(feature = "server")]
 pub(crate) mod cm_approval;
+/// 测评子系统（批量无人值守执行、适配器、指标、产物提取）。**不是** S4 四桶之一 ——
+/// 本列表按字母序排列，故它夹在 `cm_*` 之间；四个桶的说明在 `context` 处。
+#[cfg(feature = "server")]
+pub(crate) mod cm_benchmark;
 #[cfg(feature = "server")]
 #[doc(hidden)]
 pub mod cm_config;
@@ -131,15 +135,15 @@ pub mod cm_workflow;
 pub(crate) mod cm_xdg;
 #[cfg(feature = "server")]
 pub(crate) mod cmd_mate;
-#[cfg(feature = "server")]
-pub(crate) mod mcp;
-// S4-P1c 桶门面（见 #1300 §1.4）：当前只做转发，P2 才把成员文件搬进来。
-#[cfg(feature = "server")]
-pub(crate) mod cm_benchmark;
+/// S4 四桶之一（其余三个：`jobs` / `obs` / `tool_host`；其间的 `mcp` **不是**桶，只因字母序排在此处）。
+/// 成员文件**已全部搬入**（P1c「只做转发」阶段已结束），桶内即真实现；
+/// `tool_sandbox` 按 §4.2 方案 A 留在顶层，不进桶。
 #[cfg(feature = "server")]
 pub(crate) mod context;
 #[cfg(feature = "server")]
 pub(crate) mod jobs;
+#[cfg(feature = "server")]
+pub(crate) mod mcp;
 #[cfg(feature = "server")]
 pub(crate) mod obs;
 #[cfg(feature = "server")]
