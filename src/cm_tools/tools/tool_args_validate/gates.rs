@@ -1,8 +1,8 @@
 //! #1381 门禁：宽容化策略声明 ↔ JSON Schema 一致性（遍历 `tool_specs()`，不写死工具清单）。
 
 use super::*;
+use crate::cm_tool_registry::args_coerce::{ArgsCoercionPolicy, FieldKind};
 use crate::cm_tools::tools::ToolSpec;
-use crate::cm_tools::tools::tool_args_coerce::{ArgsCoercionPolicy, FieldKind};
 
 // ── #1381 门禁：策略声明 ↔ JSON Schema 一致性 ───────────────────────────
 //
@@ -305,7 +305,7 @@ fn assert_enum_targets(
     layer: &str,
     schema: &Value,
     props: &serde_json::Map<String, Value>,
-    field: &crate::cm_tools::tools::tool_args_coerce::FieldCoercion,
+    field: &crate::cm_tool_registry::args_coerce::FieldCoercion,
 ) {
     let table = match field.kind {
         FieldKind::EnumSynonyms(t) | FieldKind::EnumSynonymsStrict(t) => t,

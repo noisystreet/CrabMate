@@ -64,8 +64,6 @@ mod table_text;
 #[cfg(feature = "diff-tools")]
 mod text_diff;
 mod text_truncate;
-#[cfg(feature = "schema-tools")]
-mod tool_args_coerce;
 mod tool_args_validate;
 // 定义已下沉到 `crate::cm_tool_registry`（#1510 P3-3 第一批）：两者零 `crate::` 依赖，
 // 却被注册表与各工具实现共用。这里保留模块别名，使既有 `super::tool_param_types::…`

@@ -8,7 +8,7 @@
 //! `path` / `content` / `from` / `to` 的入站别名、守卫键上抬等）。
 //!
 //! 规则本身是**数据**，声明在各工具的 `builtin_tool! { … coerce: … }`（策略常量与引擎见
-//! [`super::tool_args_coerce`]）；本模块只负责「查 spec → 跑策略 → 校验」，见
+//! [`crate::cm_tool_registry::args_coerce`]）；本模块只负责「查 spec → 跑策略 → 校验」，见
 //! [`coerce_builtin_tool_args_value`] 与 [`effective_builtin_tool_args_json`]。
 //! 历史实现按工具名 `if` 分派，新增参数要改两处，漏改只会静默少做一步归一（#1381）。
 
@@ -56,7 +56,7 @@ pub fn coerce_builtin_tool_args_value(name: &str, v: &mut Value) -> bool {
     let Some(spec) = super::find_spec(name) else {
         return false;
     };
-    super::tool_args_coerce::coerce_args_value(spec.args_coercion, v)
+    crate::cm_tool_registry::args_coerce::coerce_args_value(spec.args_coercion, v)
 }
 
 /// 内置工具入参 JSON：解析成功后做一轮 [`coerce_builtin_tool_args_value`]，若有改写则返回序列化字符串供校验与 runner 共用。

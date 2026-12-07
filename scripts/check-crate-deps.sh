@@ -116,7 +116,8 @@ check_forbidden_mod src/cm_tool_exec.rs crate::cm_tools \
   "exec infrastructure must not depend on the tool layer"
 check_forbidden_mod src/cm_tool_exec.rs crate::cm_agent \
   "exec infrastructure must not depend on the domain layer"
-# #1510 P3-3：`cm_tool_registry` 只有参数类型与 schema 生成，自身零 `crate::` 依赖。
+# #1510 P3-3 / #1583 P1：`cm_tool_registry` 装参数类型、schema 生成与入参宽容化策略，
+# 自身零 `crate::` 依赖（内部只用 `super::param_types`）。
 check_forbidden_mod src/cm_tool_registry crate::cm_tools \
   "registry param types / schema must not depend on the tool layer"
 check_forbidden_mod src/cm_tool_registry crate::cm_agent \
