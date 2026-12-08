@@ -217,7 +217,7 @@ pub(super) fn merge_system_prompt_layers_for_finalize(
     )?;
     let system_prompt =
         stack_l0_with_coding_workbench(&universal_l0_system_prompt, &coding_workbench_increment);
-    // 技能 L2 索引不在此拼装：它按**会话工作区根**扫描，与 `skill_read` 同一基准，
+    // 技能 L2 索引不在此拼装：它按**会话工作区根**扫描，与 `load_skill` 同一基准，
     // 见 `context_bootstrap::prompt_compose`（#1326）。
     Ok(PromptMergeForRoles {
         universal_l0_system_prompt,

@@ -1,25 +1,30 @@
-//! `skill_read`：按可调用 id 读取技能正文——发现式加载（progressive disclosure）的读取端，见 #1326。
+//! `load_skill`：按可调用 id 读取技能正文——发现式加载（progressive disclosure）的读取端，见 #1326。
 //!
 //! **与 `read_file` 的分工**：`read_file` 的路径校验锁在**会话工作区**内
 //! （[`crate::cm_tools::tools::file::path::resolve_for_read`]），而 skills 三层里的用户级
 //! （`$XDG_CONFIG_HOME/crabmate/skills`）与系统级（`/etc/crabmate/skills`）在工作区之外。
 //!
 //! 因此本工具**不接受路径**：只收 callable id，解析走
-//! [`crate::cm_config::skills_slash::resolve_skill_by_id`]。命中的文件必然来自配置里已声明的三层目录之一，
-//! 无法用 `..` / symlink 指到别处；正文按 `skills_max_chars` 截断后返回。
+//! [`crate::cm_config::skills_slash::resolve_skill_managed_by_id`]。命中的文件必然来自配置里已声明的
+//! 三层目录之一，无法用 `..` / symlink 指到别处；正文按 `skills_max_chars` 截断后返回。
+//!
+//! 目录形态（`<id>/SKILL.md`）还会追加**技能包资源清单**，供模型接着调用
+//! [`super::resource::read_skill_resource`] 按包内相对路径读取配套文件。
 
 use std::path::Path;
 
 use crate::cm_config::SkillsConfigSection;
-use crate::cm_config::skills::SkillDoc;
-use crate::cm_config::skills_slash::{SkillSlashError, resolve_skill_by_id, skill_callable_id};
+use crate::cm_config::skills::SkillManagedDoc;
+use crate::cm_config::skills_slash::{resolve_skill_managed_by_id, skill_callable_id};
 use crate::cm_tool_result::ToolError;
-use crate::cm_tools::tools::tool_param_types::SkillReadArgs;
+use crate::cm_tools::tools::tool_param_types::LoadSkillArgs;
 
-/// 入口：解析 id → 渲染正文（失败路径全部显式返回 [`ToolError`]）。
+use super::{map_resolve_error, resource};
+
+/// 入口：解析 id → 渲染正文与资源清单（失败路径全部显式返回 [`ToolError`]）。
 #[allow(clippy::result_large_err)]
-pub(crate) fn skill_read(
-    args: SkillReadArgs,
+pub(crate) fn load_skill(
+    args: LoadSkillArgs,
     skills: &SkillsConfigSection,
     working_dir: &Path,
 ) -> Result<String, ToolError> {
@@ -29,33 +34,27 @@ pub(crate) fn skill_read(
             "错误：缺少 id 参数（技能可调用 id，例如 api-design）".to_string(),
         ));
     }
-    let doc = resolve_skill_by_id(skills.list_opts(working_dir), id).map_err(map_resolve_error)?;
-    Ok(render_skill_body(&doc, skills.skills_max_chars))
+    let managed = resolve_skill_managed_by_id(skills.list_opts(working_dir), id)
+        .map_err(|e| map_resolve_error(e, "load_skill_io_failed"))?;
+    Ok(render_skill_body(&managed, skills.skills_max_chars))
 }
 
-/// 解析失败一律归类为「参数/目标不合法」；只有扫描目录的 IO 失败算外部错误。
-fn map_resolve_error(e: SkillSlashError) -> ToolError {
-    match e {
-        SkillSlashError::Io(msg) => {
-            ToolError::external_code("skill_read_io_failed", format!("错误：{msg}"))
-        }
-        other => ToolError::invalid_args(format!("错误：{other}")),
-    }
-}
-
-fn render_skill_body(doc: &SkillDoc, max_chars: usize) -> String {
-    let out = format!(
+fn render_skill_body(managed: &SkillManagedDoc, max_chars: usize) -> String {
+    let doc = &managed.doc;
+    let mut out = format!(
         "技能：{}（`{}`）\n\n---\n\n{}",
         skill_callable_id(doc),
         doc.display_path,
         doc.content.trim()
     );
+    out.push_str("\n\n");
+    out.push_str(&resource::render_package_listing(managed));
     if out.chars().count() <= max_chars {
         return out;
     }
     let mut truncated = crate::cm_config::text_util::truncate_str_to_max_chars(&out, max_chars);
     truncated.push_str(
-        "\n\n[提示] 技能正文已按 skills_max_chars 截断。后续不得假定未出现在本结果中的条文。",
+        "\n\n[提示] 技能正文与资源清单已按 skills_max_chars 截断。后续不得假定未出现在本结果中的条文或资源。",
     );
     truncated
 }
@@ -93,16 +92,44 @@ mod tests {
             ".crabmate/skills/api-design/SKILL.md",
             "---\nname: api-design\ndescription: Design and review APIs.\n---\n# API Design\n\nbody-line\n",
         );
-        let out = skill_read(
-            SkillReadArgs {
+        write_skill(
+            tmp.path(),
+            ".crabmate/skills/api-design/references/rest.md",
+            "# REST\n",
+        );
+        let out = load_skill(
+            LoadSkillArgs {
                 id: "api-design".to_string(),
             },
             &skills_section(32_000),
             tmp.path(),
         )
-        .expect("skill_read 应成功");
+        .expect("load_skill 应成功");
         assert!(out.contains("api-design"), "输出应含可调用 id：{out}");
         assert!(out.contains("body-line"), "输出应含正文：{out}");
+        assert!(
+            out.contains("references/rest.md"),
+            "目录形态技能应列出包内资源：{out}"
+        );
+    }
+
+    #[test]
+    fn flat_skill_reports_no_resource_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_skill(
+            tmp.path(),
+            ".crabmate/skills/flat.md",
+            "---\nname: flat\n---\nflat body\n",
+        );
+        let out = load_skill(
+            LoadSkillArgs {
+                id: "flat".to_string(),
+            },
+            &skills_section(32_000),
+            tmp.path(),
+        )
+        .expect("load_skill 应成功");
+        assert!(out.contains("平铺"), "应说明平铺单文件没有资源目录：{out}");
     }
 
     #[test]
@@ -113,8 +140,8 @@ mod tests {
             ".crabmate/skills/known/SKILL.md",
             "---\nname: known\n---\nbody\n",
         );
-        let err = skill_read(
-            SkillReadArgs {
+        let err = load_skill(
+            LoadSkillArgs {
                 id: "no-such-skill".to_string(),
             },
             &skills_section(32_000),
@@ -133,8 +160,8 @@ mod tests {
             ".crabmate/skills/big/SKILL.md",
             &format!("---\nname: big\n---\n{body}\n"),
         );
-        let out = skill_read(
-            SkillReadArgs {
+        let out = load_skill(
+            LoadSkillArgs {
                 id: "big".to_string(),
             },
             &skills_section(1_024),
@@ -176,7 +203,7 @@ mod tests {
             ("user-skill", "user body"),
             ("system-skill", "system body"),
         ] {
-            let out = skill_read(SkillReadArgs { id: id.to_string() }, &section, ws.path())
+            let out = load_skill(LoadSkillArgs { id: id.to_string() }, &section, ws.path())
                 .unwrap_or_else(|e| panic!("`{id}` 应可读：{e}"));
             assert!(out.contains(marker), "`{id}` 输出应含正文：{out}");
         }

@@ -29,6 +29,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **Skill 资源读取：`skill_read` 更名 `load_skill`，新增 `read_skill_resource`（Agent Skills 渐进披露）。**
+  `load_skill` 仍按可调用 id 返回 `SKILL.md` 正文；目录形态技能额外返回**技能包资源清单**。
+  `read_skill_resource` 再按 `id` + **技能包内相对路径**读取 `references/`、`templates/` 等配套文件。
+  包根取自扫描结果（跨层覆盖后不会误读被遮蔽的低层技能），路径经规范化与 `canonicalize` 校验，
+  拒绝绝对路径、`..` 与指向包外的符号链接；仅 `<id>/SKILL.md` 目录形态可用，平铺 `*.md` 没有资源目录。
+  **破坏性变更**：工具名 `skill_read` → `load_skill`（旧名不再注册）。
+
 - **`crabmatectl add` 可以不带 `--workspace`：实例建成「待绑定」态（#1577）。** 原先 `add`（CLI 与 socket 控制面）
   都把 `workspace` 当必填，于是「先把实例建出来、client 连上后再绑定工作区」（#1183 的待绑定语义）只能**手写**
   `instances.toml`。现在 `workspace` 三处（`AddCmd` / `AddSpec` / `AddRequest`）都是 `Option<String>`：省略即

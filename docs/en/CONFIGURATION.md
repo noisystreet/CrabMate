@@ -445,7 +445,7 @@ Optional table **`[tool_registry]`** in **`config/tools.toml`** or your **`confi
   whole prefix units, so one drift costs at least two rounds). Default is **`false`**.
 
 **Skills discovery (default)**: with **`skills_enabled`**, the first **`system`** carries a **full** `id — description` index of the
-  **merged three-layer skills catalog**, and bodies come on demand via **`skill_read`** (or forced by **`/<skill-id>`**). The old
+  **merged three-layer skills catalog**, and bodies come on demand via **`load_skill`** (or forced by **`/<skill-id>`**). The old
   per-turn Top-K scoring (**`skills_top_k`** / **`CM_SKILLS_TOP_K`**) was removed; a leftover key now fails the config load. Layers:
   workspace **`skills_dir`** (default **`.crabmate/skills`**),
   user **`skills_user_dir`** (default **`$XDG_CONFIG_HOME/crabmate/skills`**), system **`skills_system_dir`** (default **`/etc/crabmate/skills`**);

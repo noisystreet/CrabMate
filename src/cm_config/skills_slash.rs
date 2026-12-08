@@ -3,7 +3,10 @@
 use std::fmt;
 use std::path::Path;
 
-use super::skills::{SkillDoc, SkillsListOpts, list_skills, skill_ui_description};
+use super::skills::{
+    SkillDoc, SkillManagedDoc, SkillsListOpts, list_skills, list_skills_effective,
+    skill_ui_description,
+};
 
 /// 嵌入 turn-build `String` 错误中的标记，供 Web 映射为 `SKILL_INVOKE_FAILED`。
 const TURN_ERR_TAG: &str = "__crabmate_skill_slash__";
@@ -93,8 +96,8 @@ fn catalog_display_path(doc: &SkillDoc) -> String {
     }
 }
 
-fn hints_from_docs(docs: &[SkillDoc]) -> String {
-    docs.iter()
+fn hints_from_docs<'a>(docs: impl IntoIterator<Item = &'a SkillDoc>) -> String {
+    docs.into_iter()
         .filter(|d| {
             let id = skill_callable_id(d);
             !is_reserved_slash_head(&id)
@@ -117,25 +120,56 @@ pub fn resolve_skill_by_id(
     resolve_skill_in_docs(&docs, id)
 }
 
+/// 与 [`resolve_skill_by_id`] 同一套解析规则，但返回带层标签、绝对路径与**技能包根**的条目。
+///
+/// `read_skill_resource` 用它定位技能包：包根只能取自扫描结果，**不能**按 `id` 重拼，
+/// 否则跨层覆盖（低层同 id 被高层遮蔽）后会读到未生效的那一份。
+pub fn resolve_skill_managed_by_id(
+    list_opts: SkillsListOpts<'_>,
+    id: &str,
+) -> Result<SkillManagedDoc, SkillSlashError> {
+    let managed = list_skills_effective(list_opts).map_err(SkillSlashError::Io)?;
+    let docs: Vec<&SkillDoc> = managed.iter().map(|m| &m.doc).collect();
+    let idx = resolve_skill_index_in_docs(&docs, id)?;
+    managed
+        .into_iter()
+        .nth(idx)
+        .ok_or_else(|| SkillSlashError::Io("skill 解析索引越界（内部错误）".to_string()))
+}
+
 fn resolve_skill_in_docs(docs: &[SkillDoc], id: &str) -> Result<SkillDoc, SkillSlashError> {
+    let refs: Vec<&SkillDoc> = docs.iter().collect();
+    let idx = resolve_skill_index_in_docs(&refs, id)?;
+    Ok(docs[idx].clone())
+}
+
+fn resolve_skill_index_in_docs(docs: &[&SkillDoc], id: &str) -> Result<usize, SkillSlashError> {
     let id = id.trim();
     if id.is_empty() {
         return Err(SkillSlashError::EmptyId);
     }
     let id_l = id.to_ascii_lowercase();
 
-    let mut by_callable: Vec<&SkillDoc> = docs
+    let mut by_callable: Vec<usize> = docs
         .iter()
-        .filter(|d| skill_callable_id(d).eq_ignore_ascii_case(&id_l))
+        .enumerate()
+        .filter(|(_, d)| skill_callable_id(d).eq_ignore_ascii_case(&id_l))
+        .map(|(i, _)| i)
         .collect();
-    by_callable.sort_by(|a, b| a.display_path.cmp(&b.display_path));
-    by_callable.dedup_by(|a, b| a.display_path == b.display_path);
+    by_callable.sort_by(|&a, &b| docs[a].display_path.cmp(&docs[b].display_path));
+    by_callable.dedup_by(|a, b| docs[*a].display_path == docs[*b].display_path);
     match by_callable.len() {
-        1 => return Ok(by_callable.remove(0).clone()),
+        1 => return Ok(by_callable[0]),
         n if n > 1 => {
             let candidates = by_callable
                 .iter()
-                .map(|d| format!("{} (`{}`)", skill_callable_id(d), catalog_display_path(d)))
+                .map(|&i| {
+                    format!(
+                        "{} (`{}`)",
+                        skill_callable_id(docs[i]),
+                        catalog_display_path(docs[i])
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("；");
             return Err(SkillSlashError::Ambiguous {
@@ -146,23 +180,31 @@ fn resolve_skill_in_docs(docs: &[SkillDoc], id: &str) -> Result<SkillDoc, SkillS
         _ => {}
     }
 
-    let mut by_stem_alias: Vec<&SkillDoc> = docs
+    let mut by_stem_alias: Vec<usize> = docs
         .iter()
-        .filter(|d| {
+        .enumerate()
+        .filter(|(_, d)| {
             !skill_callable_id(d).eq_ignore_ascii_case(&id_l)
                 && skill_stem(d)
                     .as_deref()
                     .is_some_and(|s| s.eq_ignore_ascii_case(&id_l))
         })
+        .map(|(i, _)| i)
         .collect();
-    by_stem_alias.sort_by(|a, b| a.display_path.cmp(&b.display_path));
-    by_stem_alias.dedup_by(|a, b| a.display_path == b.display_path);
+    by_stem_alias.sort_by(|&a, &b| docs[a].display_path.cmp(&docs[b].display_path));
+    by_stem_alias.dedup_by(|a, b| docs[*a].display_path == docs[*b].display_path);
     match by_stem_alias.len() {
-        1 => Ok(by_stem_alias.remove(0).clone()),
+        1 => Ok(by_stem_alias[0]),
         n if n > 1 => {
             let candidates = by_stem_alias
                 .iter()
-                .map(|d| format!("{} (`{}`)", skill_callable_id(d), catalog_display_path(d)))
+                .map(|&i| {
+                    format!(
+                        "{} (`{}`)",
+                        skill_callable_id(docs[i]),
+                        catalog_display_path(docs[i])
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("；");
             Err(SkillSlashError::Ambiguous {
@@ -172,7 +214,7 @@ fn resolve_skill_in_docs(docs: &[SkillDoc], id: &str) -> Result<SkillDoc, SkillS
         }
         _ => Err(SkillSlashError::NotFound {
             id: id.to_string(),
-            hints: hints_from_docs(docs),
+            hints: hints_from_docs(docs.iter().copied()),
         }),
     }
 }

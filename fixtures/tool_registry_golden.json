@@ -101,8 +101,16 @@
       "args": {
         "id": "api-design"
       },
-      "summary": "read skill: api-design",
-      "tool": "skill_read"
+      "summary": "load skill: api-design",
+      "tool": "load_skill"
+    },
+    {
+      "args": {
+        "id": "api-design",
+        "path": "references/api.md"
+      },
+      "summary": "read skill resource: api-design (references/api.md)",
+      "tool": "read_skill_resource"
     },
     {
       "args": {
@@ -637,7 +645,8 @@
     "env_var_check",
     "self_config_info",
     "skill_manage",
-    "skill_read",
+    "load_skill",
+    "read_skill_resource",
     "delegate_task"
   ],
   "tools": {
@@ -3496,6 +3505,29 @@
         "general"
       ]
     },
+    "load_skill": {
+      "category": "development",
+      "description": "按可调用 id 加载**技能正文**（`SKILL.md` 全文）。技能索引只常驻名称与描述；需要某条技能的条文时用本工具加载，不要凭索引猜测。`id` 取 `skill_manage` 的 `list` 输出里的可调用标识（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。三层（系统 / 用户 / 工作区，工作区优先）均可读，用户级与系统级目录在工作区之外，故不能用 `read_file` 代替。目录形态技能还会返回**技能包资源清单**（`references/`、`templates/` 等），需要这些配套文件时再用 `read_skill_resource` 按相对路径读取；平铺单文件技能没有资源目录。正文与清单按 `skills_max_chars` 截断。未找到时返回可选 id 示例。",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "default": "",
+            "description": "技能可调用 id（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。\n不接受路径：三层 skills 目录由配置决定，工具内不做任意路径读取。",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "LoadSkillArgs",
+        "type": "object"
+      },
+      "summary": "dynamic",
+      "tags": [
+        "general"
+      ]
+    },
     "long_term_forget": {
       "category": "development",
       "description": "按 `memory_id` 或正文精确匹配删除长期记忆条目；可选 `explicit_only` 仅删显式记忆。",
@@ -4356,6 +4388,36 @@
         "general"
       ]
     },
+    "read_skill_resource": {
+      "category": "development",
+      "description": "读取**技能包内的配套资源**（渐进披露第二层），例如 `references/api.md`、`templates/AGENTS.md`。仅适用于 `<id>/SKILL.md` 目录形态技能；`id` 与 `load_skill` 相同，`path` 必须是技能包内相对路径（不接受绝对路径、`..` 或指向包外的符号链接）。资源清单由 `load_skill` 返回；需要完整条文时再调用本工具。内容按 `skills_max_chars` 截断，缺失文件时返回包内资源清单。",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "default": "",
+            "description": "技能可调用 id（与 `load_skill` 相同）。",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "description": "技能包内相对路径（例如 `references/api.md`、`templates/AGENTS.md`）。\n只接受 `<id>/SKILL.md` 目录形态；平铺 `*.md` 技能没有资源目录。\n拒绝绝对路径、`..` 与指向包外的符号链接。",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "ReadSkillResourceArgs",
+        "type": "object"
+      },
+      "summary": "dynamic",
+      "tags": [
+        "general"
+      ]
+    },
     "regex_test": {
       "category": "basic",
       "description": "纯内存正则表达式测试。输入 pattern 与 test_strings 数组，返回每条字符串的匹配结果与捕获组。用于验证搜索规则或编写正则时快速测试。",
@@ -5131,29 +5193,6 @@
       "summary": {
         "static": "Skill install/list/remove"
       },
-      "tags": [
-        "general"
-      ]
-    },
-    "skill_read": {
-      "category": "development",
-      "description": "按可调用 id 读取**技能正文**（`SKILL.md` 全文）。技能索引只常驻名称与描述；需要某条技能的条文时用本工具读取，不要凭索引猜测。`id` 取 `skill_manage` 的 `list` 输出里的可调用标识（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。三层（系统 / 用户 / 工作区，工作区优先）均可读，用户级与系统级目录在工作区之外，故不能用 `read_file` 代替。正文按 `skills_max_chars` 截断。未找到时返回可选 id 示例。",
-      "parameters": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "default": "",
-            "description": "技能可调用 id（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。\n不接受路径：三层 skills 目录由配置决定，工具内不做任意路径读取。",
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "title": "SkillReadArgs",
-        "type": "object"
-      },
-      "summary": "dynamic",
       "tags": [
         "general"
       ]

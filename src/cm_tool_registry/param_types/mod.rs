@@ -32,10 +32,10 @@ pub use self::cargo_gh_py::{
 };
 
 pub use self::diagnostics::{
-    CrateContractMapArgs, DiagnosticSummaryArgs, LongTermForgetArgs, LongTermMemoryListArgs,
-    LongTermRememberArgs, PresentClarificationQuestionnaireArgs, RepoOverviewSweepArgs,
-    SelfConfigInfoArgs, SkillManageAction, SkillManageArgs, SkillManageLayer, SkillReadArgs,
-    SummarizeExperienceArgs,
+    CrateContractMapArgs, DiagnosticSummaryArgs, LoadSkillArgs, LongTermForgetArgs,
+    LongTermMemoryListArgs, LongTermRememberArgs, PresentClarificationQuestionnaireArgs,
+    ReadSkillResourceArgs, RepoOverviewSweepArgs, SelfConfigInfoArgs, SkillManageAction,
+    SkillManageArgs, SkillManageLayer, SummarizeExperienceArgs,
 };
 
 pub use self::exec_file::{

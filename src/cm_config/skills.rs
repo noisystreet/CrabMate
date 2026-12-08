@@ -46,7 +46,7 @@ impl SkillsConfigSection {
 /// Options for [`merge_system_prompt_with_skills_selected_with_meta`]：只承载 `/<id>` 强制注入所需入参。
 ///
 /// 旧的按轮打分预注入（`top_k` / `user_text` / 三层目录扫描）已删除（#1326）：正文只有两条来源——
-/// `/<id>` 强制注入（本结构）与 `skill_read` 按需读取。
+/// `/<id>` 强制注入（本结构）与 `load_skill` 按需读取。
 #[derive(Debug, Clone, Copy)]
 pub struct SkillsSelectedMergeOpts<'a> {
     pub skills_enabled: bool,
@@ -238,6 +238,8 @@ impl SkillLayer {
 pub struct SkillManagedDoc {
     pub layer: SkillLayer,
     pub abs_path: PathBuf,
+    /// `<id>/SKILL.md` 形态的技能包根；平铺 `*.md` 为 `None`（不得读取同级文件）。
+    pub package_root: Option<PathBuf>,
     pub doc: SkillDoc,
 }
 
@@ -247,6 +249,14 @@ impl SkillManagedDoc {
     pub fn merge_key(&self) -> String {
         skill_merge_key(&self.doc)
     }
+}
+
+/// 平铺文件与技能包目录的判定：父目录就是该层 skills 根时没有包根。
+fn package_root_for(abs_path: &Path, layer_dir: &Path) -> Option<PathBuf> {
+    abs_path
+        .parent()
+        .filter(|parent| *parent != layer_dir)
+        .map(Path::to_path_buf)
 }
 
 /// 解析单个技能层目录（供写入 / 管理定位）：空串 = 该层未启用 → `Err`；相对路径相对 `base_dir`。
@@ -268,9 +278,11 @@ pub fn list_skills_by_layer(opts: SkillsListOpts<'_>) -> Result<Vec<SkillManaged
         resolve_optional_layer_dir(opts.workspace_base_dir, opts.skills_system_dir)?
     {
         for doc in list_skills_layer_lenient(&system_dir, &system_dir, "system") {
+            let abs_path = system_dir.join(&doc.display_path);
             out.push(SkillManagedDoc {
                 layer: SkillLayer::System,
-                abs_path: system_dir.join(&doc.display_path),
+                package_root: package_root_for(&abs_path, &system_dir),
+                abs_path,
                 doc,
             });
         }
@@ -279,9 +291,11 @@ pub fn list_skills_by_layer(opts: SkillsListOpts<'_>) -> Result<Vec<SkillManaged
         resolve_optional_layer_dir(opts.workspace_base_dir, opts.skills_user_dir)?
     {
         for doc in list_skills_layer_lenient(&user_dir, &user_dir, "user") {
+            let abs_path = user_dir.join(&doc.display_path);
             out.push(SkillManagedDoc {
                 layer: SkillLayer::User,
-                abs_path: user_dir.join(&doc.display_path),
+                package_root: package_root_for(&abs_path, &user_dir),
+                abs_path,
                 doc,
             });
         }
@@ -290,9 +304,11 @@ pub fn list_skills_by_layer(opts: SkillsListOpts<'_>) -> Result<Vec<SkillManaged
     // 工作区层失败仍上抛：相对路径配置错误应可见。
     for doc in list_skills_in_resolved_dir(&workspace_dir, opts.workspace_base_dir)? {
         // display_path 相对工作区根（skills_dir 为绝对路径且在根外时即为绝对路径，join 语义仍正确）。
+        let abs_path = opts.workspace_base_dir.join(&doc.display_path);
         out.push(SkillManagedDoc {
             layer: SkillLayer::Workspace,
-            abs_path: opts.workspace_base_dir.join(&doc.display_path),
+            package_root: package_root_for(&abs_path, &workspace_dir),
+            abs_path,
             doc,
         });
     }
@@ -397,27 +413,30 @@ pub fn list_skills_from_base(base_dir: &Path, skills_dir: &str) -> Result<Vec<Sk
 /// - **同层**：保留全部条目（同 id 仍可由 `/id` 解析为歧义，与单层行为一致）。
 /// - **单层 IO 失败**：跳过该层并 `warn`，不拖垮其余层（工作区层失败仍返回 Err）。
 pub fn list_skills(opts: SkillsListOpts<'_>) -> Result<Vec<SkillDoc>, String> {
-    let mut out: Vec<SkillDoc> = Vec::new();
+    Ok(list_skills_effective(opts)?
+        .into_iter()
+        .map(|managed| managed.doc)
+        .collect())
+}
 
-    if let Some(system_dir) =
-        resolve_optional_layer_dir(opts.workspace_base_dir, opts.skills_system_dir)?
-    {
-        let layer = list_skills_layer_lenient(&system_dir, &system_dir, "system");
-        merge_skills_layer(&mut out, layer);
+/// 与 [`list_skills`] 相同的跨层覆盖规则，但保留层标签、绝对路径与技能包根。
+pub fn list_skills_effective(opts: SkillsListOpts<'_>) -> Result<Vec<SkillManagedDoc>, String> {
+    let mut pending = list_skills_by_layer(opts)?;
+    let mut out: Vec<SkillManagedDoc> = Vec::new();
+    for layer in [SkillLayer::System, SkillLayer::User, SkillLayer::Workspace] {
+        let mut layer_docs = Vec::new();
+        let mut rest = Vec::with_capacity(pending.len());
+        for managed in pending {
+            if managed.layer == layer {
+                layer_docs.push(managed);
+            } else {
+                rest.push(managed);
+            }
+        }
+        merge_managed_layer(&mut out, layer_docs);
+        pending = rest;
     }
-    if let Some(user_dir) =
-        resolve_optional_layer_dir(opts.workspace_base_dir, opts.skills_user_dir)?
-    {
-        let layer = list_skills_layer_lenient(&user_dir, &user_dir, "user");
-        merge_skills_layer(&mut out, layer);
-    }
-
-    let workspace_dir = resolve_skills_dir(opts.workspace_base_dir, opts.skills_dir)?;
-    // 工作区层失败仍上抛：相对路径配置错误应可见。
-    let workspace_layer = list_skills_in_resolved_dir(&workspace_dir, opts.workspace_base_dir)?;
-    merge_skills_layer(&mut out, workspace_layer);
-
-    out.sort_by(|a, b| a.display_path.cmp(&b.display_path));
+    out.sort_by(|a, b| a.doc.display_path.cmp(&b.doc.display_path));
     Ok(out)
 }
 
@@ -439,12 +458,12 @@ fn list_skills_layer_lenient(
 }
 
 /// 用 `layer` 覆盖 `out` 中相同 merge key 的条目；同层多份同 key 全部保留。
-fn merge_skills_layer(out: &mut Vec<SkillDoc>, layer: Vec<SkillDoc>) {
+fn merge_managed_layer(out: &mut Vec<SkillManagedDoc>, layer: Vec<SkillManagedDoc>) {
     if layer.is_empty() {
         return;
     }
-    let keys: HashSet<String> = layer.iter().map(skill_merge_key).collect();
-    out.retain(|d| !keys.contains(&skill_merge_key(d)));
+    let keys: HashSet<String> = layer.iter().map(SkillManagedDoc::merge_key).collect();
+    out.retain(|managed| !keys.contains(&managed.merge_key()));
     out.extend(layer);
 }
 
@@ -458,7 +477,7 @@ fn merge_skills_layer(out: &mut Vec<SkillDoc>, layer: Vec<SkillDoc>) {
 /// - [`SKILLS_FORCED_TITLE_PREFIX`]：`/<id>` 强制注入的标题前缀，后接 callable id 与 `）】`；
 /// - [`SKILLS_BODY_TITLE`]：**正文形态**技能附录的标题；`/skills` 的字符预算估算
 ///   （`web::chat_handlers::chat::builtin_skills`）按同一模板计长度（跨模块使用，故 `pub`）；
-/// - `SKILLS_INDEX_TITLE`（私有）：**索引形态**标题（现行生产：只列 id 与描述，正文由 `skill_read` 取）；
+/// - `SKILLS_INDEX_TITLE`（私有）：**索引形态**标题（现行生产：只列 id 与描述，正文由 `load_skill` 取）；
 /// - [`SKILLS_FILE_LINE_PREFIX`]：每份技能前的路径行前缀。
 pub const SKILLS_FORCED_TITLE_PREFIX: &str = "【用户显式选用技能（/";
 /// 强制注入标题里 callable id 之后的固定结尾。
@@ -526,7 +545,7 @@ fn render_skills_appendix_with_title(docs: &[SkillDoc], max_chars: usize, title:
     truncated
 }
 
-/// 索引即「发现面」：列出**全部**技能（`id — description`），正文不进 `system`，由 `skill_read` 按需读取。
+/// 索引即「发现面」：列出**全部**技能（`id — description`），正文不进 `system`，由 `load_skill` 按需读取。
 ///
 /// 条目数**不设上限**：旧版既把条目数绑在 `skills_top_k` 上、又按轮注入正文，导致大部分技能对模型不可见、
 /// 首条 `system` 逐轮变化（#1326）；那套打分预注入已删除。预算只由 `skills_max_chars` 约束。
@@ -535,7 +554,7 @@ fn render_skills_index_appendix(docs: &[SkillDoc], max_chars: usize) -> String {
         return String::new();
     }
     let mut body = format!(
-        "{}\n当前共 {} 条技能。需要某条技能的条文时，用 `skill_read` 按 `id` 按需读取；正文不在本 system 中。\n",
+        "{}\n当前共 {} 条技能。需要某条技能的条文时，用 `load_skill` 按 `id` 按需读取；正文不在本 system 中。\n",
         SKILLS_INDEX_TITLE,
         docs.len()
     );
@@ -552,7 +571,7 @@ fn render_skills_index_appendix(docs: &[SkillDoc], max_chars: usize) -> String {
         body.push_str("`)");
     }
     body.push_str(
-        "\n\n[提示] 索引只给名称与描述；具体条文以 `skill_read` 读到的正文为准，不得假定未读取的技能条文已进入上下文。",
+        "\n\n[提示] 索引只给名称与描述；具体条文以 `load_skill` 读到的正文为准，不得假定未读取的技能条文已进入上下文。",
     );
     body.push_str(
         "\n\n[提示] 要把稳定做法沉淀成可复用技能时，用 `skill_manage`（`action=install`）写入，下一轮即生效。",
@@ -593,7 +612,7 @@ pub fn merge_system_prompt_with_skills_selected_with_meta(
             meta,
         ));
     }
-    // 无 `/<id>` 强制注入时什么都不做：正文只来自 `skill_read`（按需）或 `/<id>`（显式）。
+    // 无 `/<id>` 强制注入时什么都不做：正文只来自 `load_skill`（按需）或 `/<id>`（显式）。
     // 旧的按轮打分预注入已删除（#1326）——这里既不扫描目录也不改 `system`，首条消息因此逐轮稳定。
     Ok((system_prompt, SkillsSelectionMeta::default()))
 }
@@ -806,7 +825,7 @@ mod tests {
             assert!(idx.contains(name), "索引应含 {name}：{idx}");
             assert!(idx.contains(desc), "索引应含 {name} 的描述：{idx}");
         }
-        assert!(idx.contains("skill_read"), "索引应提示用 skill_read 取正文");
+        assert!(idx.contains("load_skill"), "索引应提示用 load_skill 取正文");
         assert!(
             idx.contains("skill_manage"),
             "索引应提示可用 skill_manage 沉淀新技能：{idx}"

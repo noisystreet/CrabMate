@@ -1,6 +1,6 @@
 //! 可选多角色（`config/agent_roles.toml`）：每条角色在通用 L0 基底上叠加增量正文。
 //! 工程 / 审阅 / 科学等角色另叠加 **`coding_workbench_increment`**；陪聊 / 哲学 / 文学角色不叠加该层。
-//! 技能 L2 索引与 L5 正文不属角色层：前者按会话工作区根在首条 `system` 组装时拼装，后者由 `skill_read` 按需读取。
+//! 技能 L2 索引与 L5 正文不属角色层：前者按会话工作区根在首条 `system` 组装时拼装，后者由 `load_skill` 按需读取。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

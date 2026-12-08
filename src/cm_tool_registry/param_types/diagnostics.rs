@@ -99,11 +99,24 @@ pub struct SkillManageArgs {
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
-pub struct SkillReadArgs {
+pub struct LoadSkillArgs {
     /// 技能可调用 id（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。
     /// 不接受路径：三层 skills 目录由配置决定，工具内不做任意路径读取。
     #[schemars(length(min = 1, max = 64))]
     pub id: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct ReadSkillResourceArgs {
+    /// 技能可调用 id（与 `load_skill` 相同）。
+    #[schemars(length(min = 1, max = 64))]
+    pub id: String,
+    /// 技能包内相对路径（例如 `references/api.md`、`templates/AGENTS.md`）。
+    /// 只接受 `<id>/SKILL.md` 目录形态；平铺 `*.md` 技能没有资源目录。
+    /// 拒绝绝对路径、`..` 与指向包外的符号链接。
+    #[schemars(length(min = 1, max = 512))]
+    pub path: String,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
