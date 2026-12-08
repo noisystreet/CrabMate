@@ -7,6 +7,8 @@
 //! 「哪些条目可以清」的判据仍只有一处来源：[`probe::Observed::is_prunable`] 决定
 //! 状态集合，[`guard::live_process_reason`] 决定活进程豁免。`gc` 复用同一组。
 
+use std::collections::BTreeSet;
+
 use super::CtlError;
 use super::guard;
 use super::logio;
@@ -14,31 +16,56 @@ use super::ops::Ctx;
 use super::paths;
 use super::probe::{self, Observed, Probe};
 use super::record::{self, InstanceRecord};
+use super::workspace_bind;
+
+/// 声明里**显式写了** workspace 的实例名集合（判定与理由见 [`workspace_bind`]）。
+///
+/// 整份列表只读一次声明：逐条读会让 `ls` 的开销随实例数乘上文件大小。
+fn workspace_pinned_by_declaration(ctx: &Ctx) -> BTreeSet<String> {
+    workspace_bind::pinned_names(&ctx.paths.instances_file())
+}
 
 /// 用子 serve 运行期落盘的绑定值覆盖状态记录里的启动值。
 ///
-/// 绑定文件只在 `POST /workspace` 成功后写入，因此它一定比记录里的启动值新；只要文件
-/// 存在就以它为准（空串复位也覆盖）。`ls` / `status` 据此显示实际绑定，`restart` 与
-/// `supervise` 据此重建启动规格；声明显式写了 workspace 时仍由声明优先。
-pub(crate) fn with_runtime_workspace(ctx: &Ctx, mut rec: InstanceRecord) -> InstanceRecord {
-    if let Ok(home) = ctx.paths.instance_home_checked(&rec.name)
-        && let Some(bound) = record::read_workspace_binding(&home)
-    {
-        rec.workspace = Some(bound);
+/// 绑定文件只在该实例的 `workspace_override` 变化时写入，所以它**通常**比记录里的启动值新；
+/// `ls` / `status` 据此显示实际绑定，`restart` / `supervise` 据此重建启动规格。
+///
+/// **`declaration_pins` 只压掉早于本进程启动的绑定**（[`workspace_bind::binding_is_stale`]）：
+/// 声明显式写了 workspace 时启动规格由声明决定，上一轮会话留下的旧目录不该盖住它；而本进程
+/// 起来之后 client 写的值 —— 包括「复位（空串）」与「复位后改设另一个目录」（复位不受那条
+/// 409 拦截）—— 都是 serve 正在用的真值，必须照常回填。用「值是否为空」当判据是不够的：
+/// 那样会把复位后新设的目录当成残留，`crabmatectl list` 就会显示一个 serve 根本没在用的路径。
+pub(crate) fn with_runtime_workspace(
+    ctx: &Ctx,
+    mut rec: InstanceRecord,
+    declaration_pins: bool,
+) -> InstanceRecord {
+    let Ok(home) = ctx.paths.instance_home_checked(&rec.name) else {
+        return rec;
+    };
+    let Some(bound) = record::read_workspace_binding(&home) else {
+        return rec;
+    };
+    if declaration_pins && workspace_bind::binding_is_stale(&home, rec.started_at.as_deref()) {
+        return rec;
     }
+    rec.workspace = Some(bound);
     rec
 }
 
 /// 列出全部实例（含派生观测态）。
 pub fn ls(ctx: &Ctx) -> Result<Vec<(InstanceRecord, Probe)>, CtlError> {
     let mut out = Vec::new();
+    // 整份列表只读一次声明：逐条读会让 `ls` 的开销随实例数乘上文件大小
+    let pinned = workspace_pinned_by_declaration(ctx);
     for path in ctx.paths.all_record_paths()? {
         let rec = match record::read_optional(&path) {
             Ok(Some(r)) => r,
             // 坏记录不应让整个 ls 失败
             Ok(None) | Err(_) => continue,
         };
-        let rec = with_runtime_workspace(ctx, rec);
+        let pins = pinned.contains(&rec.name);
+        let rec = with_runtime_workspace(ctx, rec, pins);
         let p = probe::observe(&rec);
         out.push((rec, p));
     }
@@ -50,7 +77,8 @@ pub fn ls(ctx: &Ctx) -> Result<Vec<(InstanceRecord, Probe)>, CtlError> {
 pub fn status(ctx: &Ctx, name: &str) -> Result<(InstanceRecord, Probe), CtlError> {
     paths::validate_name(name)?;
     let path = ctx.record_path(name)?;
-    let rec = with_runtime_workspace(ctx, record::read_required(&path)?);
+    let pins = workspace_bind::declaration_pins_workspace(&ctx.paths.instances_file(), name);
+    let rec = with_runtime_workspace(ctx, record::read_required(&path)?, pins);
     let p = probe::observe(&rec);
     Ok((rec, p))
 }
@@ -239,6 +267,161 @@ mod tests {
         std::fs::write(&binding, br#""""#).expect("写复位绑定");
         let (got, _) = status(&ctx, "started-with-a").expect("status");
         assert_eq!(got.workspace.as_deref(), Some(""), "复位绑定应覆盖启动值");
+    }
+
+    /// 写一份声明文件（`0600`：`instances::load_optional` 会校验权限与属主）。
+    fn write_declaration(ctx: &Ctx, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = ctx.paths.instances_file();
+        std::fs::create_dir_all(path.parent().expect("父目录")).expect("建配置目录");
+        std::fs::write(&path, body).expect("写声明");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            .expect("声明必须 0600");
+    }
+
+    /// 本进程启动时间（测试用固定值：晚于 [`old_mtime`] 的 2023-11-14，早于「现在」）。
+    const STARTED_AT: &str = "2026-12-08T00:31:02.089136436+00:00";
+
+    /// 上一轮会话的时间点（2023-11-14，恒早于 [`STARTED_AT`]）。
+    fn old_mtime() -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)
+    }
+
+    /// 写绑定文件并把 mtime 设成指定时刻。
+    fn write_binding_at(home: &std::path::Path, body: &[u8], mtime: std::time::SystemTime) {
+        let path = record::workspace_binding_path(home);
+        std::fs::write(&path, body).expect("写绑定");
+        crate::test_fixtures::set_mtime(&path, mtime).expect("设绑定 mtime");
+    }
+
+    /// 声明**显式写了** workspace ⇒ 实例 home 里那份残留绑定不得覆盖它。
+    ///
+    /// 这是实测现场：几台实例的 `.workspace-bound` 停在上一轮会话选过的目录（mtime 早于
+    /// 进程启动），而声明早已改成别的路径。`crabmatectl list` 照绑定显示、TUI 连上读
+    /// `GET /workspace` 拿到声明值，两个面板于是永远对不上，而两个进程都没错。
+    #[test]
+    fn declaration_pinned_workspace_wins_over_stale_binding() {
+        let tmp = tempdir("ws_pinned");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("pinned");
+        rec.state = InstanceState::Stopped;
+        rec.workspace = Some("/declared".to_string());
+        rec.started_at = Some(STARTED_AT.to_string());
+        let path = ctx.paths.record_path("pinned").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("pinned");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        write_binding_at(&home, br#""/stale""#, old_mtime());
+
+        write_declaration(&ctx, "[instances.pinned]\nworkspace = \"/declared\"\n");
+        let (got, _) = status(&ctx, "pinned").expect("status");
+        assert_eq!(
+            got.workspace.as_deref(),
+            Some("/declared"),
+            "声明钉住工作区时不得被残留绑定盖掉"
+        );
+        assert_eq!(
+            ls(&ctx).expect("ls")[0].0.workspace.as_deref(),
+            Some("/declared"),
+            "`ls` 与 `status` 必须是同一口径"
+        );
+    }
+
+    /// 声明钉住 workspace 时，**空串复位仍要回填**：`POST /workspace {"path": ""}` 不受那条
+    /// 409 拦截（`web/workspace/handlers.rs` 的 `filter(|_| !raw.is_empty())`），复位后
+    /// serve 真的跑在配置的默认目录上。把它一起压掉，`crabmatectl list` 就会显示声明里那个
+    /// serve 根本没在用的目录 —— 比显示「空」更能骗人。
+    #[test]
+    fn declaration_pinned_workspace_still_honours_reset_binding() {
+        let tmp = tempdir("ws_pinned_reset");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("pinned");
+        rec.state = InstanceState::Stopped;
+        rec.workspace = Some("/declared".to_string());
+        // 进程早已启动（2020），复位写在「之后」⇒ 新鲜
+        rec.started_at = Some("2020-01-01T00:00:00+00:00".to_string());
+        let path = ctx.paths.record_path("pinned").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("pinned");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        std::fs::write(record::workspace_binding_path(&home), br#""""#).expect("写复位绑定");
+
+        write_declaration(&ctx, "[instances.pinned]\nworkspace = \"/declared\"\n");
+        let (got, _) = status(&ctx, "pinned").expect("status");
+        assert_eq!(
+            got.workspace.as_deref(),
+            Some(""),
+            "复位（空串）是 client 的最新意图，不得被「声明钉住」压掉"
+        );
+    }
+
+    /// 声明钉住 workspace 时，**本进程启动之后** client 改设的目录必须照常回填。
+    ///
+    /// 这是 #1586 首版的回归：当时判据是「绑定值非空 ⇒ 视为残留」，而 TUI 的 `/workspace`
+    /// 走的是「先复位（空串）再设新目录」—— 复位不受 409 拦截，之后任意非空值都能设成功。
+    /// 于是 serve 已经在跑新目录、绑定文件也写成了新目录，`crabmatectl list` 却仍显示声明值。
+    #[test]
+    fn declaration_pinned_workspace_honours_binding_written_after_start() {
+        let tmp = tempdir("ws_pinned_fresh");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("pinned");
+        rec.state = InstanceState::Stopped;
+        rec.workspace = Some("/declared".to_string());
+        // 进程 2020 就起来了，绑定是「之后」写的 ⇒ 新鲜，必须回填
+        rec.started_at = Some("2020-01-01T00:00:00+00:00".to_string());
+        let path = ctx.paths.record_path("pinned").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("pinned");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        std::fs::write(record::workspace_binding_path(&home), br#""/later""#).expect("写绑定");
+
+        write_declaration(&ctx, "[instances.pinned]\nworkspace = \"/declared\"\n");
+        let (got, _) = status(&ctx, "pinned").expect("status");
+        assert_eq!(
+            got.workspace.as_deref(),
+            Some("/later"),
+            "本进程启动后 client 改设的目录是 serve 正在用的真值，不得被声明值盖掉"
+        );
+        assert_eq!(
+            ls(&ctx).expect("ls")[0].0.workspace.as_deref(),
+            Some("/later"),
+            "`ls` 与 `status` 必须是同一口径"
+        );
+    }
+
+    /// 对照：声明**省略** workspace（待绑定）⇒ 运行期绑定仍是唯一新鲜事实。
+    #[test]
+    fn pending_declaration_still_hydrates_binding() {
+        let tmp = tempdir("ws_pending_decl");
+        let ctx = ctx_at(&tmp);
+        ctx.paths.ensure_dirs().expect("建目录");
+
+        let mut rec = InstanceRecord::new("pending");
+        rec.state = InstanceState::Stopped;
+        let path = ctx.paths.record_path("pending").expect("路径");
+        record::write_atomic(&path, &rec).expect("写记录");
+
+        let home = ctx.paths.instance_home("pending");
+        std::fs::create_dir_all(&home).expect("建实例目录");
+        std::fs::write(record::workspace_binding_path(&home), br#""/bound""#).expect("写绑定");
+
+        write_declaration(&ctx, "[instances.pending]\nport = 8080\n");
+        let (got, _) = status(&ctx, "pending").expect("status");
+        assert_eq!(
+            got.workspace.as_deref(),
+            Some("/bound"),
+            "待绑定实例的绑定必须照常回填"
+        );
     }
 
     use crate::test_fixtures::tempdir;

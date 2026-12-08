@@ -27,6 +27,7 @@ use super::render;
 use super::restart;
 use super::spawn::{self, SpawnSpec};
 use super::supervise;
+use super::workspace_bind::{self, DeclaredWorkspace};
 
 /// `ctl` 入口：`workspace_cli` 来自全局 `--workspace`。
 pub fn run(cmd: &CtlCmd, workspace_cli: Option<&str>) -> Result<(), CtlError> {
@@ -177,39 +178,15 @@ fn missing_workspace(name: &str, why: &str) -> CtlError {
     )
 }
 
-/// 声明对 `start` 的回答：只有「该实例省略了 workspace」这一种会放宽。
-enum DeclaredWorkspace {
-    /// 省略 workspace ⇒ 待绑定（可沿用运行期绑定）。
-    Pending,
-    /// 声明里写了 workspace —— 人工 `start` 不代读。
-    Bound,
-    /// 声明里没有这个实例。
-    Absent,
-    /// 声明文件当前不可用（权限 / 语法 / 路径），附原因。
-    Unreadable(String),
-}
-
-/// 读声明回答 [`DeclaredWorkspace`]。
+/// 读声明回答 [`DeclaredWorkspace`]（路径按 `--instances-file` 覆盖解析）。
 ///
-/// 「文件不存在」不算不可用（`load_optional` 给空声明）：那说明用户没用声明，应报
-/// 「声明里没有该实例」。真正的读取故障才进 `Unreadable` 并带上原因 —— 否则用户只会看到
-/// 「需要 `--workspace`」，永远想不到是 `chmod` 的问题。
-///
-/// 这条判定**只用于放宽**：任何分支都不会让一个本来能起的 `start` 变严（原行为是恒要
-/// `--workspace`），所以声明坏掉也不会连带挡住别的实例。
+/// 判定本身在 [`workspace_bind::declared_workspace`]：`query` 与 `ops` 也要问同一个问题
+/// （「声明钉住工作区了吗，`ls` / `restart` 该不该让运行期绑定参与」），
+/// 各抄一份就会在某次改动后各答各的。
 fn declared_workspace(ctx: &Ctx, c: &StartCmd, name: &str) -> DeclaredWorkspace {
-    let path = match decl::target_path(ctx, c.instances_file.as_deref()) {
-        Ok(p) => p,
-        Err(e) => return DeclaredWorkspace::Unreadable(e.message),
-    };
-    let file = match instances::load_optional(&path) {
-        Ok(f) => f,
-        Err(e) => return DeclaredWorkspace::Unreadable(e.message),
-    };
-    match file.instances.get(name) {
-        None => DeclaredWorkspace::Absent,
-        Some(d) if d.workspace.is_none() => DeclaredWorkspace::Pending,
-        Some(_) => DeclaredWorkspace::Bound,
+    match decl::target_path(ctx, c.instances_file.as_deref()) {
+        Ok(p) => workspace_bind::declared_workspace(&p, name),
+        Err(e) => DeclaredWorkspace::Unreadable(e.message),
     }
 }
 

@@ -251,6 +251,8 @@ fn spawn_and_record(
 
     // 先落盘再等 readiness：ctl 若在此后崩溃，孤儿实例仍有记录可被 prune/ls 发现
     record::write_atomic(&rec_path, &rec)?;
+    // 声明钉住 workspace 的实例，运行期绑定永远过期：启动即清（详见 `workspace_bind`）。
+    super::workspace_bind::clear_stale_binding(&ctx.paths, &args.name);
     Ok(rec)
 }
 
@@ -640,9 +642,10 @@ fn restart_record(ctx: &Ctx, name: &str, path: &Path) -> Result<(InstanceRecord,
         super::relaunch::ensure_declared(&ctx.paths.instances_file(), name)?;
         return Ok((InstanceRecord::new(name), true));
     };
-    // 记录里的 workspace 只是启动值；客户端运行期绑定/复位的值更新，落在实例 home
-    // 的绑定文件里。复用 `query` 的回填逻辑，restart 才不会把用户最后一次选择丢掉。
-    Ok((super::query::with_runtime_workspace(ctx, rec), false))
+    // 记录里的 workspace 只是启动值，运行期绑定另存实例 home；复用 `query` 的回填逻辑，
+    // restart 才不会把用户最后一次选择丢掉。声明钉住工作区时不回填（见 `workspace_bind`）。
+    let pins = super::workspace_bind::declaration_pins_workspace(&ctx.paths.instances_file(), name);
+    Ok((super::query::with_runtime_workspace(ctx, rec, pins), false))
 }
 
 /// 声明在 `ensure_declared` 与读声明之间消失/损坏时，回落出来的空规格不能用来起实例。
