@@ -99,6 +99,13 @@
     },
     {
       "args": {
+        "id": "api-design"
+      },
+      "summary": "read skill: api-design",
+      "tool": "skill_read"
+    },
+    {
+      "args": {
         "exclude": [
           "x"
         ],
@@ -5146,9 +5153,7 @@
         "title": "SkillReadArgs",
         "type": "object"
       },
-      "summary": {
-        "static": "Read a skill body by id"
-      },
+      "summary": "dynamic",
       "tags": [
         "general"
       ]

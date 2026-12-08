@@ -501,6 +501,14 @@ impl ToolArgsSummary for super::super::param_types::MarkdownCheckLinksArgs {
     }
 }
 
+impl ToolArgsSummary for super::super::param_types::SkillReadArgs {
+    fn summary_line(args: &serde_json::Value) -> Option<String> {
+        // `id` 就是可调用标识（frontmatter `name` / `<id>/SKILL.md` 目录名 / 平铺文件 stem），
+        // 直接展示它，TUI/Web 工具卡才不会只剩一句静态说明、看不到读到的是哪条技能。
+        Some(format!("read skill: {}", arg_str(args, "id")?))
+    }
+}
+
 #[cfg(test)]
 mod args_summary_tests {
     use super::*;
@@ -539,6 +547,21 @@ mod args_summary_tests {
             )
             .as_deref(),
             Some("create file: notes/a.md")
+        );
+    }
+
+    #[test]
+    fn skill_read_summary_shows_callable_id() {
+        assert_eq!(
+            super::super::super::param_types::SkillReadArgs::summary_line(
+                &json!({"id": " api-design "})
+            )
+            .as_deref(),
+            Some("read skill: api-design")
+        );
+        assert!(
+            super::super::super::param_types::SkillReadArgs::summary_line(&json!({"id": "  "}))
+                .is_none()
         );
     }
 }

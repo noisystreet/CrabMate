@@ -23,7 +23,7 @@
             category: Development,
             tags: [dev_tag::GENERAL],
             runner: runner_skill_read_try,
-            summary: static "Read a skill body by id",
+            summary: dynamic,
             description: "按可调用 id 读取**技能正文**（`SKILL.md` 全文）。技能索引只常驻名称与描述；需要某条技能的条文时用本工具读取，不要凭索引猜测。`id` 取 `skill_manage` 的 `list` 输出里的可调用标识（frontmatter `name`、平铺文件 stem 或 `<id>/SKILL.md` 的目录名）。三层（系统 / 用户 / 工作区，工作区优先）均可读，用户级与系统级目录在工作区之外，故不能用 `read_file` 代替。正文按 `skills_max_chars` 截断。未找到时返回可选 id 示例。",
         },
 ]
