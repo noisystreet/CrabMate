@@ -679,3 +679,38 @@ fn notify_failure_does_not_block_reconciliation() {
     let _ = sup.kill();
     let _ = sup.wait();
 }
+
+/// 声明**钉住** workspace 的实例，启动时清掉实例 home 里的残留绑定。
+///
+/// 那份 `.workspace-bound` 只对「声明省略 workspace」的实例有意义（它记录 client 选过的
+/// 目录）。钉住的实例上它永远是更早会话的残留：留着会让 `crabmatectl list` 照它显示旧目录，
+/// 也会在「哪天把声明里的 workspace 删掉」时原地复活。
+#[test]
+fn up_clears_stale_workspace_binding_when_declaration_pins_workspace() {
+    let sb = Sandbox::new();
+    let ws = sb.workspace("proj-a");
+    let port = 18153u16;
+    sb.write_declaration(&format!(
+        "[instances.a]\nworkspace = \"{}\"\nport = {port}\n",
+        ws.display()
+    ));
+
+    let home = sb.instance_dir().join("a");
+    std::fs::create_dir_all(&home).expect("建实例目录");
+    let binding = home.join(".workspace-bound");
+    std::fs::write(&binding, br#""/tmp/leftover""#).expect("写残留绑定");
+
+    sb.up("a", &ws, port);
+
+    assert!(
+        !binding.exists(),
+        "声明钉住 workspace 时，启动后残留绑定必须消失：{}",
+        binding.display()
+    );
+    // 记录里的 workspace 仍是启动时传的那份（清理只碰绑定文件，不动记录）
+    assert_eq!(
+        sb.record("a")["workspace"],
+        ws.display().to_string(),
+        "清绑定不得影响状态记录里的 workspace"
+    );
+}

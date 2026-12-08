@@ -93,6 +93,18 @@ pub(crate) fn mkdir_private(path: impl AsRef<Path>) -> std::io::Result<()> {
     crate::cm_xdg::ensure_dir_0700(path.as_ref())
 }
 
+/// 把文件 mtime 设成指定时刻（测试里用来伪造「上一轮会话留下的文件」）。
+///
+/// `std::fs::FileTimes` 稳定于 Rust 1.75，项目 `rust-version` 远高于此。调用顺序必须是
+/// 「先写内容、再改 mtime」：反过来的话写盘会把 mtime 又刷成当前时间。
+#[cfg(feature = "server")]
+pub(crate) fn set_mtime(path: &Path, mtime: std::time::SystemTime) -> std::io::Result<()> {
+    std::fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_times(std::fs::FileTimes::new().set_modified(mtime))
+}
+
 /// 金样断言的上下文串：`<path>:<1-based 行号> (<id>)`。
 ///
 /// 断言失败时靠它定位「哪个 fixture 的第几行、哪条用例」，因此格式被各金样共用。

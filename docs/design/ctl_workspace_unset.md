@@ -49,7 +49,15 @@
   （`<state>/instances/<name>/.workspace-bound`，路径经 `CRABMATECTL_WORKSPACE_FILE` 传入；
   非 ctl 直启的 `serve` 没有该变量，不落任何文件）
 - `crabmatectl restart` / `supervise` 重建启动规格时读取该绑定值；它比记录里的启动值新，
-  空串复位也覆盖，声明显式写了 workspace 时仍由声明优先；`ls` / `status` 也回填显示
+  空串复位也覆盖
+- **声明显式写了 workspace 时，启动用声明值；运行期绑定按「新旧」决定信谁**：非空且与
+  当前值不同会被 409 拒，但 `POST /workspace {"path": ""}`（复位）**不受**那条拦截
+  （`web/workspace/handlers.rs` 的 `filter(|_| !raw.is_empty())`），复位之后任意目录都能
+  再设成功。因此「绑定是不是上一轮会话的残留」只能看时间：**mtime 早于记录里的
+  `started_at`** 才算残留、才不参与显示（`cm_ctl/workspace_bind.rs` 的 `binding_is_stale`，
+  落点 `cm_ctl/query.rs` 的 `with_runtime_workspace`）；本进程启动后写入的绑定（含复位与
+  复位后新设的目录）一律照常回填。ctl 也在这类实例启动时删掉残留 —— 否则
+  「声明改回省略 workspace」时旧目录会原地复活。
 - **不写回 `instances.toml`**：声明仍是作者的输入；绑定只是 ctl 管理的实例缓存，`prune` 回收记录时一并删除
 - 边界：首次启动仍是待绑定，直到 client 设置一次；此后崩溃恢复可自愈，不再需要 client 重设
 - 边界：复位（空串）也落盘——否则旧路径会在重启后复活；ctl 没有「用配置默认目录」的启动参数，
@@ -108,7 +116,9 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 ```
 
 `InstanceRecord.workspace` 只在启动时写；运行期绑定另存 `.workspace-bound`，`restart` / `supervise`
-在记录为空时读回它，`ls` / `status` 回填显示。声明是输入，绑定是 ctl 管理的缓存。
+在记录为空时读回它，`ls` / `status` 只对**声明省略 workspace**的实例回填显示。声明是输入，
+绑定是 ctl 管理的缓存 —— 声明一旦写了 workspace，启动规格就由它决定，绑定只在「client 显式
+复位（空串）」这一种情形下还会回到显示里（那是复位之后 serve 真正所在的目录）。
 
 ## 4. 现状核对（基线 `main` @ `0b9081f2`）
 
@@ -178,6 +188,13 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 - 同值重复设 → 幂等成功
 - **待绑定时任一工具返回 `WORKSPACE_NOT_SET`**，且 `Some("")` 不受影响（两条对照测试）
 - `--restart on-failure` 重启后恢复运行期绑定（`restart` / `supervise` 读回 `.workspace-bound`）
+- **声明写了 workspace 的实例**：启动用声明值；显示上只忽略**mtime 早于进程 `started_at`**
+  的残留绑定，本进程启动后 client 改设的目录照常显示；下一次启动还会删掉那份残留
+  （`stale_binding_is_cleared_only_when_declaration_pins_workspace`）
+- **复位与复位后再设目录都要显示**：`POST /workspace {"path": ""}` 之后即使声明钉住
+  workspace，`ls` / `status` 也显示空串；再设新目录后显示新目录
+  （`declaration_pinned_workspace_still_honours_reset_binding` /
+  `declaration_pinned_workspace_honours_binding_written_after_start`）
 - **`serve` 直启（不带 `--workspace-unset`）行为不变**：不设置也能用 `run_command_working_dir`（对照测试，防 §2 ④ 被误伤）
 - `cargo test` 全量 + `pre-commit run --all-files` 绿；文档同步 `README.md`、[命令行与路由](../命令行与路由.md)、`CHANGELOG.md`
 

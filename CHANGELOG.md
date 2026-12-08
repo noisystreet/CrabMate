@@ -10,6 +10,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- **`crabmatectl list` / `status` 的 `workspace` 被陈旧的运行期绑定盖掉，与 TUI 显示对不上。**
+  `ls` / `status` 无条件拿实例 home 的 `.workspace-bound` 覆盖状态记录：声明已写成 A、绑定还停在
+  上一轮会话的 B 时，`crabmatectl list` 显示 B，而 serve 实际跑 A（`GET /workspace` 也是 A）
+  —— 两个面板都「对」，只是答的不是同一题。判据现收敛到 `cm_ctl/workspace_bind.rs`：
+  - **绑定是否「残留」看时间**：`mtime` 早于记录里的 `started_at` 才算上一轮会话的旧目录、
+    才不参与显示（`binding_is_stale`）；本进程启动后写入的绑定一律照常回填 —— 包括
+    `POST /workspace {"path": ""}` 复位，以及**复位之后再设另一个目录**（复位不受那条
+    409 `WORKSPACE_ALREADY_SET` 拦截，之后任意目录都能设成功）；
+  - 声明省略 `workspace` / 声明里没有该实例 ⇒ 行为逐字不变（绑定仍是唯一新鲜事实，
+    `stop → start` / `restart` 照旧读回它）。
+  同一判据也用在 `restart_record`（重启回给客户端的 status 行同源）。另：ctl 启动「声明写了
+  workspace」的实例时会删掉那份残留绑定，避免「哪天把声明里的 `workspace` 删掉」时旧目录原地
+  复活。`DeclaredWorkspace` / `binding_is_stale` 都在 `cm_ctl/workspace_bind.rs`，
+  `run` / `query` / `ops` 共用一份判定。
+
 ### Added
 
 - **`crabmatectl add` 可以不带 `--workspace`：实例建成「待绑定」态（#1577）。** 原先 `add`（CLI 与 socket 控制面）
