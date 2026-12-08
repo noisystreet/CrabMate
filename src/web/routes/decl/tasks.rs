@@ -1,7 +1,6 @@
 //! `tasks` 组声明：`GET /tasks`、`POST /tasks`。
 //!
-//! 文案与原 `openapi_paths.rs` 的 `openapi_paths_fragment_workspace_tasks_and_config`
-//! 手写片段逐字一致 —— `docs/openapi.json` 快照是判据。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 
 use super::{
     HttpMethod, MediaDecl, Override, RequestBody, RespBody, RespDecl, RouteDecl, SchemaDecl,
@@ -13,7 +12,9 @@ static TASKS_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "tasks",
         summary: "读取当前工作区任务清单（进程内存）",
-        description: None,
+        description: Some(
+            "读取当前工作区对应的任务清单；数据仅存进程内存，工作区无记录时返回空默认值，重启后丢失。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -29,7 +30,9 @@ static TASKS_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "tasks",
         summary: "保存当前工作区任务清单",
-        description: None,
+        description: Some(
+            "用请求体整体覆盖当前工作区的任务清单并回显（服务端会刷新 `updated_at`）；仅存进程内存，不写入任何工作区文件。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {

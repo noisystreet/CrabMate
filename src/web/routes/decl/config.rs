@@ -1,23 +1,10 @@
 //! `config` 组声明：`POST /config/reload`、`POST /config/session/conversation-store`。
 //!
-//! 文案与原 `openapi_paths.rs` 的 `openapi_paths_fragment_workspace_tasks_and_config`
-//! 手写片段逐字一致 —— `docs/openapi.json` 快照是判据。
-
-use serde_json::json;
+//! 文案以 `docs/openapi.json` 快照为准：改描述或结构后需重新 BLESS 快照。
 
 use super::{
     HttpMethod, MediaDecl, Override, RequestBody, RespBody, RespDecl, RouteDecl, SchemaDecl,
 };
-
-/// `/config/reload` 的请求体：开放对象 + `example: {}`（schema 之外的键，故用原样 content）。
-fn config_reload_request_content() -> serde_json::Value {
-    json!({
-        "application/json": {
-            "schema": { "type": "object" },
-            "example": {}
-        }
-    })
-}
 
 static CONFIG_DECLS: &[RouteDecl] = &[
     RouteDecl {
@@ -25,13 +12,12 @@ static CONFIG_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "config",
         summary: "热重载 AgentConfig（不含部分字段，见 CONFIGURATION.md）",
-        description: None,
+        description: Some(
+            "从配置文件重新加载大部分 `AgentConfig` 字段；`API_KEY` 不从环境重读，`conversation_store_sqlite_path` 与 reqwest Client 不重建。该端点不读取请求体。",
+        ),
         protected: true,
         params: &[],
-        request: Some(RequestBody {
-            required: false,
-            media: MediaDecl::ContentInline(config_reload_request_content),
-        }),
+        request: None,
         responses: &[
             RespDecl {
                 status: "200",
@@ -51,7 +37,7 @@ static CONFIG_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "config",
         summary: "切换 Web 会话存储后端（内存 / SQLite，仅当前进程）",
-        description: None,
+        description: Some("仅在当前进程内切换 Web 会话存储后端；重启后回到配置文件中的设置。"),
         protected: true,
         params: &[],
         request: Some(RequestBody {
