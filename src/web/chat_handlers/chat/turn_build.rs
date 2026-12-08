@@ -491,7 +491,7 @@ pub(super) async fn build_messages_for_turn(
     let root_str = state.effective_workspace_path().await;
     let root = std::path::PathBuf::from(root_str);
     // 存盘 / 水合 / UI：`last_user` 保留含 `/<skill-id>` 的原文（及上游已展开的 file 附录）。
-    // 剥离 `/<skill-id>` 只为检出 forced skill：正文由 `/<id>` 强制注入，其余条文走 `skill_read` 按需读取
+    // 剥离 `/<skill-id>` 只为检出 forced skill：正文由 `/<id>` 强制注入，其余条文走 `load_skill` 按需读取
     // （旧的按轮打分预注入已删除，#1326）；出站 `messages_for_api_*` 会对普通 user 再剥一次，多轮历史也不带斜杠回供应商。
     let raw_user_for_store = user_msg.to_string();
     let (_stripped_user, forced_skill) = {

@@ -501,11 +501,21 @@ impl ToolArgsSummary for super::super::param_types::MarkdownCheckLinksArgs {
     }
 }
 
-impl ToolArgsSummary for super::super::param_types::SkillReadArgs {
+impl ToolArgsSummary for super::super::param_types::LoadSkillArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         // `id` 就是可调用标识（frontmatter `name` / `<id>/SKILL.md` 目录名 / 平铺文件 stem），
-        // 直接展示它，TUI/Web 工具卡才不会只剩一句静态说明、看不到读到的是哪条技能。
-        Some(format!("read skill: {}", arg_str(args, "id")?))
+        // 直接展示它，TUI/Web 工具卡才不会只剩一句静态说明、看不到加载的是哪条技能。
+        Some(format!("load skill: {}", arg_str(args, "id")?))
+    }
+}
+
+impl ToolArgsSummary for super::super::param_types::ReadSkillResourceArgs {
+    fn summary_line(args: &serde_json::Value) -> Option<String> {
+        Some(format!(
+            "read skill resource: {} ({})",
+            arg_str(args, "id")?,
+            arg_str(args, "path")?
+        ))
     }
 }
 
@@ -551,17 +561,34 @@ mod args_summary_tests {
     }
 
     #[test]
-    fn skill_read_summary_shows_callable_id() {
+    fn load_skill_summary_shows_callable_id() {
         assert_eq!(
-            super::super::super::param_types::SkillReadArgs::summary_line(
+            super::super::super::param_types::LoadSkillArgs::summary_line(
                 &json!({"id": " api-design "})
             )
             .as_deref(),
-            Some("read skill: api-design")
+            Some("load skill: api-design")
         );
         assert!(
-            super::super::super::param_types::SkillReadArgs::summary_line(&json!({"id": "  "}))
+            super::super::super::param_types::LoadSkillArgs::summary_line(&json!({"id": "  "}))
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn read_skill_resource_summary_shows_id_and_path() {
+        assert_eq!(
+            super::super::super::param_types::ReadSkillResourceArgs::summary_line(
+                &json!({"id": "api-design", "path": " references/api.md "})
+            )
+            .as_deref(),
+            Some("read skill resource: api-design (references/api.md)")
+        );
+        assert!(
+            super::super::super::param_types::ReadSkillResourceArgs::summary_line(
+                &json!({"id": "api-design"})
+            )
+            .is_none()
         );
     }
 }

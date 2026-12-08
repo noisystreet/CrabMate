@@ -215,7 +215,7 @@ pub fn compose_first_system_for_turn_with_diagnostics(
         session_mode,
     } = opts;
     let base = resolve_role_system_base(cfg, agent_role)?;
-    // L2 技能索引（全量 `id — description`）在此拼装，扫描基准与 `skill_read` 同一口径：会话工作区根。
+    // L2 技能索引（全量 `id — description`）在此拼装，扫描基准与 `load_skill` 同一口径：会话工作区根。
     // 旧实现放在进程级 finalize、按 `run_command_working_dir` 扫描，多工作区下索引与会话实际可读的技能不一致（#1326）。
     let base = merge_skills_index_lenient(
         base,
@@ -284,7 +284,7 @@ pub fn compose_system_for_turn_arc(
     )
 }
 
-/// L2 技能索引（全量 `id — description`），扫描基准与 `skill_read` 一致：**会话工作区根**。
+/// L2 技能索引（全量 `id — description`），扫描基准与 `load_skill` 一致：**会话工作区根**。
 ///
 /// `None`（既无 `skills_base_dir` 也无 `workspace_root`）时不拼索引——避免把 `.crabmate/skills`
 /// 这类相对路径解释成本进程 cwd，让「有没有会话工作区」这件事对结果保持显式。
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(diag.skills_total_docs, 0);
     }
 
-    /// 索引基准 = **会话工作区根**：两个工作区的技能集不能串台（`skill_read` 用同一基准，finding #7）。
+    /// 索引基准 = **会话工作区根**：两个工作区的技能集不能串台（`load_skill` 用同一基准，finding #7）。
     #[test]
     fn compose_first_system_index_follows_session_workspace() {
         let ws_a = tempfile::tempdir().expect("ws a");

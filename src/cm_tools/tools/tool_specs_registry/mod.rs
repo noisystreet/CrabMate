@@ -209,7 +209,11 @@ mod registry_golden_tests {
             tool_names::STRUCTURED,
             r#"{"action":"patch","path":"a.json","query":"/x","mutation":"remove"}"#,
         ),
-        (tool_names::SKILL_READ, r#"{"id":"api-design"}"#),
+        (tool_names::LOAD_SKILL, r#"{"id":"api-design"}"#),
+        (
+            tool_names::READ_SKILL_RESOURCE,
+            r#"{"id":"api-design","path":"references/api.md"}"#,
+        ),
     ];
 
     fn golden_path() -> PathBuf {

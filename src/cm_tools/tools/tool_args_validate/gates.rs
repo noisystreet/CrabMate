@@ -16,8 +16,10 @@ use crate::cm_tools::tools::ToolSpec;
 /// 新增工具若 schema 带这些键却既没声明策略、也没进豁免表，门禁 1 会失败 ——
 /// 强迫在这里做一次显式决策，而不是悄悄「没有别名容错」。
 const ALIAS_KEYS: &[(&str, &[&str])] = &[
-    // `path` 全部是工作区路径，无一例外。
-    ("path", &[]),
+    // 大多数 `path` 是工作区路径，按 `PATH_FIELD` 归一（含 `file_path` 等别名）。
+    // `read_skill_resource` 例外：它的 `path` 是**技能包内相对路径**，不是工作区路径，
+    // 复用路径别名只会把 `file_path` 误读成工作区文件，故保持严格、不做归一。
+    ("path", &[tool_names::READ_SKILL_RESOURCE]),
     // `skill_manage` 的 `content` 属新工具，无历史别名写法需要兼容，保持严格。
     ("content", &[tool_names::SKILL_MANAGE]),
     // `date_calc` 的 `from` / `to` 是日期，不是路径：按路径归一（trim、数字转串）没有意义。

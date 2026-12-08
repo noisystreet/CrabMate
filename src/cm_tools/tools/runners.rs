@@ -355,16 +355,32 @@ pub fn runner_skill_manage_try(args: &str, ctx: &ToolContext<'_>) -> Result<Stri
 }
 
 #[allow(clippy::result_large_err)]
-pub fn runner_skill_read_try(args: &str, ctx: &ToolContext<'_>) -> Result<String, ToolError> {
+pub fn runner_load_skill_try(args: &str, ctx: &ToolContext<'_>) -> Result<String, ToolError> {
     let Some(cfg) = ctx.cfg else {
         return Err(ToolError::workspace(
             "tool_context_incomplete",
             "错误：工具上下文缺少 AgentConfig".to_string(),
         ));
     };
-    let parsed: super::tool_param_types::SkillReadArgs =
+    let parsed: super::tool_param_types::LoadSkillArgs =
         super::parse_args_typed(args).map_err(ToolError::invalid_args)?;
-    skill::read::skill_read(parsed, &cfg.skills, ctx.working_dir)
+    skill::read::load_skill(parsed, &cfg.skills, ctx.working_dir)
+}
+
+#[allow(clippy::result_large_err)]
+pub fn runner_read_skill_resource_try(
+    args: &str,
+    ctx: &ToolContext<'_>,
+) -> Result<String, ToolError> {
+    let Some(cfg) = ctx.cfg else {
+        return Err(ToolError::workspace(
+            "tool_context_incomplete",
+            "错误：工具上下文缺少 AgentConfig".to_string(),
+        ));
+    };
+    let parsed: super::tool_param_types::ReadSkillResourceArgs =
+        super::parse_args_typed(args).map_err(ToolError::invalid_args)?;
+    skill::resource::read_skill_resource(parsed, &cfg.skills, ctx.working_dir)
 }
 
 #[allow(clippy::result_large_err)]

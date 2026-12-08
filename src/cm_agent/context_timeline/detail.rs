@@ -87,7 +87,7 @@ pub struct InjectDetail {
 pub struct SkillRef {
     /// callable id（`/<id>` 里的 `id`）。
     pub id: String,
-    /// 来源。当前恒为 `forced`；将来若把模型主动 `skill_read` 也纳入时间线，可复用该字段。
+    /// 来源。当前恒为 `forced`；将来若把模型主动 `load_skill` 也纳入时间线，可复用该字段。
     pub source: String,
 }
 
