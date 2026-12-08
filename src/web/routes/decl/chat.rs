@@ -1,7 +1,6 @@
 //! `chat` 组声明：对话、流式/异步任务、审批、分支、会话消息与运行态。
 //!
-//! 文案与原 `openapi_paths.rs` / `openapi_paths_chat_stream.rs` /
-//! `openapi_paths_session_state.rs` 手写片段逐字一致 —— `docs/openapi.json` 快照是判据。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 
 use serde_json::{Value, json};
 
@@ -44,7 +43,9 @@ static CHAT_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "chat",
         summary: "非流式对话",
-        description: None,
+        description: Some(
+            "同步执行一轮对话并返回最后一条助手消息（`reply`），响应回带 `conversation_id` 与 `conversation_revision`；`/` 开头的内置命令可短路直接返回。与 `POST /chat/async` 共用同一 JSON 队列，失败按 4XX/5XX 返回，进程内限流回 429 `RATE_LIMITED`。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -154,7 +155,9 @@ static CHAT_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "chat",
         summary: "查询异步对话任务状态",
-        description: None,
+        description: Some(
+            "轮询 `POST /chat/async` 提交的任务：`status` 为 pending/running/completed/failed，完成后带 `reply`、失败带 `error`。记录仅存本进程内存，重启或从未提交过的 id 返回 404 `UNKNOWN_JOB`。",
+        ),
         protected: true,
         params: &[STREAM_JOB_ID],
         request: None,
@@ -177,7 +180,9 @@ static CHAT_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "chat",
         summary: "工具/HTTP 审批决策",
-        description: None,
+        description: Some(
+            "向流式回合打开的审批会话提交 `deny` / `allow_once` / `allow_always`，决策经内部通道交给等待中的回合；会话不存在或已结束 404，接收端已关闭 410，参数非法 400。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -213,7 +218,9 @@ static CHAT_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "chat",
         summary: "会话分叉截断（持久化会话）",
-        description: None,
+        description: Some(
+            "在同一 `conversation_id` 下把历史截断到 `before_user_ordinal` 指定的位置并落库，用于从较早消息重新分叉。`expected_revision` 缺失或不匹配回 409，分支点早于归档保留窗口回 422。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {

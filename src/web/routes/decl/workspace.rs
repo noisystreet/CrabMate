@@ -1,8 +1,6 @@
 //! `workspace` 组声明：14 个 `/workspace*` path、20 个 `(path, method)` 操作。
 //!
-//! 来源散在三处手写片段（`openapi_paths_workspace.rs`、`openapi_paths.rs` 的
-//! `openapi_paths_fragment_workspace_list` / `_workspace_file_meta`）。文案逐字照抄，
-//! 判据是 `docs/openapi.json` 快照零 diff。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 //!
 //! 本组第一次用到：`Str` / `Bool` 基础 schema、`RespBody::Media` 多 media type 响应
 //! （图片、zip、octet-stream）、`MediaDecl::Binary` 请求体、`MediaDecl::JsonInline` 请求体。
@@ -57,7 +55,7 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "列出工作区目录项",
-        description: None,
+        description: Some("列出当前工作区（或 `path` 子目录）的直接子项；只读。"),
         protected: true,
         params: &[ParamDecl {
             name: "path",
@@ -79,11 +77,13 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "设置当前 Web 工作区根",
-        description: None,
+        description: Some(
+            "设置当前 Web 实例的工作区根；发送 `{}` 或空 `path` 表示恢复默认工作区。响应回带规范化路径，实例已绑定其它工作区时 409 `WORKSPACE_ALREADY_SET`。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
-            required: false,
+            required: true,
             media: MediaDecl::JsonRef("WorkspaceSetBody"),
         }),
         responses: &[
@@ -110,7 +110,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "工作区选目录占位（始终 path=null；请在侧栏手动填写路径）",
-        description: None,
+        description: Some(
+            "目录选择占位端点，恒返回 `path: null`，不弹系统对话框；请在侧栏手动填写路径。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -126,7 +128,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "列出 Web 项目池状态与项目名",
-        description: None,
+        description: Some(
+            "列出项目池是否启用及已有项目名；项目池未配置时 `enabled:false`，读取目录失败回 5XX JSON `{ok,error}`。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -149,7 +153,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "按名称打开或新建项目池工作区",
-        description: None,
+        description: Some(
+            "按名称在项目池中打开或新建项目并切换当前工作区；名称非法、项目不存在或策略拒绝回 4XX，创建目录失败回 5XX（均 JSON 带 `ok=false` 与 `error`）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -231,7 +237,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "工作区内搜索",
-        description: None,
+        description: Some(
+            "在工作区内按 `WorkspaceSearchBody` 执行搜索，返回 `output` 结果文本；参数或工作区错误不报 4XX，改在 `error` 字段说明。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -250,7 +258,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "在工作区内创建目录，或通过 JSON delete=true 删除目录（与 DELETE 等价）",
-        description: None,
+        description: Some(
+            "在工作区内创建目录；请求体 `delete=true` 时等价于删除目录（与 DELETE 同语义）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -269,7 +279,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Delete,
         tag: "workspace",
         summary: "删除工作区目录（须 confirm=true；非空目录须 recursive=true）",
-        description: None,
+        description: Some(
+            "删除工作区目录；`confirm` 必须为 true，否则拒绝并在响应 `error` 说明（HTTP 仍 200），非空目录需 `recursive=true`。",
+        ),
         protected: true,
         params: &[
             PATH_REQUIRED,
@@ -303,7 +315,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "将工作区目录打包为 zip（未压缩合计与条目有上限；不跟随符号链接）",
-        description: None,
+        description: Some(
+            "把工作区（或 `path` 子目录）打包为 zip 流返回；未压缩合计与条目数有上限，且不跟随符号链接；路径、非目录或过大回 4XX。",
+        ),
         protected: true,
         params: &[ParamDecl {
             name: "path",
@@ -335,7 +349,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "读取工作区内文本文件（有大小上限）",
-        description: None,
+        description: Some(
+            "读取工作区文本文件并按 `encoding` 解码（与 `read_file` 工具一致）；有大小上限，路径或编码错误回 4XX（JSON 带 `error`）。",
+        ),
         protected: true,
         params: &[
             PATH_REQUIRED,
@@ -367,7 +383,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "写入工作区文件",
-        description: None,
+        description: Some(
+            "写入工作区文件（JSON 中的 `content`），成功时响应 `error` 为 null；校验或写盘失败在 `error` 字段说明，HTTP 仍 200。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -386,7 +404,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Delete,
         tag: "workspace",
         summary: "删除工作区文件（path 单文件；或 paths 批量删除，任一非法则整批拒绝）",
-        description: None,
+        description: Some(
+            "删除单个文件（`path`）或批量删除（`paths`，最多 32 个）；任一非法则整批拒绝、不产生部分删除。",
+        ),
         protected: true,
         params: &[
             ParamDecl {
@@ -419,7 +439,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "读取工作区内常见图片原始字节（png/jpg/jpeg/webp/gif；上限 8 MiB）",
-        description: None,
+        description: Some(
+            "读取工作区内 png/jpg/jpeg/webp/gif 图片原始字节（上限 8 MiB，不含 svg）；路径、类型或大小错误回 4XX。",
+        ),
         protected: true,
         params: &[ParamDecl {
             name: "path",
@@ -465,7 +487,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "workspace",
         summary: "写入工作区文件原始字节（任意类型；上限 16 MiB；与 POST /workspace/file 的 JSON content 上限一致）",
-        description: None,
+        description: Some(
+            "以 `application/octet-stream` 原始字节写入工作区文件（上限 16 MiB）；`create_only` 目标已存在回 409，`update_only` 目标不存在回 404。",
+        ),
         protected: true,
         params: &[
             PATH_REQUIRED_STRICT,
@@ -507,7 +531,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "读取工作区文件原始字节（任意类型；上限 16 MiB；供 Client 保存到本机）",
-        description: None,
+        description: Some(
+            "以 `application/octet-stream` 返回工作区任意文件字节（上限 16 MiB），供 Client 保存到本机；路径或大小错误回 4XX。",
+        ),
         protected: true,
         params: &[PATH_REQUIRED_STRICT],
         request: None,
@@ -530,7 +556,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "workspace",
         summary: "移动或重命名工作区常规文件（非目录；可选写入会话变更集）",
-        description: None,
+        description: Some(
+            "移动或重命名工作区内的常规文件（源须是文件而非目录），可选写入会话变更集；路径、冲突或源非文件回 4XX。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -593,7 +621,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "项目画像 Markdown",
-        description: None,
+        description: Some(
+            "返回当前工作区的项目画像 Markdown；受 `project_profile_inject_enabled` 与 `project_profile_inject_max_chars` 控制，关闭或上限为 0 时返回空正文。错误放在响应 `error` 字段。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -609,7 +639,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "workspace",
         summary: "本会话工作区变更集 Markdown",
-        description: None,
+        description: Some(
+            "返回本会话累计的工作区变更集 Markdown；`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+        ),
         protected: true,
         params: &[ParamDecl {
             name: "conversation_id",

@@ -1,6 +1,6 @@
 //! `tool_jobs` 组声明：`/tools/jobs/{tool_job_id}` 的查询、输出与取消。
 //!
-//! 文案与原 `openapi_paths_tool_jobs.rs` 手写片段逐字一致 —— `docs/openapi.json` 快照是判据。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 
 use super::{
     HttpMethod, Override, ParamDecl, ParamLocation, RespBody, RespDecl, RouteDecl, SchemaDecl,
@@ -52,7 +52,9 @@ static TOOL_JOB_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "tool_jobs",
         summary: "轮询后台工具任务状态与（终态）输出",
-        description: None,
+        description: Some(
+            "轮询后台工具任务的状态快照；`X-Workspace-Root` 与任务归属不符回 403，id 不存在回 404，超过 TTL 被清理后回 410。增量输出请拉 `/output`。",
+        ),
         protected: true,
         params: &[JOB_ID, WORKSPACE_ROOT_HEADER],
         request: None,
@@ -73,7 +75,9 @@ static TOOL_JOB_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "tool_jobs",
         summary: "轮询后台工具任务实时输出（增量游标；tail -f 语义）",
-        description: None,
+        description: Some(
+            "按 `cursor` 增量返回后台任务输出（tail -f 语义）：响应带 `status` / `cursor` / `truncated` / `eof`，用新游标续拉；省略或非法游标从最早可用输出起。归属不符 403、不存在 404、过期 410。",
+        ),
         protected: true,
         params: &[
             JOB_ID,
@@ -109,7 +113,9 @@ static TOOL_JOB_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "tool_jobs",
         summary: "取消后台工具任务（queued 直接转移；running 置取消标记）",
-        description: None,
+        description: Some(
+            "请求取消后台工具任务：queued 直接转 cancelled，running 仅置取消标记；已 cancelled 幂等回 200，其它终态不覆盖回 409。",
+        ),
         protected: true,
         params: &[JOB_ID, WORKSPACE_ROOT_HEADER],
         request: None,

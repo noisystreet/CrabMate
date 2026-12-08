@@ -3357,6 +3357,7 @@
   "paths": {
     "/chat": {
       "post": {
+        "description": "同步执行一轮对话并返回最后一条助手消息（`reply`），响应回带 `conversation_id` 与 `conversation_revision`；`/` 开头的内置命令可短路直接返回。与 `POST /chat/async` 共用同一 JSON 队列，失败按 4XX/5XX 返回，进程内限流回 429 `RATE_LIMITED`。",
         "operationId": "postChat",
         "requestBody": {
           "content": {
@@ -3476,6 +3477,7 @@
     },
     "/chat/approval": {
       "post": {
+        "description": "向流式回合打开的审批会话提交 `deny` / `allow_once` / `allow_always`，决策经内部通道交给等待中的回合；会话不存在或已结束 404，接收端已关闭 410，参数非法 400。",
         "operationId": "postChatApproval",
         "requestBody": {
           "content": {
@@ -3697,6 +3699,7 @@
     },
     "/chat/branch": {
       "post": {
+        "description": "在同一 `conversation_id` 下把历史截断到 `before_user_ordinal` 指定的位置并落库，用于从较早消息重新分叉。`expected_revision` 缺失或不匹配回 409，分支点早于归档保留窗口回 422。",
         "operationId": "postChatBranch",
         "requestBody": {
           "content": {
@@ -3834,6 +3837,7 @@
     },
     "/chat/jobs/{job_id}": {
       "get": {
+        "description": "轮询 `POST /chat/async` 提交的任务：`status` 为 pending/running/completed/failed，完成后带 `reply`、失败带 `error`。记录仅存本进程内存，重启或从未提交过的 id 返回 404 `UNKNOWN_JOB`。",
         "operationId": "getChatJobsByJobId",
         "parameters": [
           {
@@ -4129,17 +4133,8 @@
     },
     "/config/reload": {
       "post": {
+        "description": "从配置文件重新加载大部分 `AgentConfig` 字段；`API_KEY` 不从环境重读，`conversation_store_sqlite_path` 与 reqwest Client 不重建。该端点不读取请求体。",
         "operationId": "postConfigReload",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "example": {},
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "content": {
@@ -4212,6 +4207,7 @@
     },
     "/config/session/conversation-store": {
       "post": {
+        "description": "仅在当前进程内切换 Web 会话存储后端；重启后回到配置文件中的设置。",
         "operationId": "postConfigSessionConversationStore",
         "requestBody": {
           "content": {
@@ -4629,6 +4625,7 @@
     },
     "/github/oauth/device/cancel": {
       "post": {
+        "description": "请求结束当前进程内的 Device Flow 会话并停止后台轮询；无参数、幂等，成功回 204。",
         "operationId": "postGithubOauthDeviceCancel",
         "responses": {
           "204": {
@@ -4677,6 +4674,7 @@
     },
     "/github/oauth/device/logout": {
       "post": {
+        "description": "清除浏览器上的 `crabmate_github_token` 与 `crabmate_github_refresh` HttpOnly Cookie；仅影响该浏览器，不吊销 GitHub 侧授权，成功回 204。",
         "operationId": "postGithubOauthDeviceLogout",
         "responses": {
           "204": {
@@ -4725,6 +4723,7 @@
     },
     "/github/oauth/device/start": {
       "post": {
+        "description": "启动 GitHub Device Flow：用请求体 `client_id` 向 GitHub 申请设备码，返回 `user_code` 与 `verification_uri_complete` 供用户授权，`device_code` 只留在服务端。缺 `client_id` 回 400 `GITHUB_OAUTH_CLIENT_ID_REQUIRED`。",
         "operationId": "postGithubOauthDeviceStart",
         "requestBody": {
           "content": {
@@ -4809,6 +4808,7 @@
     },
     "/github/oauth/device/status": {
       "get": {
+        "description": "轮询 Device Flow 授权进度，返回 `state` / `login` / `error`。成功时以 `Set-Cookie` 下发 `crabmate_github_token` 与 `crabmate_github_refresh`；请求头 `X-CrabMate-GitHub-Token-Delivery: body` 时令牌改为一次性放进 JSON 体。",
         "operationId": "getGithubOauthDeviceStatus",
         "parameters": [
           {
@@ -4878,6 +4878,7 @@
     },
     "/github/oauth/token/refresh": {
       "post": {
+        "description": "用 `refresh_token` 换取新 user access token 并更新 Cookie；body 缺字段时回退浏览器 `crabmate_github_refresh` Cookie 与最近一次 Device Flow 的 client_id。GitHub 拒绝回 401 `GITHUB_REFRESH_TOKEN_REJECTED`。",
         "operationId": "postGithubOauthTokenRefresh",
         "requestBody": {
           "content": {
@@ -4954,6 +4955,7 @@
     },
     "/github/pr/current/checks": {
       "get": {
+        "description": "只读返回当前分支关联 PR 的 CI checks 摘要。工作区未配置或 `gh` 调用失败同样回 200，原因放在响应 `error` 字段。",
         "operationId": "getGithubPrCurrentChecks",
         "responses": {
           "200": {
@@ -5009,6 +5011,7 @@
     },
     "/github/repo-context": {
       "get": {
+        "description": "只读返回当前工作区的仓库上下文摘要；优先调用 `gh`，失败再解析 `git remote`。查询失败不改变状态码，原因放在响应 `error` 字段。",
         "operationId": "getGithubRepoContext",
         "responses": {
           "200": {
@@ -5064,6 +5067,7 @@
     },
     "/health": {
       "get": {
+        "description": "执行依赖检查并返回 `status` 与 `checks`；可含可选的 LLM models 端探活（受配置开关与缓存影响）。无需鉴权，`checks` 键随运行环境动态增减。",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -5346,6 +5350,7 @@
     },
     "/openapi.json": {
       "get": {
+        "description": "返回运行时构造的 OpenAPI 3.0 JSON 文档（即本声明表），无需鉴权。",
         "operationId": "getOpenapiJson",
         "responses": {
           "200": {
@@ -5487,6 +5492,7 @@
     },
     "/skills": {
       "get": {
+        "description": "列出当前工作区可用 skills 的 id / name / description / path，供 composer `/` 浮层；`skills_enabled` 为 false 时返回空列表。读取失败不报错，原因放在响应 `error` 字段。",
         "operationId": "getSkills",
         "responses": {
           "200": {
@@ -5542,6 +5548,7 @@
     },
     "/status": {
       "get": {
+        "description": "返回进程有效运行态（模型、工具清单、规划与编排参数、token 估算等）；`view=shell` 时只返回 Web 壳层稳定子集。无需鉴权。",
         "operationId": "getStatus",
         "parameters": [
           {
@@ -5592,6 +5599,7 @@
     },
     "/tasks": {
       "get": {
+        "description": "读取当前工作区对应的任务清单；数据仅存进程内存，工作区无记录时返回空默认值，重启后丢失。",
         "operationId": "getTasks",
         "responses": {
           "200": {
@@ -5645,6 +5653,7 @@
         ]
       },
       "post": {
+        "description": "用请求体整体覆盖当前工作区的任务清单并回显（服务端会刷新 `updated_at`）；仅存进程内存，不写入任何工作区文件。",
         "operationId": "postTasks",
         "requestBody": {
           "content": {
@@ -5857,6 +5866,7 @@
     },
     "/tools/jobs/{tool_job_id}": {
       "get": {
+        "description": "轮询后台工具任务的状态快照；`X-Workspace-Root` 与任务归属不符回 403，id 不存在回 404，超过 TTL 被清理后回 410。增量输出请拉 `/output`。",
         "operationId": "getToolsJobsByToolJobId",
         "parameters": [
           {
@@ -5986,6 +5996,7 @@
     },
     "/tools/jobs/{tool_job_id}/cancel": {
       "post": {
+        "description": "请求取消后台工具任务：queued 直接转 cancelled，running 仅置取消标记；已 cancelled 幂等回 200，其它终态不覆盖回 409。",
         "operationId": "postToolsJobsByToolJobIdCancel",
         "parameters": [
           {
@@ -6126,6 +6137,7 @@
     },
     "/tools/jobs/{tool_job_id}/output": {
       "get": {
+        "description": "按 `cursor` 增量返回后台任务输出（tail -f 语义）：响应带 `status` / `cursor` / `truncated` / `eof`，用新游标续拉；省略或非法游标从最早可用输出起。归属不符 403、不存在 404、过期 410。",
         "operationId": "getToolsJobsByToolJobIdOutput",
         "parameters": [
           {
@@ -6266,6 +6278,7 @@
     },
     "/tools/plugins": {
       "get": {
+        "description": "只读列出 `<workspace>/plugins/*.json` 动态工具文件，每项附校验失败原因与命令白名单判定；不建立 MCP 会话、不做写操作。",
         "operationId": "getToolsPlugins",
         "responses": {
           "200": {
@@ -6424,6 +6437,7 @@
     },
     "/tools/{tool_name}": {
       "get": {
+        "description": "返回单个注册工具的详情（参数 schema 与当前策略投影）；工具名不合法 400 `INVALID_TOOL_NAME`，未注册 404 `TOOL_NOT_FOUND`。",
         "operationId": "getToolsByToolName",
         "parameters": [
           {
@@ -6657,6 +6671,7 @@
     },
     "/upload": {
       "post": {
+        "description": "接收 multipart 文件字段并存入服务端上传目录，返回每个文件的访问 URL 与元数据；单文件按类型限 8/25/80 MiB，最多 20 个、合计 200 MiB。解析失败、类型不支持或超限回 4XX JSON ApiError。",
         "operationId": "postUpload",
         "requestBody": {
           "content": {
@@ -6746,6 +6761,7 @@
     },
     "/uploads/delete": {
       "post": {
+        "description": "按请求体中的 `/uploads/<filename>` URL 列表删除本机上传文件，返回 `deleted` / `skipped`；非法或删除失败的条目进 `skipped`，不报错。",
         "operationId": "postUploadsDelete",
         "requestBody": {
           "content": {
@@ -6811,6 +6827,7 @@
     },
     "/uploads/{filename}": {
       "get": {
+        "description": "按单段 `filename` 返回已上传文件字节，`Content-Type` 由内容嗅探与扩展名决定；文件名非法 400，不存在或过期 404。",
         "operationId": "getUploadsByFilename",
         "parameters": [
           {
@@ -6972,6 +6989,7 @@
     },
     "/user-data/llm-overrides": {
       "get": {
+        "description": "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。",
         "operationId": "getUserDataLlmOverrides",
         "responses": {
           "200": {
@@ -7025,6 +7043,7 @@
         ]
       },
       "put": {
+        "description": "整体覆盖写回本机 `llm_overrides.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
         "operationId": "putUserDataLlmOverrides",
         "requestBody": {
           "content": {
@@ -7101,6 +7120,7 @@
     },
     "/user-data/mcp-servers": {
       "get": {
+        "description": "读取本机 MCP 服务器清单的脱敏公共视图，不返回 bearer 等密钥明文。",
         "operationId": "getUserDataMcpServers",
         "responses": {
           "200": {
@@ -7154,11 +7174,13 @@
         ]
       },
       "put": {
+        "description": "整体写回 MCP 服务器清单，接受 CrabMate 自身形状或含 `mcpServers` 的导入 JSON；结构无效 400、写盘失败 500（text/plain）。",
         "operationId": "putUserDataMcpServers",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
+                "description": "CrabMate `mcp_servers` 形状，或含 `mcpServers` 的 MCP 导入 JSON；结构无效时返回 400。",
                 "type": "object"
               }
             }
@@ -7248,6 +7270,7 @@
     },
     "/user-data/mcp-servers/import": {
       "post": {
+        "description": "把请求体的 MCP 配置对象（或 JSON 字符串）合并导入本机清单，返回导入结果并清空 MCP 进程缓存；JSON 无效或结构不被接受回 400（text/plain）。",
         "operationId": "postUserDataMcpServersImport",
         "requestBody": {
           "content": {
@@ -7329,6 +7352,7 @@
     },
     "/user-data/mcp-servers/probe-all": {
       "post": {
+        "description": "对所有已启用 MCP 服务器发起探测并返回各自结果（可能耗时）；不修改配置。",
         "operationId": "postUserDataMcpServersProbeAll",
         "responses": {
           "200": {
@@ -7387,6 +7411,7 @@
     },
     "/user-data/mcp-servers/status": {
       "get": {
+        "description": "返回 MCP 运行时状态：`global_enabled`、超时与各 server 状态；只读，不主动探测连接。",
         "operationId": "getUserDataMcpServersStatus",
         "responses": {
           "200": {
@@ -7442,6 +7467,7 @@
     },
     "/user-data/mcp-servers/{id}/probe": {
       "post": {
+        "description": "探测单个 MCP 服务器并返回其状态条目；id 不存在回 404（text/plain）。",
         "operationId": "postUserDataMcpServersByIdProbe",
         "parameters": [
           {
@@ -7526,6 +7552,7 @@
     },
     "/user-data/mcp-servers/{id}/remote-auth": {
       "put": {
+        "description": "为远程（`url`）MCP 服务器写入或清除 Bearer（空值清除）并清空 MCP 进程缓存；非远程或 id 无效 400，服务器不存在 404，写入失败 500（text/plain）。",
         "operationId": "putUserDataMcpServersByIdRemoteAuth",
         "parameters": [
           {
@@ -7654,6 +7681,7 @@
     },
     "/user-data/prefs": {
       "get": {
+        "description": "读取本机 `prefs.json` 用户偏好；文件缺失时返回默认值（读取前会确保用户数据目录存在）。",
         "operationId": "getUserDataPrefs",
         "responses": {
           "200": {
@@ -7707,6 +7735,7 @@
         ]
       },
       "put": {
+        "description": "用请求体整体覆盖写本机 `prefs.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
         "operationId": "putUserDataPrefs",
         "requestBody": {
           "content": {
@@ -7783,6 +7812,7 @@
     },
     "/user-data/secrets/status": {
       "get": {
+        "description": "返回各密钥槽是否已配置的脱敏视图（不含明文）；`web_api_bearer` 来自系统钥匙串。",
         "operationId": "getUserDataSecretsStatus",
         "responses": {
           "200": {
@@ -7838,6 +7868,7 @@
     },
     "/user-data/secrets/web-api-bearer": {
       "put": {
+        "description": "把 `body.token`（或 `api_key`）写入系统钥匙串作为本机 Web API Bearer，空值表示清除；成功 204，钥匙串写入失败 500（text/plain）。",
         "operationId": "putUserDataSecretsWebApiBearer",
         "requestBody": {
           "content": {
@@ -7914,6 +7945,7 @@
     },
     "/user-data/workspaces": {
       "get": {
+        "description": "列举已分桶工作区的 manifest 摘要列表；读取工作区清单失败回 500 与 text/plain 错误信息。",
         "operationId": "getUserDataWorkspaces",
         "responses": {
           "200": {
@@ -7990,6 +8022,7 @@
     },
     "/user-data/workspaces/current/sessions": {
       "get": {
+        "description": "读取当前工作区桶的 `web_sessions.json` 侧栏会话索引与 `active_session_id`；缺失时返回默认空结构。",
         "operationId": "getUserDataWorkspacesCurrentSessions",
         "responses": {
           "200": {
@@ -8043,6 +8076,7 @@
         ]
       },
       "put": {
+        "description": "整体覆盖写当前工作区桶的侧栏会话索引；列表结构非法回 400、写盘失败 500（均为 text/plain）。",
         "operationId": "putUserDataWorkspacesCurrentSessions",
         "requestBody": {
           "content": {
@@ -8137,6 +8171,7 @@
     },
     "/web-ui": {
       "get": {
+        "description": "返回 Web 客户端的 CSR 展示开关（Markdown 渲染、助手展示过滤等），取值受 `CM_WEB_*` 环境变量影响。无需鉴权。",
         "operationId": "getWebUi",
         "responses": {
           "200": {
@@ -8166,6 +8201,7 @@
     },
     "/workspace": {
       "get": {
+        "description": "列出当前工作区（或 `path` 子目录）的直接子项；只读。",
         "operationId": "getWorkspace",
         "parameters": [
           {
@@ -8230,6 +8266,7 @@
         ]
       },
       "post": {
+        "description": "设置当前 Web 实例的工作区根；发送 `{}` 或空 `path` 表示恢复默认工作区。响应回带规范化路径，实例已绑定其它工作区时 409 `WORKSPACE_ALREADY_SET`。",
         "operationId": "postWorkspace",
         "requestBody": {
           "content": {
@@ -8238,7 +8275,8 @@
                 "$ref": "#/components/schemas/WorkspaceSetBody"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -8330,6 +8368,7 @@
     },
     "/workspace/changelog": {
       "get": {
+        "description": "返回本会话累计的工作区变更集 Markdown；`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         "operationId": "getWorkspaceChangelog",
         "parameters": [
           {
@@ -8537,6 +8576,7 @@
     },
     "/workspace/dir": {
       "delete": {
+        "description": "删除工作区目录；`confirm` 必须为 true，否则拒绝并在响应 `error` 说明（HTTP 仍 200），非空目录需 `recursive=true`。",
         "operationId": "deleteWorkspaceDir",
         "parameters": [
           {
@@ -8619,6 +8659,7 @@
         ]
       },
       "post": {
+        "description": "在工作区内创建目录；请求体 `delete=true` 时等价于删除目录（与 DELETE 同语义）。",
         "operationId": "postWorkspaceDir",
         "requestBody": {
           "content": {
@@ -8684,6 +8725,7 @@
     },
     "/workspace/dir/archive": {
       "get": {
+        "description": "把工作区（或 `path` 子目录）打包为 zip 流返回；未压缩合计与条目数有上限，且不跟随符号链接；路径、非目录或过大回 4XX。",
         "operationId": "getWorkspaceDirArchive",
         "parameters": [
           {
@@ -8762,6 +8804,7 @@
     },
     "/workspace/file": {
       "delete": {
+        "description": "删除单个文件（`path`）或批量删除（`paths`，最多 32 个）；任一非法则整批拒绝、不产生部分删除。",
         "operationId": "deleteWorkspaceFile",
         "parameters": [
           {
@@ -8835,6 +8878,7 @@
         ]
       },
       "get": {
+        "description": "读取工作区文本文件并按 `encoding` 解码（与 `read_file` 工具一致）；有大小上限，路径或编码错误回 4XX（JSON 带 `error`）。",
         "operationId": "getWorkspaceFile",
         "parameters": [
           {
@@ -8926,6 +8970,7 @@
         ]
       },
       "post": {
+        "description": "写入工作区文件（JSON 中的 `content`），成功时响应 `error` 为 null；校验或写盘失败在 `error` 字段说明，HTTP 仍 200。",
         "operationId": "postWorkspaceFile",
         "requestBody": {
           "content": {
@@ -8991,6 +9036,7 @@
     },
     "/workspace/file/download": {
       "get": {
+        "description": "以 `application/octet-stream` 返回工作区任意文件字节（上限 16 MiB），供 Client 保存到本机；路径或大小错误回 4XX。",
         "operationId": "getWorkspaceFileDownload",
         "parameters": [
           {
@@ -9069,6 +9115,7 @@
     },
     "/workspace/file/move": {
       "post": {
+        "description": "移动或重命名工作区内的常规文件（源须是文件而非目录），可选写入会话变更集；路径、冲突或源非文件回 4XX。",
         "operationId": "postWorkspaceFileMove",
         "requestBody": {
           "content": {
@@ -9138,6 +9185,7 @@
     },
     "/workspace/file/raw": {
       "get": {
+        "description": "读取工作区内 png/jpg/jpeg/webp/gif 图片原始字节（上限 8 MiB，不含 svg）；路径、类型或大小错误回 4XX。",
         "operationId": "getWorkspaceFileRaw",
         "parameters": [
           {
@@ -9232,6 +9280,7 @@
         ]
       },
       "put": {
+        "description": "以 `application/octet-stream` 原始字节写入工作区文件（上限 16 MiB）；`create_only` 目标已存在回 409，`update_only` 目标不存在回 404。",
         "operationId": "putWorkspaceFileRaw",
         "parameters": [
           {
@@ -9407,6 +9456,7 @@
     },
     "/workspace/pick": {
       "get": {
+        "description": "目录选择占位端点，恒返回 `path: null`，不弹系统对话框；请在侧栏手动填写路径。",
         "operationId": "getWorkspacePick",
         "responses": {
           "200": {
@@ -9462,6 +9512,7 @@
     },
     "/workspace/profile": {
       "get": {
+        "description": "返回当前工作区的项目画像 Markdown；受 `project_profile_inject_enabled` 与 `project_profile_inject_max_chars` 控制，关闭或上限为 0 时返回空正文。错误放在响应 `error` 字段。",
         "operationId": "getWorkspaceProfile",
         "responses": {
           "200": {
@@ -9517,6 +9568,7 @@
     },
     "/workspace/projects": {
       "get": {
+        "description": "列出项目池是否启用及已有项目名；项目池未配置时 `enabled:false`，读取目录失败回 5XX JSON `{ok,error}`。",
         "operationId": "getWorkspaceProjects",
         "responses": {
           "200": {
@@ -9588,6 +9640,7 @@
         ]
       },
       "post": {
+        "description": "按名称在项目池中打开或新建项目并切换当前工作区；名称非法、项目不存在或策略拒绝回 4XX，创建目录失败回 5XX（均 JSON 带 `ok=false` 与 `error`）。",
         "operationId": "postWorkspaceProjects",
         "requestBody": {
           "content": {
@@ -9689,6 +9742,7 @@
     },
     "/workspace/search": {
       "post": {
+        "description": "在工作区内按 `WorkspaceSearchBody` 执行搜索，返回 `output` 结果文本；参数或工作区错误不报 4XX，改在 `error` 字段说明。",
         "operationId": "postWorkspaceSearch",
         "requestBody": {
           "content": {

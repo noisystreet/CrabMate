@@ -109,7 +109,9 @@ static TOOLS_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "tools",
         summary: "列出工作区动态工具文件（`<workspace>/plugins/*.json`，只读）",
-        description: None,
+        description: Some(
+            "只读列出 `<workspace>/plugins/*.json` 动态工具文件，每项附校验失败原因与命令白名单判定；不建立 MCP 会话、不做写操作。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -161,7 +163,9 @@ static TOOLS_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "tools",
         summary: "单工具详情与策略投影",
-        description: None,
+        description: Some(
+            "返回单个注册工具的详情（参数 schema 与当前策略投影）；工具名不合法 400 `INVALID_TOOL_NAME`，未注册 404 `TOOL_NOT_FOUND`。",
+        ),
         protected: true,
         params: &[TOOL_NAME],
         request: None,

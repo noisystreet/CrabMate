@@ -1,7 +1,6 @@
 //! `user_data` 组声明：本机偏好、LLM 覆盖、密钥状态、工作区会话与 MCP 服务器。
 //!
-//! 文案与原 `openapi_paths_user_data.rs` / `openapi_paths_user_data_mcp.rs` 手写片段
-//! 逐字一致 —— `docs/openapi.json` 快照是判据。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 
 use serde_json::{Value, json};
 
@@ -11,7 +10,10 @@ use super::{
 };
 
 fn mcp_servers_put_request() -> Value {
-    json!({ "type": "object" })
+    json!({
+        "type": "object",
+        "description": "CrabMate `mcp_servers` 形状，或含 `mcpServers` 的 MCP 导入 JSON；结构无效时返回 400。"
+    })
 }
 
 fn mcp_import_request() -> Value {
@@ -45,7 +47,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "读取本机用户偏好",
-        description: None,
+        description: Some(
+            "读取本机 `prefs.json` 用户偏好；文件缺失时返回默认值（读取前会确保用户数据目录存在）。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -61,7 +65,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "写回本机用户偏好",
-        description: None,
+        description: Some(
+            "用请求体整体覆盖写本机 `prefs.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -87,7 +93,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "读取 LLM 非机密覆盖",
-        description: None,
+        description: Some(
+            "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -103,7 +111,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "写回 LLM 非机密覆盖",
-        description: None,
+        description: Some(
+            "整体覆盖写回本机 `llm_overrides.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -129,7 +139,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "密钥槽脱敏状态（无明文）",
-        description: None,
+        description: Some(
+            "返回各密钥槽是否已配置的脱敏视图（不含明文）；`web_api_bearer` 来自系统钥匙串。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -145,7 +157,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "当前工作区侧栏会话列表",
-        description: None,
+        description: Some(
+            "读取当前工作区桶的 `web_sessions.json` 侧栏会话索引与 `active_session_id`；缺失时返回默认空结构。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -161,7 +175,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "写当前工作区侧栏会话",
-        description: None,
+        description: Some(
+            "整体覆盖写当前工作区桶的侧栏会话索引；列表结构非法回 400、写盘失败 500（均为 text/plain）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -192,7 +208,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "列举已分桶工作区",
-        description: None,
+        description: Some(
+            "列举已分桶工作区的 manifest 摘要列表；读取工作区清单失败回 500 与 text/plain 错误信息。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -215,7 +233,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "写入或清除本机 Web API Bearer（钥匙串；body.token 或 api_key）",
-        description: None,
+        description: Some(
+            "把 `body.token`（或 `api_key`）写入系统钥匙串作为本机 Web API Bearer，空值表示清除；成功 204，钥匙串写入失败 500（text/plain）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -241,7 +261,7 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "读取本机 MCP 服务器清单（脱敏）",
-        description: None,
+        description: Some("读取本机 MCP 服务器清单的脱敏公共视图，不返回 bearer 等密钥明文。"),
         protected: true,
         params: &[],
         request: None,
@@ -257,7 +277,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "写回 MCP 服务器清单（CrabMate 形状或含 mcpServers 的导入 JSON）",
-        description: None,
+        description: Some(
+            "整体写回 MCP 服务器清单，接受 CrabMate 自身形状或含 `mcpServers` 的导入 JSON；结构无效 400、写盘失败 500（text/plain）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -288,7 +310,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "user_data",
         summary: "追加导入 MCP 配置 JSON（对象或 JSON 字符串）",
-        description: None,
+        description: Some(
+            "把请求体的 MCP 配置对象（或 JSON 字符串）合并导入本机清单，返回导入结果并清空 MCP 进程缓存；JSON 无效或结构不被接受回 400（text/plain）。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -314,7 +338,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "user_data",
         summary: "MCP 服务器运行时状态（不探测）",
-        description: None,
+        description: Some(
+            "返回 MCP 运行时状态：`global_enabled`、超时与各 server 状态；只读，不主动探测连接。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -330,7 +356,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "user_data",
         summary: "探测所有已启用的 MCP 服务器",
-        description: None,
+        description: Some(
+            "对所有已启用 MCP 服务器发起探测并返回各自结果（可能耗时）；不修改配置。",
+        ),
         protected: true,
         params: &[],
         request: None,
@@ -346,7 +374,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Put,
         tag: "user_data",
         summary: "为远程（url）MCP 服务器设置或清除 Bearer",
-        description: None,
+        description: Some(
+            "为远程（`url`）MCP 服务器写入或清除 Bearer（空值清除）并清空 MCP 进程缓存；非远程或 id 无效 400，服务器不存在 404，写入失败 500（text/plain）。",
+        ),
         protected: true,
         params: &[MCP_SERVER_ID],
         request: Some(RequestBody {
@@ -382,7 +412,7 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "user_data",
         summary: "探测单个 MCP 服务器",
-        description: None,
+        description: Some("探测单个 MCP 服务器并返回其状态条目；id 不存在回 404（text/plain）。"),
         protected: true,
         params: &[MCP_SERVER_ID],
         request: None,

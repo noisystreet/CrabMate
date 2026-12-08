@@ -1,7 +1,6 @@
 //! `uploads` 组声明：`POST /upload`、`POST /uploads/delete`、`GET /uploads/{filename}`。
 //!
-//! 文案与原 `openapi_paths.rs` 的 `openapi_paths_fragment_chat_uploads` 手写片段逐字一致
-//! —— `docs/openapi.json` 快照是判据。
+//! 文案以 `docs/openapi.json` 快照为准：改描述后需重新 BLESS 快照。
 
 use serde_json::{Value, json};
 
@@ -85,7 +84,9 @@ static UPLOAD_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "uploads",
         summary: "multipart 文件上传",
-        description: None,
+        description: Some(
+            "接收 multipart 文件字段并存入服务端上传目录，返回每个文件的访问 URL 与元数据；单文件按类型限 8/25/80 MiB，最多 20 个、合计 200 MiB。解析失败、类型不支持或超限回 4XX JSON ApiError。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
@@ -111,7 +112,9 @@ static UPLOAD_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Get,
         tag: "uploads",
         summary: "读取聊天附图字节（与其它受保护 API 同鉴权）",
-        description: None,
+        description: Some(
+            "按单段 `filename` 返回已上传文件字节，`Content-Type` 由内容嗅探与扩展名决定；文件名非法 400，不存在或过期 404。",
+        ),
         protected: true,
         params: &[ParamDecl {
             name: "filename",
@@ -145,7 +148,9 @@ static UPLOAD_DECLS: &[RouteDecl] = &[
         method: HttpMethod::Post,
         tag: "uploads",
         summary: "按 URL 删除已上传文件",
-        description: None,
+        description: Some(
+            "按请求体中的 `/uploads/<filename>` URL 列表删除本机上传文件，返回 `deleted` / `skipped`；非法或删除失败的条目进 `skipped`，不报错。",
+        ),
         protected: true,
         params: &[],
         request: Some(RequestBody {
