@@ -10,6 +10,10 @@ use super::common::{
     push_extra_args_from_json, push_repo_arg, run_gh_vec, validate_job_name, validate_run_id,
 };
 
+/// 已由 `gh run rerun` 字段（`run_id` / `repo` / `failed`）负责的 flag。
+/// `-j` / `--job`、`-d` / `--debug` 没有对应字段，仍放行。
+const RESERVED_EXTRA_FLAGS: [&str; 3] = ["-R", "--repo", "--failed"];
+
 /// `gh_pr_checks` / `structured: true` 请求的 `--json` 字段（与当前 `gh pr checks --help` 对齐）。
 pub const PR_CHECKS_STRUCTURED_JSON_FIELDS: &str =
     "name,bucket,state,link,workflow,description,startedAt,completedAt,event";
@@ -133,7 +137,7 @@ pub fn gh_run_rerun_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, Tool
     if v.get("failed").and_then(|x| x.as_bool()) == Some(true) {
         argv.push("--failed".into());
     }
-    push_extra_args_from_json(&v, &mut argv)?;
+    push_extra_args_from_json(&v, &mut argv, &RESERVED_EXTRA_FLAGS)?;
     run_gh_vec(argv, ctx)
 }
 

@@ -12,6 +12,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **`gh_*` 写工具的 `extra_args` 能覆盖已校验字段（#1595）。**
+  pflag 对标量 flag 取后者，而 `extra_args` 恒追加在 argv 末尾——`{"method":"GET","extra_args":["-X","DELETE"]}`
+  能把 `gh_api` 的方法白名单顶掉；`{"title":"ok","extra_args":["-t","带\n换行的标题"]}` 能绕过
+  `validate_pr_title`；`["-R","other/repo"]` 绕过 `validate_repo`；`["-F",".env"]` 把工作区文件内容
+  当 Issue/PR 正文发到远端（`.env` 这类相对路径过得了原有校验，且不经 `read_file`、不留工具输出）。
+  这类绕过在 #1593 修 `-X` 时只堵了 `gh_api` 一个工具。
+  现收敛到 `common.rs` 的 `reject_reserved_extra` / `push_extra_args_from_json(v, argv, reserved)`：
+  每个子命令声明自己的保留表（长形式 + `gh <cmd> --help` 实测的短形式，含 `-e`/`--editor` 这类会挂住
+  非交互调用的），前缀匹配使 `-tX` / `-t=X` / `--title=X` 同样命中。**行为变化**：这些 flag 以前被接受、
+  现在整条调用报错（`--paginate` / `--fill` / `--generate-notes` 等装饰旗标仍放行）。
+  每个 builder 都补了「保留表 ↔ 实际发出的 flag」对齐测试，防止两边只改一处；`gh_pr` 的 `merge` /
+  `comment` argv 在 `try` 里内联拼、没有独立 builder，由表级「逐项拦得住」测试覆盖。
+  匹配规则：长形式按 `=` 前整段精确比对（`--notes` 不吃 `--notes-from-tag`），短形式按前缀
+  （`-tX` / `-t=VAL` 这类 pflag 粘连写法同样命中）。
+
 - **`gh_api` 的 `query` 在无 body 的写请求里落进了请求体（#1593）。**
   `gh api` 对 `-f` 的落点取决于有没有 `--input`：无 `--input` 时进请求体（并把数字/布尔字符串化），
   给了 `--input` 才进 URL query——同一个 `query` 入参在「写方法 + 无 body」与「写方法 + 有 body」

@@ -11,6 +11,27 @@ use super::common::{
     run_gh_vec, validate_pr_body, validate_release_tag, write_workspace_temp_markdown,
 };
 
+/// 已由 [`GhReleaseCreateArgs`](crate::cm_tool_registry::param_types::GhReleaseCreateArgs) 字段
+/// 负责的 flag（`gh release create --help` 实测的短形式）。`-n` / `--notes` 与我们的
+/// `--notes-file` 同槽，一并拒。`--generate-notes` / `--latest` / `--verify-tag` 等仍放行。
+const RESERVED_EXTRA_FLAGS: [&str; 15] = [
+    "-t",
+    "--title",
+    "-n",
+    "--notes",
+    "-F",
+    "--notes-file",
+    "-R",
+    "--repo",
+    "--target",
+    "-d",
+    "--draft",
+    "-p",
+    "--prerelease",
+    "-w",
+    "--web",
+];
+
 fn git_notes_since_last_tag(working_dir: &Path, max_commits: usize) -> Result<String, ToolError> {
     let mut cmd = std::process::Command::new("git");
     cmd.args(["describe", "--tags", "--abbrev=0"])
@@ -96,7 +117,7 @@ fn gh_release_create_build_argv(
     push_bool_flag(v, "draft", "--draft", &mut argv);
     push_bool_flag(v, "prerelease", "--prerelease", &mut argv);
     push_bool_flag(v, "web", "--web", &mut argv);
-    push_extra_args_from_json(v, &mut argv)?;
+    push_extra_args_from_json(v, &mut argv, &RESERVED_EXTRA_FLAGS)?;
     Ok(argv)
 }
 
@@ -128,6 +149,7 @@ pub fn gh_release_create_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cm_tools::tools::github_cli::reject_reserved_extra;
     use serde_json::json;
 
     /// 钉住 `GhReleaseCreateArgs` 字段 doc 里写明的 flag 映射。
@@ -163,5 +185,42 @@ mod tests {
                 "--prerelease",
             ]
         );
+    }
+
+    /// #1595：保留表要与 builder 实际发出的 flag 对齐，且确实拦得住（含短形式）。
+    #[test]
+    fn reserved_flags_cover_emitted_fields_and_reject_them() {
+        let v = json!({
+            "title": "My Release",
+            "repo": "owner/repo",
+            "target": "main",
+            "draft": true,
+            "prerelease": true,
+            "web": true
+        });
+        let argv =
+            gh_release_create_build_argv(&v, "v0.9.1", "notes.md".into()).expect("argv 应可构造");
+        for f in [
+            "--title",
+            "--notes-file",
+            "-R",
+            "--target",
+            "--draft",
+            "--prerelease",
+            "--web",
+        ] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &RESERVED_EXTRA_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
+        // `--generate-notes` / `--notes-from-tag` / `--notes-start-tag` 没有对应字段，仍放行
+        for ok in ["--generate-notes", "--notes-from-tag", "--notes-start-tag"] {
+            assert!(
+                reject_reserved_extra(&[ok.to_string()], &RESERVED_EXTRA_FLAGS).is_ok(),
+                "{ok} 被误拒：长形式须精确比对，`--notes` 不能吃掉同前缀的合法旗标"
+            );
+        }
     }
 }

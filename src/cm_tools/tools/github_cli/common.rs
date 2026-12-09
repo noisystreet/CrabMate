@@ -412,14 +412,54 @@ pub fn push_repo_arg(v: &JsonValue, argv: &mut Vec<String>) -> Result<(), ToolEr
     Ok(())
 }
 
-pub fn push_extra_args_from_json(v: &JsonValue, argv: &mut Vec<String>) -> Result<(), ToolError> {
-    if let Some(arr) = v.get("extra_args").and_then(|x| x.as_array()) {
-        let extra: Vec<String> = arr
-            .iter()
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect();
-        validate_extra_args(&extra)?;
-        argv.extend(extra);
+/// 把 `extra_args` 追加进 argv，并拒掉本工具**已用字段实现**的 flag。
+///
+/// `reserved` 传该子命令的保留表（长形式 + `gh <cmd> --help` 里确认过的短形式）。理由：pflag 对
+/// 标量 flag 取后者，而 `extra_args` 恒追加在字段之后——同名 flag 落在这里等于用**未校验**的值
+/// 覆盖已校验的字段：`--title` 绕过单行/长度校验、`-R` 绕过 [`validate_repo`]、
+/// `-F <.env>` 把工作区文件内容当正文发到远端（见 #1595）。
+///
+/// 匹配规则见 [`reject_reserved_extra`]：长形式精确、短形式前缀。
+pub fn push_extra_args_from_json(
+    v: &JsonValue,
+    argv: &mut Vec<String>,
+    reserved: &[&str],
+) -> Result<(), ToolError> {
+    let Some(arr) = v.get("extra_args").and_then(|x| x.as_array()) else {
+        return Ok(());
+    };
+    let extra: Vec<String> = arr
+        .iter()
+        .filter_map(|x| x.as_str().map(String::from))
+        .collect();
+    validate_extra_args(&extra)?;
+    reject_reserved_extra(&extra, reserved)?;
+    argv.extend(extra);
+    Ok(())
+}
+
+/// [`push_extra_args_from_json`] 的匹配器。
+///
+/// **长形式按 `=` 前的整段精确比对**：`--notes` 不能顺手吃掉同样合法、且本工具没有对应字段的
+/// `--notes-from-tag` / `--notes-start-tag`。**短形式按前缀比对**：pflag 允许 `-tVAL` / `-t=VAL`
+/// 这类粘连写法，精确比对会漏掉它们。
+pub fn reject_reserved_extra(extra: &[String], reserved: &[&str]) -> Result<(), ToolError> {
+    for a in extra {
+        let t = a.trim();
+        // `--title=evil` 的 flag 部分是 `--title`；短形式 `-tX` 不走这条，见下面的前缀分支。
+        let long_form = t.split('=').next().unwrap_or_default();
+        let hit = reserved.iter().find(|r| {
+            if r.starts_with("--") {
+                long_form == **r
+            } else {
+                t.starts_with(**r)
+            }
+        });
+        if let Some(hit) = hit {
+            return Err(ToolError::invalid_args(format!(
+                "错误：extra_args 不得含 {hit:?}——该参数已由结构体字段提供并经过校验，请改用对应字段"
+            )));
+        }
     }
     Ok(())
 }
@@ -490,6 +530,50 @@ mod tests {
         assert!(validate_repo("/a/b").is_err());
         assert!(validate_repo("a/../b").is_err());
         assert!(validate_repo("o/r").is_ok());
+    }
+
+    /// #1595：保留表按前缀匹配，短形式、粘连写法与 `--long=value` 都要命中；
+    /// 而没有对应字段的装饰旗标必须放行。
+    #[test]
+    fn reject_reserved_extra_matches_aliases_and_glued_forms() {
+        let reserved = ["-t", "--title"];
+        for bad in ["-t", "-tX", "-t=X", "--title", "--title=X", " --title"] {
+            assert!(
+                reject_reserved_extra(&[bad.to_string()], &reserved).is_err(),
+                "{bad} 应被拒"
+            );
+        }
+        // `--` 开头不会命中单字母前缀
+        assert!(reject_reserved_extra(&["--template".to_string()], &reserved).is_ok());
+        assert!(reject_reserved_extra(&["--fill".to_string()], &reserved).is_ok());
+
+        // 长形式必须精确：`--notes` 不吃 `--notes-from-tag` / `--notes-start-tag`
+        let release_like = ["-n", "--notes"];
+        for ok in ["--notes-from-tag", "--notes-start-tag=x"] {
+            assert!(
+                reject_reserved_extra(&[ok.to_string()], &release_like).is_ok(),
+                "{ok} 被误拒"
+            );
+        }
+        for bad in ["--notes", "--notes=x", "-n", "-nx"] {
+            assert!(
+                reject_reserved_extra(&[bad.to_string()], &release_like).is_err(),
+                "{bad} 应被拒"
+            );
+        }
+    }
+
+    #[test]
+    fn push_extra_args_appends_after_validation() {
+        let mut argv = vec!["pr".to_string(), "create".to_string()];
+        let v = serde_json::json!({"extra_args": ["--fill", "--dry-run"]});
+        push_extra_args_from_json(&v, &mut argv, &["-t", "--title"]).expect("应放行");
+        assert_eq!(argv, vec!["pr", "create", "--fill", "--dry-run"]);
+
+        let blocked = serde_json::json!({"extra_args": ["--title=evil"]});
+        let mut argv = vec!["pr".to_string()];
+        assert!(push_extra_args_from_json(&blocked, &mut argv, &["--title"]).is_err());
+        assert_eq!(argv, vec!["pr"], "被拒时不应写入任何 extra");
     }
 
     #[test]

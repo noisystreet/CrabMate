@@ -7,7 +7,10 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value as JsonValue;
 
-use super::{attach_json_if_exit_zero, gh_allowed, validate_api_path, validate_extra_args};
+use super::{
+    attach_json_if_exit_zero, gh_allowed, reject_reserved_extra, validate_api_path,
+    validate_extra_args,
+};
 use crate::cm_tools::tools::output_util;
 use crate::cm_tools::tools::parse_args_json;
 
@@ -39,7 +42,7 @@ fn validate_gh_api_json(v: &JsonValue) -> Result<(), ToolError> {
             .filter_map(|x| x.as_str().map(String::from))
             .collect();
         validate_extra_args(&extra)?;
-        reject_reserved_gh_api_extra(&extra)?;
+        reject_reserved_extra(&extra, &RESERVED_EXTRA_FLAGS)?;
     }
     Ok(())
 }
@@ -207,33 +210,22 @@ fn percent_encode_query_component(s: &str) -> String {
     out
 }
 
-/// 拦掉会改写本工具契约的 `gh api` flag。
+/// `gh_api` 的保留 flag：`--input` / field 家族 / `--method`（含短形式 `-X`）都由本工具独占。
 ///
 /// `-f` / `-F` 的落点取决于有没有 `--input`（见 [`build_gh_api_argv`]），放进来等于把 #1593 的
 /// 语义漂移重新打开；`--input` 会让 `gh` 去读 argv 指向的文件、并与本工具写 stdin 的 body 打架；
-/// `--method` **与它的短形式 `-X`** 会盖掉上面已校验过的 `method`。只作用于 `gh_api`——`gh_pr`
-/// 等没有这套约束。
+/// `--method` 与 `-X` 会盖掉上面已校验过的 `method`。
 ///
-/// 只拦「改写本工具契约」这一族；`-H` / `--hostname` 等请求面旗标仍放行（见 PR 的非目标）。
-fn reject_reserved_gh_api_extra(extra: &[String]) -> Result<(), ToolError> {
-    const RESERVED: [&str; 7] = [
-        "-f",
-        "-F",
-        "-X",
-        "--field",
-        "--raw-field",
-        "--input",
-        "--method",
-    ];
-    for a in extra {
-        if let Some(hit) = RESERVED.iter().find(|r| a.trim().starts_with(**r)) {
-            return Err(ToolError::invalid_args(format!(
-                "错误：extra_args 不得含 {hit:?}（query 请用 query 对象、body 请用 body、方法请用 method）"
-            )));
-        }
-    }
-    Ok(())
-}
+/// 只拦「改写本工具契约」这一族；`-H` / `--hostname` 等请求面旗标仍放行（#1595 的非目标）。
+const RESERVED_EXTRA_FLAGS: [&str; 7] = [
+    "-f",
+    "-F",
+    "-X",
+    "--field",
+    "--raw-field",
+    "--input",
+    "--method",
+];
 
 /// 渲染 `gh api` 的输出；**非零退出即失败**（`gh_api_failed`）。
 ///
@@ -418,9 +410,12 @@ mod tests {
             vec!["-X".to_string(), "DELETE".to_string()],
             vec!["-XDELETE".to_string()],
         ] {
-            assert!(reject_reserved_gh_api_extra(&bad).is_err(), "{bad:?}");
+            assert!(
+                reject_reserved_extra(&bad, &RESERVED_EXTRA_FLAGS).is_err(),
+                "{bad:?}"
+            );
         }
-        assert!(reject_reserved_gh_api_extra(&["--paginate".to_string()]).is_ok());
+        assert!(reject_reserved_extra(&["--paginate".to_string()], &RESERVED_EXTRA_FLAGS).is_ok());
     }
 
     /// 拒绝表必须接在 [`validate_gh_api_json`] 上——只测函数本身等于没测接线。

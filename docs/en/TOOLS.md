@@ -549,6 +549,13 @@ This document describes built-in tools, common function-calling JSON examples, a
       every method (it never becomes a request-body field) and a request won't be flipped to POST just because `gh` sees `-f`;
     use `extra_args` only for other flags (`-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` are rejected).
 
+All `gh_*` tools share one rule: `extra_args` is only for decorative flags — it must not contain `..`,
+must not start with `/`, and must not contain a flag the tool already implements via a **validated field**
+(e.g. `--title` / `--body` / `--body-file` / `--repo`). pflag takes the *last* value for scalar flags and
+`extra_args` is always appended after the fields, so such an entry would overwrite a validated value with an
+unvalidated one (`--title` bypasses the single-line check, `-R` bypasses the repo check, `-F <.env>` would ship
+a workspace file as the body) — the whole call is rejected.
+
 ## Rust dev tool examples
 
 Structured function-calling JSON examples:

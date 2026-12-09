@@ -22,7 +22,10 @@ mod run_ci;
 pub mod web_api;
 
 pub use common::GhCtx;
-pub use common::{attach_json_if_exit_zero, gh_allowed, validate_api_path, validate_extra_args};
+pub use common::{
+    attach_json_if_exit_zero, gh_allowed, reject_reserved_extra, validate_api_path,
+    validate_extra_args,
+};
 
 pub use api::gh_api_try;
 pub use issue_create::gh_issue_create_try;
