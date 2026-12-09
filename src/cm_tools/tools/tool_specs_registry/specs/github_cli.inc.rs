@@ -43,6 +43,6 @@
             tags: [dev_tag::GENERAL, dev_tag::VCS],
             runner: runner_gh_api_try,
             summary: dynamic,
-            description: "调用 **`gh api`**（受限）：`path` 为**无前导 /** 的相对端点路径（如 `repos/owner/repo/pulls`），字符集受限（仅字母数字与 `/ _ . @ - :`），**不得含查询串 `?`**——查询参数请改用 **`query`** 对象（如 `{\"state\":\"open\",\"per_page\":50}`），工具会自动转成 `-f key=value` 并**显式传 `--method`**（避免 `gh` 见到 `-f` 默认改用 POST）。`method` 默认 GET，支持 HEAD/POST/PATCH/PUT/DELETE；可选 JSON `body`（经 stdin 传入）；`extra_args` 用于 `query` 未覆盖的少量 flag。**写操作**（POST 等）可能修改远端资源，属非只读工具。勿在 body 中放入密钥。",
+            description: "调用 **`gh api`**（受限）：`path` 为**无前导 /** 的相对端点路径（如 `repos/owner/repo/pulls`），字符集受限（仅字母数字与 `/ _ . @ - :`），**不得含查询串 `?`**——查询参数请改用 **`query`** 对象（如 `{\"state\":\"open\",\"per_page\":50}`），工具会 percent-encode 后拼进 endpoint URL 的 query string（**各方法落点一致**，不会变成请求体字段）并**显式传 `--method`**。`method` 默认 GET，支持 HEAD/POST/PATCH/PUT/DELETE；可选 JSON `body`（经 stdin 传入）；`extra_args` 用于其它 flag（`-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` 被拒）。**写操作**（POST 等）可能修改远端资源，属非只读工具。勿在 body 中放入密钥。",
         },
 ]

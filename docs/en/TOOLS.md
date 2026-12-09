@@ -544,9 +544,10 @@ This document describes built-in tools, common function-calling JSON examples, a
   ```
   `path` is a **relative endpoint path only** (no leading `/`, restricted charset) and **must not contain a query string `?`**;
     pass query parameters via the **`query`** object,
-    e.g. `{"path":"repos/octocat/Hello-World/issues","query":{"state":"open","per_page":5}}`. The tool converts `query` to `-f key=value` and always
-      passes `--method` explicitly, so a request won't be flipped to POST just because `gh` sees `-f`;
-    use `extra_args` only for the few flags `query` doesn't cover.
+    e.g. `{"path":"repos/octocat/Hello-World/issues","query":{"state":"open","per_page":5}}`. The tool percent-encodes `query`
+      into the endpoint URL's query string and always passes `--method` explicitly, so `query` lands in the same place for
+      every method (it never becomes a request-body field) and a request won't be flipped to POST just because `gh` sees `-f`;
+    use `extra_args` only for other flags (`-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` are rejected).
 
 ## Rust dev tool examples
 

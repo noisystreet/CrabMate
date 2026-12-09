@@ -2477,7 +2477,7 @@
     },
     "gh_api": {
       "category": "development",
-      "description": "调用 **`gh api`**（受限）：`path` 为**无前导 /** 的相对端点路径（如 `repos/owner/repo/pulls`），字符集受限（仅字母数字与 `/ _ . @ - :`），**不得含查询串 `?`**——查询参数请改用 **`query`** 对象（如 `{\"state\":\"open\",\"per_page\":50}`），工具会自动转成 `-f key=value` 并**显式传 `--method`**（避免 `gh` 见到 `-f` 默认改用 POST）。`method` 默认 GET，支持 HEAD/POST/PATCH/PUT/DELETE；可选 JSON `body`（经 stdin 传入）；`extra_args` 用于 `query` 未覆盖的少量 flag。**写操作**（POST 等）可能修改远端资源，属非只读工具。勿在 body 中放入密钥。",
+      "description": "调用 **`gh api`**（受限）：`path` 为**无前导 /** 的相对端点路径（如 `repos/owner/repo/pulls`），字符集受限（仅字母数字与 `/ _ . @ - :`），**不得含查询串 `?`**——查询参数请改用 **`query`** 对象（如 `{\"state\":\"open\",\"per_page\":50}`），工具会 percent-encode 后拼进 endpoint URL 的 query string（**各方法落点一致**，不会变成请求体字段）并**显式传 `--method`**。`method` 默认 GET，支持 HEAD/POST/PATCH/PUT/DELETE；可选 JSON `body`（经 stdin 传入）；`extra_args` 用于其它 flag（`-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` 被拒）。**写操作**（POST 等）可能修改远端资源，属非只读工具。勿在 body 中放入密钥。",
       "parameters": {
         "$defs": {
           "GhApiMethod": {
@@ -2503,7 +2503,7 @@
             ]
           },
           "extra_args": {
-            "description": "追加给 `gh api` 的原始参数（如 `[\"--paginate\"]`），用于 `query` 未覆盖的少量 flag。不得含 `..` 或以 `/` 开头。",
+            "description": "追加给 `gh api` 的原始参数（如 `[\"--paginate\"]`），用于 `query` 覆盖不到的少量 flag。不得含 `..` 或以 `/` 开头；\n`-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` 一律拒（query 走 `query`、body 走 `body`、方法走 `method`）。",
             "items": {
               "type": "string"
             },
@@ -2528,7 +2528,7 @@
             "type": "string"
           },
           "query": {
-            "description": "URL 查询参数（对象，如 `{\"state\":\"open\",\"per_page\":50}`）。值须为字符串/数字/布尔，键仅字母数字与 `- _ .`。工具自动转为 `-f key=value` 并**显式传 `--method`**（避免 `gh` 见到 `-f` 默认改用 POST），无需手动拼接查询串。"
+            "description": "URL 查询参数（对象，如 `{\"state\":\"open\",\"per_page\":50}`）。值须为字符串/数字/布尔，键仅字母数字与 `- _ .`。\n工具会把它们 percent-encode 后拼进 endpoint URL 的 query string——**所有方法上落点一致**（不会变成请求体字段），\n无需手动拼接查询串；`path` 里写 `?` 仍会被拒。"
           }
         },
         "required": [
