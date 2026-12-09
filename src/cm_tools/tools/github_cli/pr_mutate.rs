@@ -7,6 +7,77 @@ use super::common::{
 };
 use crate::cm_tool_result::ToolError;
 
+/// `gh pr merge` 的保留 flag（`gh pr merge --help` 实测短形式）：`number` / `repo` /
+/// `merge_method`（`--merge`/`--squash`/`--rebase`）/ `auto` / `delete_branch` / `admin`
+/// 都已由字段负责。合并提交的 `-b` / `--body`、`-t` / `--subject` 没有对应字段，仍放行。
+const RESERVED_PR_MERGE_FLAGS: [&str; 12] = [
+    "-m",
+    "--merge",
+    "-s",
+    "--squash",
+    "-r",
+    "--rebase",
+    "-d",
+    "--delete-branch",
+    "--auto",
+    "--admin",
+    "-R",
+    "--repo",
+];
+
+/// `gh pr review` 的保留 flag：`event`（`--approve` / `--request-changes` / `--comment`）、
+/// `body`、`repo` 都已由字段负责。
+const RESERVED_PR_REVIEW_FLAGS: [&str; 12] = [
+    "-a",
+    "--approve",
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "-c",
+    "--comment",
+    "-r",
+    "--request-changes",
+    "-R",
+    "--repo",
+];
+
+/// `gh pr comment` 的保留 flag：`body`、`repo`；`-e` / `--editor` 非交互环境会挂住。
+const RESERVED_PR_COMMENT_FLAGS: [&str; 8] = [
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "-R",
+    "--repo",
+    "-e",
+    "--editor",
+];
+
+/// `gh pr edit` 的保留 flag：`title` / `body` / `base` / 草稿状态 / `repo` + 六类标签·reviewer·
+/// assignee 编辑项。`--draft` / `--undraft` 是 builder 自己发的，不列的话
+/// `{"draft":true,"extra_args":["--undraft"]}` 会把草稿状态翻回去。
+const RESERVED_PR_EDIT_FLAGS: [&str; 18] = [
+    "-t",
+    "--title",
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "-B",
+    "--base",
+    "--draft",
+    "--undraft",
+    "-R",
+    "--repo",
+    "--add-label",
+    "--remove-label",
+    "--add-reviewer",
+    "--remove-reviewer",
+    "--add-assignee",
+    "--remove-assignee",
+];
+
 fn parse_optional_pr_number(v: &serde_json::Value) -> Result<Option<String>, ToolError> {
     match v.get("number") {
         None => Ok(None),
@@ -58,7 +129,7 @@ pub fn gh_pr_merge_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, ToolE
     if v.get("admin").and_then(|x| x.as_bool()) == Some(true) {
         argv.push("--admin".into());
     }
-    push_extra_args_from_json(&v, &mut argv)?;
+    push_extra_args_from_json(&v, &mut argv, &RESERVED_PR_MERGE_FLAGS)?;
     run_gh_vec(argv, ctx)
 }
 
@@ -100,7 +171,7 @@ fn gh_pr_review_argv(v: &serde_json::Value) -> Result<Vec<String>, ToolError> {
             "错误：comment / request-changes 须提供 body".to_string(),
         ));
     }
-    push_extra_args_from_json(v, &mut argv)?;
+    push_extra_args_from_json(v, &mut argv, &RESERVED_PR_REVIEW_FLAGS)?;
     Ok(argv)
 }
 
@@ -130,7 +201,7 @@ pub fn gh_pr_comment_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, Too
     push_repo_arg(&v, &mut argv)?;
     argv.push("--body".into());
     argv.push(body.trim().to_string());
-    push_extra_args_from_json(&v, &mut argv)?;
+    push_extra_args_from_json(&v, &mut argv, &RESERVED_PR_COMMENT_FLAGS)?;
     run_gh_vec(argv, ctx)
 }
 
@@ -179,7 +250,7 @@ fn build_gh_pr_edit_argv(
         return Err(ToolError::invalid_args("错误：gh pr edit 至少需要 title / body / add_label / remove_label / add_reviewer / remove_reviewer / add_assignee / remove_assignee / base / draft / undraft 之一"
                 .to_string()));
     }
-    push_extra_args_from_json(v, &mut argv)?;
+    push_extra_args_from_json(v, &mut argv, &RESERVED_PR_EDIT_FLAGS)?;
     Ok(argv)
 }
 
@@ -262,8 +333,12 @@ fn is_safe_token_item(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_gh_pr_edit_argv, is_safe_token_item};
+    use super::{
+        RESERVED_PR_COMMENT_FLAGS, RESERVED_PR_EDIT_FLAGS, RESERVED_PR_MERGE_FLAGS,
+        RESERVED_PR_REVIEW_FLAGS, build_gh_pr_edit_argv, is_safe_token_item,
+    };
     use crate::cm_tools::tools::github_cli::GhCtx;
+    use crate::cm_tools::tools::github_cli::reject_reserved_extra;
 
     #[test]
     fn gh_pr_edit_requires_gh_in_allowlist() {
@@ -339,5 +414,73 @@ mod tests {
         assert!(!is_safe_token_item("/abs"));
         assert!(is_safe_token_item("bug"));
         assert!(is_safe_token_item("feat/x"));
+    }
+
+    /// #1595：四张保留表都要拦得住自己列出的每一项（含短形式）。
+    #[test]
+    fn reserved_lists_reject_every_listed_flag() {
+        for (name, reserved) in [
+            ("merge", RESERVED_PR_MERGE_FLAGS.as_slice()),
+            ("review", RESERVED_PR_REVIEW_FLAGS.as_slice()),
+            ("comment", RESERVED_PR_COMMENT_FLAGS.as_slice()),
+            ("edit", RESERVED_PR_EDIT_FLAGS.as_slice()),
+        ] {
+            for f in reserved {
+                assert!(
+                    reject_reserved_extra(&[f.to_string()], reserved).is_err(),
+                    "{name}: {f} 未被拦"
+                );
+            }
+        }
+    }
+
+    /// 保留表 vs builder 实际发出的 flag：两边只改一处会在这里炸。
+    #[test]
+    fn edit_reserved_flags_cover_emitted_fields() {
+        let v = serde_json::json!({
+            "title": "t",
+            "base": "main",
+            "repo": "owner/repo",
+            "draft": true,
+            "undraft": true,
+            "add_label": ["bug"],
+            "add_reviewer": ["octocat"],
+            "add_assignee": ["octocat"]
+        });
+        let argv = build_gh_pr_edit_argv(&v, Some("tmp/body.md".into())).expect("ok");
+        for f in [
+            "--title",
+            "--body-file",
+            "--base",
+            "--draft",
+            "--undraft",
+            "-R",
+            "--add-label",
+            "--add-reviewer",
+            "--add-assignee",
+        ] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &RESERVED_PR_EDIT_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
+        // 反向用例：`{"draft":true,"extra_args":["--undraft"]}` 曾能翻回草稿状态。
+        assert!(
+            reject_reserved_extra(&["--undraft".to_string()], &RESERVED_PR_EDIT_FLAGS).is_err()
+        );
+    }
+
+    #[test]
+    fn review_reserved_flags_cover_emitted_fields() {
+        let v = serde_json::json!({"event": "comment", "body": "hi", "repo": "owner/repo"});
+        let argv = super::gh_pr_review_argv(&v).expect("ok");
+        for f in ["--comment", "--body", "-R"] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &RESERVED_PR_REVIEW_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
     }
 }

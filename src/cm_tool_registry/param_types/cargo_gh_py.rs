@@ -172,7 +172,9 @@ pub struct GhIssueCreateArgs {
     pub assignee: Option<String>,
     /// `true` 时用浏览器打开、不打印正文（`--web`）。
     pub web: Option<bool>,
-    /// 追加给 `gh issue create` 的原始参数；**不得含 `..` 或以 `/` 开头**（否则整条调用被拒）。
+    /// 追加给 `gh issue create` 的原始参数（如 `["--milestone", "v1"]`）。不得含 `..` 或以 `/` 开头，
+    /// 也不得含已由本工具字段实现的 flag（`-t`/`--title`、`-b`/`--body`、`-F`/`--body-file`、`-l`/`--label`、
+    /// `-a`/`--assignee`、`-R`/`--repo`、`-w`/`--web`、`-e`/`--editor`）——那是用未校验值覆盖已校验字段，会被拒。
     pub extra_args: Option<Vec<String>>,
 }
 
@@ -201,7 +203,9 @@ pub struct GhReleaseCreateArgs {
     /// `auto_notes` 生成草稿时最多取多少个 commit（1～500）。
     #[schemars(range(min = 1, max = 500))]
     pub max_commits: Option<u32>,
-    /// 追加给 `gh release create` 的原始参数；**不得含 `..` 或以 `/` 开头**（否则整条调用被拒）。
+    /// 追加给 `gh release create` 的原始参数（如 `["--generate-notes"]`）。不得含 `..` 或以 `/` 开头，
+    /// 也不得含已由本工具字段实现的 flag（`-t`/`--title`、`-n`/`--notes`、`-F`/`--notes-file`、
+    /// `-R`/`--repo`、`--target`、`-d`/`--draft`、`-p`/`--prerelease`、`-w`/`--web`）——会被当成覆盖已校验字段而拒。
     pub extra_args: Option<Vec<String>>,
 }
 
@@ -339,7 +343,9 @@ pub struct GhPrArgs {
     pub include_template: Option<bool>,
     /// 仅 `body_draft`。
     pub include_commit_log: Option<bool>,
-    /// 追加给 `gh pr <子命令>` 的原始参数；**不得含 `..` 或以 `/` 开头**（否则整条调用被拒）。
+    /// 追加给 `gh pr <子命令>` 的原始参数（如 `["--fill"]`）。不得含 `..` 或以 `/` 开头，
+    /// 也不得含已由对应动作字段实现的 flag（`-t`/`--title`、`-b`/`--body`、`-F`/`--body-file`、`-B`/`--base`、
+    /// `-R`/`--repo`、`--approve`、`--merge`、`--add-label` 等）——会被当成覆盖已校验字段而拒。
     pub extra_args: Option<Vec<String>>,
 }
 
@@ -369,6 +375,7 @@ pub struct GhRunArgs {
     /// 仅 `failure_summary`：最多摘要几个失败 job（默认 5）。
     #[schemars(range(min = 1, max = 20))]
     pub max_failed_jobs: Option<u32>,
-    /// 追加给 `gh run <子命令>` 的原始参数；**不得含 `..` 或以 `/` 开头**（否则整条调用被拒）。
+    /// 追加给 `gh run <子命令>` 的原始参数（如 `["--debug"]`）。不得含 `..` 或以 `/` 开头，
+    /// 也不得含已由本工具字段实现的 flag（`-R`/`--repo`、`--failed`）——会被当成覆盖已校验字段而拒。
     pub extra_args: Option<Vec<String>>,
 }

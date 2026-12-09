@@ -6,7 +6,7 @@
         tags: [dev_tag::GENERAL, dev_tag::VCS],
         runner: runner_gh_pr_try,
         summary: dynamic,
-        description: "PR 操作（封装 **`gh pr`**），由 **`action`** 选择：**`checks`**（只读；可选 **`structured: true`** 附加 JSON + 失败/进行中摘要，需 **`gh` ≥ 2.50**）/ **`create`**（**写远端**；**`title`** 必填，省略 **`body`** 时默认 **`auto_body`** 从 PR 模板 + `base..HEAD` git log 生成正文）/ **`merge`**（**写**；**`merge_method`** 默认 `rebase`，可选 **`auto`**、**`delete_branch`**、**`admin`**）/ **`review`**（**写**；**`event`** 必填，`comment` 与 `request-changes` 须 **`body`**）/ **`comment`**（**写**；**`body`** 必填）/ **`edit`**（**写**；`title` / `body` / `base` / `draft` / `undraft` / 标签 / reviewer / assignee）/ **`body_draft`**（只读；正文草稿，可附 `base` 的 commit 摘要）。通用可选 **`repo`**、**`number`**、**`extra_args`**。须已 `git push` 源分支且本机 **`gh auth`** 有效。",
+        description: "PR 操作（封装 **`gh pr`**），由 **`action`** 选择：**`checks`**（只读；可选 **`structured: true`** 附加 JSON + 失败/进行中摘要，需 **`gh` ≥ 2.50**）/ **`create`**（**写远端**；**`title`** 必填，省略 **`body`** 时默认 **`auto_body`** 从 PR 模板 + `base..HEAD` git log 生成正文）/ **`merge`**（**写**；**`merge_method`** 默认 `rebase`，可选 **`auto`**、**`delete_branch`**、**`admin`**）/ **`review`**（**写**；**`event`** 必填，`comment` 与 `request-changes` 须 **`body`**）/ **`comment`**（**写**；**`body`** 必填）/ **`edit`**（**写**；`title` / `body` / `base` / `draft` / `undraft` / 标签 / reviewer / assignee）/ **`body_draft`**（只读；正文草稿，可附 `base` 的 commit 摘要）。通用可选 **`repo`**、**`number`**、**`extra_args`**（不得含各动作已用字段实现的 flag，如 `-t`/`--title`、`-b`/`--body`、`-R`/`--repo`）。须已 `git push` 源分支且本机 **`gh auth`** 有效。",
     },
     builtin_tool! {
         name: tool_names::GH_RUN,
@@ -15,7 +15,7 @@
         tags: [dev_tag::GENERAL, dev_tag::VCS],
         runner: runner_gh_run_try,
         summary: dynamic,
-        description: "Actions 操作（封装 **`gh run`**），由 **`action`** 选择：**`rerun`**（**写远端**；**`failed: true`** 只重跑失败 job）/ **`failure_summary`**（只读；解析 `gh run view --json jobs` 中失败的 job 并拉取日志尾部，**`tail_lines`** 默认 60、**`max_failed_jobs`** 默认 5，比整段 `--log` 更适合排障）。必填 **`run_id`**；通用可选 **`repo`**、**`extra_args`**。",
+        description: "Actions 操作（封装 **`gh run`**），由 **`action`** 选择：**`rerun`**（**写远端**；**`failed: true`** 只重跑失败 job）/ **`failure_summary`**（只读；解析 `gh run view --json jobs` 中失败的 job 并拉取日志尾部，**`tail_lines`** 默认 60、**`max_failed_jobs`** 默认 5，比整段 `--log` 更适合排障）。必填 **`run_id`**；通用可选 **`repo`**、**`extra_args`**（不得含 `-R`/`--repo`、`--failed`）。",
     },
         builtin_tool! {
             name: tool_names::GH_ISSUE_CREATE,
@@ -24,7 +24,7 @@
             tags: [dev_tag::GENERAL, dev_tag::VCS],
             runner: runner_gh_issue_create_try,
             summary: dynamic,
-            description: "在 GitHub **创建 Issue**（封装 **`gh issue create`**；**写远端**）。必填 **`title`**；可选 **`body`**（经工作区临时 `--body-file`）、**`labels`**、**`assignee`**、**`repo`**、**`web`**、**`extra_args`**。",
+            description: "在 GitHub **创建 Issue**（封装 **`gh issue create`**；**写远端**）。必填 **`title`**；可选 **`body`**（经工作区临时 `--body-file`）、**`labels`**、**`assignee`**、**`repo`**、**`web`**、**`extra_args`**（不得含已用字段实现的 flag，如 `-t`/`--title`、`-F`/`--body-file`、`-R`/`--repo`）。",
         },
         builtin_tool! {
             name: tool_names::GH_RELEASE_CREATE,
@@ -33,7 +33,7 @@
             tags: [dev_tag::GENERAL, dev_tag::VCS],
             runner: runner_gh_release_create_try,
             summary: dynamic,
-            description: "在 GitHub **创建 Release**（封装 **`gh release create`**；**写远端**）。必填 **`tag`**；可选 **`title`**、**`notes`**（经工作区临时 `--notes-file`）；**`auto_notes: true`** 且 notes 为空时，自最近 tag 至 HEAD 的 commit 列表生成 notes 草稿；可选 **`target`**、**`draft`**、**`prerelease`**、**`repo`**、**`web`**、**`extra_args`**。",
+            description: "在 GitHub **创建 Release**（封装 **`gh release create`**；**写远端**）。必填 **`tag`**；可选 **`title`**、**`notes`**（经工作区临时 `--notes-file`）；**`auto_notes: true`** 且 notes 为空时，自最近 tag 至 HEAD 的 commit 列表生成 notes 草稿；可选 **`target`**、**`draft`**、**`prerelease`**、**`repo`**、**`web`**、**`extra_args`**（不得含已用字段实现的 flag，如 `-t`/`--title`、`-F`/`--notes-file`、`-R`/`--repo`）。",
         },
         builtin_tool! {
             name: tool_names::GH_API,

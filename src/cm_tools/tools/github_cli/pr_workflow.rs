@@ -7,13 +7,39 @@ use serde_json::Value as JsonValue;
 use super::common::{
     command_formatted_exit_code, extract_stderr_from_formatted, gh_allowed, push_bool_flag,
     push_extra_args_from_json, push_repo_arg, push_trimmed_string_flag, run_gh_vec,
-    run_gh_vec_allow_exit, validate_extra_args, validate_pr_body, validate_pr_ref_token,
-    validate_pr_title, validate_repo, write_workspace_temp_markdown,
+    run_gh_vec_allow_exit, validate_pr_body, validate_pr_ref_token, validate_pr_title,
+    validate_repo, write_workspace_temp_markdown,
 };
 use super::pr_body::build_pr_body_draft;
 use super::run_ci::{
     PR_CHECKS_STRUCTURED_JSON_FIELDS, finalize_structured_pr_checks, gh_pr_checks_rejects_json_flag,
 };
+
+/// 已由 `GhPrArgs` 的 `pr create` 字段负责的 flag（`gh pr create --help` 实测短形式）。
+/// `-f` / `--fill` 等没有对应字段的仍放行。
+const RESERVED_PR_CREATE_FLAGS: [&str; 18] = [
+    "-t",
+    "--title",
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "-B",
+    "--base",
+    "-H",
+    "--head",
+    "-d",
+    "--draft",
+    "-w",
+    "--web",
+    "-R",
+    "--repo",
+    "-e",
+    "--editor",
+];
+
+/// `gh pr checks` 只读，但 `--json` 决定 structured 模式的字段集、`-R` 与已校验的 `repo` 同槽。
+const RESERVED_PR_CHECKS_FLAGS: [&str; 3] = ["-R", "--repo", "--json"];
 
 fn build_pr_checks_argv(
     v: &JsonValue,
@@ -37,14 +63,7 @@ fn build_pr_checks_argv(
         argv.push("--json".into());
         argv.push(PR_CHECKS_STRUCTURED_JSON_FIELDS.into());
     }
-    if let Some(arr) = v.get("extra_args").and_then(|x| x.as_array()) {
-        let extra: Vec<String> = arr
-            .iter()
-            .filter_map(|x| x.as_str().map(String::from))
-            .collect();
-        validate_extra_args(&extra)?;
-        argv.extend(extra);
-    }
+    push_extra_args_from_json(v, &mut argv, &RESERVED_PR_CHECKS_FLAGS)?;
     Ok(argv)
 }
 
@@ -119,7 +138,7 @@ fn gh_pr_create_build_argv(
     push_trimmed_string_flag(v, "head", "--head", &mut argv);
     push_bool_flag(v, "draft", "--draft", &mut argv);
     push_bool_flag(v, "web", "--web", &mut argv);
-    push_extra_args_from_json(v, &mut argv)?;
+    push_extra_args_from_json(v, &mut argv, &RESERVED_PR_CREATE_FLAGS)?;
     Ok(argv)
 }
 
@@ -196,6 +215,7 @@ pub fn gh_pr_create_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, Tool
 mod tests {
     use super::annotate_gh_pr_create_failure;
     use crate::cm_tools::tools::github_cli::GhCtx;
+    use crate::cm_tools::tools::github_cli::reject_reserved_extra;
 
     fn gh_create_err(stderr: &str) -> String {
         format!(
@@ -266,5 +286,57 @@ mod tests {
         let raw = gh_create_err("some unrelated error");
         let out = annotate_gh_pr_create_failure(raw.clone());
         assert_eq!(out, raw);
+    }
+
+    /// #1595：`pr create` 的保留表要与 builder 实际发出的 flag 对齐。
+    #[test]
+    fn pr_create_reserved_flags_cover_emitted_fields() {
+        let v = serde_json::json!({
+            "repo": "owner/repo",
+            "base": "main",
+            "head": "feat/x",
+            "draft": true,
+            "web": true
+        });
+        let argv = super::gh_pr_create_build_argv(&v, "t", "body.md".into()).expect("ok");
+        for f in [
+            "--title",
+            "--body-file",
+            "-R",
+            "--base",
+            "--head",
+            "--draft",
+            "--web",
+        ] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &super::RESERVED_PR_CREATE_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
+        // `--fill` 没有对应字段，仍放行
+        assert!(
+            reject_reserved_extra(&["--fill".to_string()], &super::RESERVED_PR_CREATE_FLAGS)
+                .is_ok()
+        );
+    }
+
+    /// `structured` 模式下 `--json` 由工具发出，不能被 `extra_args` 顶掉。
+    #[test]
+    fn pr_checks_reserved_flags_cover_json_and_repo() {
+        let v = serde_json::json!({"repo": "owner/repo", "number": 7});
+        let argv = super::build_pr_checks_argv(&v, true).expect("ok");
+        for f in ["-R", "--json"] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &super::RESERVED_PR_CHECKS_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
+        // `--watch` 没有对应字段，仍放行
+        assert!(
+            reject_reserved_extra(&["--watch".to_string()], &super::RESERVED_PR_CHECKS_FLAGS)
+                .is_ok()
+        );
     }
 }

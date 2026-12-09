@@ -9,6 +9,28 @@ use super::common::{
     run_gh_vec, validate_pr_body, validate_pr_title, write_workspace_temp_markdown,
 };
 
+/// 已由 [`GhIssueCreateArgs`](crate::cm_tool_registry::param_types::GhIssueCreateArgs) 字段负责的
+/// flag（`gh issue create --help` 实测的短形式）。`-e` / `--editor` 一并在内：非交互环境开编辑器
+/// 会把调用挂住。`--milestone` / `--project` / `--type` / `--parent` 等没有对应字段的仍放行。
+const RESERVED_EXTRA_FLAGS: [&str; 16] = [
+    "-t",
+    "--title",
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "-l",
+    "--label",
+    "-a",
+    "--assignee",
+    "-R",
+    "--repo",
+    "-w",
+    "--web",
+    "-e",
+    "--editor",
+];
+
 fn gh_issue_create_build_argv(
     v: &JsonValue,
     title: &str,
@@ -34,7 +56,7 @@ fn gh_issue_create_build_argv(
     }
     push_trimmed_string_flag(v, "assignee", "--assignee", &mut argv);
     push_bool_flag(v, "web", "--web", &mut argv);
-    push_extra_args_from_json(v, &mut argv)?;
+    push_extra_args_from_json(v, &mut argv, &RESERVED_EXTRA_FLAGS)?;
     Ok(argv)
 }
 
@@ -65,6 +87,7 @@ pub fn gh_issue_create_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, T
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cm_tools::tools::github_cli::reject_reserved_extra;
     use serde_json::json;
 
     /// 钉住 `GhIssueCreateArgs` 字段 doc 里写明的 flag 映射。
@@ -103,5 +126,35 @@ mod tests {
                 "--yes",
             ]
         );
+    }
+
+    /// #1595：保留表要与 builder 实际发出的 flag 对齐，且确实拦得住（含短形式）。
+    #[test]
+    fn reserved_flags_cover_emitted_fields_and_reject_them() {
+        let v = json!({
+            "title": "t",
+            "body": "b",
+            "repo": "owner/repo",
+            "labels": ["bug"],
+            "assignee": "octocat",
+            "web": true
+        });
+        let argv = gh_issue_create_build_argv(&v, "t", "body.md".into()).expect("argv 应可构造");
+        for f in [
+            "--title",
+            "--body-file",
+            "-R",
+            "--label",
+            "--assignee",
+            "--web",
+        ] {
+            assert!(argv.iter().any(|a| a == f), "{f} 不在 {argv:?}");
+            assert!(
+                reject_reserved_extra(&[f.to_string()], &RESERVED_EXTRA_FLAGS).is_err(),
+                "{f} 未列入保留表"
+            );
+        }
+        // 没有对应字段的 flag 仍放行
+        assert!(reject_reserved_extra(&["--milestone".to_string()], &RESERVED_EXTRA_FLAGS).is_ok());
     }
 }
