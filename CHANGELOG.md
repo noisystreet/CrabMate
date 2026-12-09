@@ -12,6 +12,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **`gh_api` 的 `query` 在无 body 的写请求里落进了请求体（#1593）。**
+  `gh api` 对 `-f` 的落点取决于有没有 `--input`：无 `--input` 时进请求体（并把数字/布尔字符串化），
+  给了 `--input` 才进 URL query——同一个 `query` 入参在「写方法 + 无 body」与「写方法 + 有 body」
+  两条分支上语义不同，`DELETE ?force=true` 之类会变成 DELETE 请求体。
+  `build_gh_api_argv` 不再用 `-f`：`query` 改由 `append_query_string` percent-encode
+  （RFC 3986 unreserved 之外逐字节 `%XX`）后拼进 endpoint URL 的 query string，各方法落点一致；
+  `validate_api_path` 未放宽——仍拒模型传入的 `?`，拼接发生在校验之后。
+  另给 `gh_api` 的 `extra_args` 加了拒绝表：`-f` / `-F` / `-X` / `--field` / `--raw-field` /
+  `--input` / `--method`。`-f`/`-F` 能重新打开这条语义漂移，`--input` 还会让 `gh` 去读 argv
+  指向的文件、并与本工具写 stdin 的 body 打架，`--method` 及其短形式 `-X` 会盖掉已校验的方法白名单。
+  `-H` / `--hostname` 等请求面旗标仍放行（不在本次收口范围）。
+  `GhApiArgs` 的字段 doc 与工具 description 同步改口径（字段 doc 是模型唯一可见的语义）。
+
 - **`gh_api` 带 `body` 的写操作全部返回 `Body should be a JSON object`（#1591）。**
   `gh api` 只有见到 `--input` 时才读 stdin，而 argv 构造从不追加它——body 虽已写进子进程 stdin，
   仍被静默丢弃、请求以空体发出；400 文案指向「body 形状不对」，把排查引向错误方向。

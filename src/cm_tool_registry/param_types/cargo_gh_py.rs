@@ -228,9 +228,12 @@ pub struct GhApiArgs {
     /// 请求体，**必须是合法 JSON 字符串**（否则直接拒绝）；`GET` 请求带非空 body 同样被拒。
     /// 经 stdin 交给 `gh api`，不必自己拼 `--input`。
     pub body: Option<String>,
-    /// URL 查询参数（对象，如 `{"state":"open","per_page":50}`）。值须为字符串/数字/布尔，键仅字母数字与 `- _ .`。工具自动转为 `-f key=value` 并**显式传 `--method`**（避免 `gh` 见到 `-f` 默认改用 POST），无需手动拼接查询串。
+    /// URL 查询参数（对象，如 `{"state":"open","per_page":50}`）。值须为字符串/数字/布尔，键仅字母数字与 `- _ .`。
+    /// 工具会把它们 percent-encode 后拼进 endpoint URL 的 query string——**所有方法上落点一致**（不会变成请求体字段），
+    /// 无需手动拼接查询串；`path` 里写 `?` 仍会被拒。
     pub query: Option<JsonValue>,
-    /// 追加给 `gh api` 的原始参数（如 `["--paginate"]`），用于 `query` 未覆盖的少量 flag。不得含 `..` 或以 `/` 开头。
+    /// 追加给 `gh api` 的原始参数（如 `["--paginate"]`），用于 `query` 覆盖不到的少量 flag。不得含 `..` 或以 `/` 开头；
+    /// `-f` / `-F` / `-X` / `--field` / `--raw-field` / `--input` / `--method` 一律拒（query 走 `query`、body 走 `body`、方法走 `method`）。
     pub extra_args: Option<Vec<String>>,
 }
 
