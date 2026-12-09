@@ -140,16 +140,24 @@ fn query_scalar_to_string(key: &str, val: &JsonValue) -> Result<String, ToolErro
 /// **始终**显式传 `--method`：`gh` 见到 `-f`/`-F` 时会默认改用 POST，
 /// 只有显式传 `--method GET` 才能保证 GET 不被翻转。`query` 转为
 /// `-f key=value`（位于 `extra_args` 之前）。
+///
+/// **`body_nonempty` 时必须追加 `--input -`**：`gh api` 只在见到 `--input` 时才读 stdin，
+/// 少了这个 flag，调用方写进 stdin 的 body 会被静默丢弃、请求以空体发出（#1591）。
 fn build_gh_api_argv(
     method: &str,
     path: &str,
+    body_nonempty: bool,
     query: &[(String, String)],
     extra: &[String],
 ) -> Vec<String> {
-    let mut argv = Vec::with_capacity(3 + query.len() * 2 + extra.len());
+    let mut argv = Vec::with_capacity(5 + query.len() * 2 + extra.len());
     argv.push("--method".to_string());
     argv.push(method.to_string());
     argv.push(path.to_string());
+    if body_nonempty {
+        argv.push("--input".to_string());
+        argv.push("-".to_string());
+    }
     for (k, v) in query {
         argv.push("-f".to_string());
         argv.push(format!("{k}={v}"));
@@ -206,16 +214,16 @@ pub fn gh_api_try(args_json: &str, ctx: &GhCtx<'_>) -> Result<String, ToolError>
     let path = v.get("path").and_then(|x| x.as_str()).expect("validated");
     let method = gh_api_method(&v);
     let body = v.get("body").and_then(|x| x.as_str()).map(str::trim);
+    let body_nonempty = body.is_some_and(|b| !b.is_empty());
     let query = gh_api_query_pairs(&v).unwrap_or_default();
     let extra = gh_api_extra_args(&v);
-    let argv = build_gh_api_argv(&method, path, &query, &extra);
+    let argv = build_gh_api_argv(&method, path, body_nonempty, &query, &extra);
 
     let mut cmd = Command::new("gh");
     crate::cm_tools::github_token::apply_gh_token_env(&mut cmd);
     cmd.arg("api");
     cmd.args(&argv);
     cmd.current_dir(ctx.working_dir);
-    let body_nonempty = body.is_some_and(|b| !b.is_empty());
     if body_nonempty {
         cmd.stdin(Stdio::piped());
     } else {
@@ -259,15 +267,28 @@ mod tests {
 
     #[test]
     fn build_argv_always_passes_method_even_for_get() {
-        let argv = build_gh_api_argv("GET", "repos/o/r/issues", &[], &[]);
+        let argv = build_gh_api_argv("GET", "repos/o/r/issues", false, &[], &[]);
         assert_eq!(argv, vec!["--method", "GET", "repos/o/r/issues"]);
+    }
+
+    /// #1591：`gh api` 只在见到 `--input` 时才读 stdin，带 body 必须自己补 `--input -`。
+    #[test]
+    fn build_argv_passes_input_dash_when_body_present() {
+        let argv = build_gh_api_argv("POST", "markdown", true, &[], &[]);
+        assert_eq!(argv, vec!["--method", "POST", "markdown", "--input", "-"]);
+    }
+
+    #[test]
+    fn build_argv_omits_input_dash_without_body() {
+        let argv = build_gh_api_argv("POST", "markdown", false, &[], &[]);
+        assert_eq!(argv, vec!["--method", "POST", "markdown"]);
     }
 
     #[test]
     fn build_argv_serializes_query_before_extra() {
         let query = vec![("state".to_string(), "open".to_string())];
         let extra = vec!["--paginate".to_string()];
-        let argv = build_gh_api_argv("GET", "repos/o/r/issues", &query, &extra);
+        let argv = build_gh_api_argv("GET", "repos/o/r/issues", false, &query, &extra);
         assert_eq!(
             argv,
             vec![

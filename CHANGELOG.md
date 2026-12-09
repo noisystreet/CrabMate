@@ -12,6 +12,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **`gh_api` 带 `body` 的写操作全部返回 `Body should be a JSON object`（#1591）。**
+  `gh api` 只有见到 `--input` 时才读 stdin，而 argv 构造从不追加它——body 虽已写进子进程 stdin，
+  仍被静默丢弃、请求以空体发出；400 文案指向「body 形状不对」，把排查引向错误方向。
+  `build_gh_api_argv` 现在按 `body_nonempty` 追加 `--input -`（与既有 `-f key=value` 的 query
+  参数可共存，`gh` 2.98 实测），并补两条 argv 单测钉住「有 body 才加、无 body 不加」。
+  建 issue / 发评论 / 改正文 / 放文件等经 `gh_api` 的写路径随之恢复；`gh_pr` /
+  `gh_issue_create` 等走 `--body-file` 的路径本就不受影响。
+
 - **`crabmatectl list` / `status` 的 `workspace` 被陈旧的运行期绑定盖掉，与 TUI 显示对不上。**
   `ls` / `status` 无条件拿实例 home 的 `.workspace-bound` 覆盖状态记录：声明已写成 A、绑定还停在
   上一轮会话的 B 时，`crabmatectl list` 显示 B，而 serve 实际跑 A（`GET /workspace` 也是 A）
