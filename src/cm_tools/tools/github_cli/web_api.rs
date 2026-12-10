@@ -4,6 +4,7 @@ use super::check_bucket::CheckBucket;
 use super::common::GhCtx;
 use std::path::Path;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -202,7 +203,7 @@ fn fill_repo_from_git_remotes(working_dir: &Path, out: &mut GithubRepoContextDat
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 pub struct GithubRepoContextData {
     pub connected: bool,
     pub is_git_repo: bool,
@@ -213,7 +214,8 @@ pub struct GithubRepoContextData {
     pub current_branch: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "GithubPrCheckItem")]
 pub struct GithubPrCheckItemData {
     pub name: String,
     pub state: String,
@@ -221,7 +223,8 @@ pub struct GithubPrCheckItemData {
     pub link: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[schemars(rename = "GithubChecksSummary")]
 pub struct GithubChecksSummaryData {
     pub total: usize,
     pub passing: usize,
@@ -229,7 +232,7 @@ pub struct GithubChecksSummaryData {
     pub pending: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 pub struct GithubPrCurrentChecksData {
     pub pr_number: Option<u64>,
     pub pr_title: Option<String>,

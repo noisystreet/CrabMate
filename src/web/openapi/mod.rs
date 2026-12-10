@@ -479,6 +479,46 @@ mod tests {
         );
     }
 
+    /// `components.schemas` 的每个键都必须来自 serde 派生注册，或在「有意宽松」白名单里。
+    ///
+    /// #1587：手写 `json!` schema 与真实响应类型之间没有编译期绑定，改字段/可空性/枚举
+    /// 只能靠快照或联调发现漂移。这条把「新增手写 schema 未登记」变成红灯。
+    #[test]
+    fn component_schemas_are_derived_or_intentionally_loose() {
+        let spec = build_openapi_spec();
+        let actual: BTreeSet<String> = spec["components"]["schemas"]
+            .as_object()
+            .expect("components.schemas object")
+            .keys()
+            .cloned()
+            .collect();
+        let derived = super::openapi_components::derived_component_schema_names();
+        let handwritten = super::openapi_components::handwritten_component_schema_names();
+        let loose: BTreeSet<String> = super::openapi_components::INTENTIONALLY_LOOSE_SCHEMAS
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+
+        assert!(
+            derived.is_disjoint(&handwritten),
+            "同一 component 不能既派生又手写：{:?}",
+            derived.intersection(&handwritten).collect::<Vec<_>>()
+        );
+        let union: BTreeSet<String> = derived.union(&handwritten).cloned().collect();
+        assert_eq!(union, actual, "component 来源分类必须覆盖全部实际键");
+
+        let unregistered: Vec<&String> = handwritten.difference(&loose).collect();
+        assert!(
+            unregistered.is_empty(),
+            "手写 component 必须迁为 serde 派生，或在 INTENTIONALLY_LOOSE_SCHEMAS 登记：{unregistered:?}"
+        );
+        let stale: Vec<&String> = loose.difference(&handwritten).collect();
+        assert!(
+            stale.is_empty(),
+            "INTENTIONALLY_LOOSE_SCHEMAS 里的项已不再手写，请删除：{stale:?}"
+        );
+    }
+
     #[test]
     fn openapi_ops_match_axum_route_source() {
         let spec = build_openapi_spec();

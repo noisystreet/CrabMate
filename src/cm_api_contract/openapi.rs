@@ -20,6 +20,10 @@ use crate::cm_api_contract::health::HealthReportView;
 use crate::cm_api_contract::permission::PermissionView;
 use crate::cm_api_contract::session_state::{ConversationStatePatch, ConversationStateView};
 use crate::cm_api_contract::status::StatusShellView;
+use crate::cm_api_contract::tool_jobs::{
+    ToolJobCancelResponseBody, ToolJobOutputItem, ToolJobOutputResponseBody,
+    ToolJobStatusResponseBody,
+};
 use crate::cm_api_contract::web_ui::WebUiConfigResponse;
 use crate::cm_api_contract::workspace::{
     WorkspaceChangelogResponse, WorkspaceDirCreateBody, WorkspaceDirCreateResponse,
@@ -325,6 +329,11 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
     );
     insert_adapted_schema::<WebUiConfigResponse>(&mut map, "WebUiConfigResponse");
     insert_adapted_schema::<StatusShellView>(&mut map, "StatusShellView");
+    insert_adapted_schema::<ToolJobStatusResponseBody>(&mut map, "ToolJobStatusResponseBody");
+    insert_adapted_schema::<ToolJobCancelResponseBody>(&mut map, "ToolJobCancelResponseBody");
+    // `ToolJobOutputItem` 先注册：`ToolJobOutputResponseBody.items` 的 `$defs` 提升会复用它。
+    insert_adapted_schema::<ToolJobOutputItem>(&mut map, "ToolJobOutputItem");
+    insert_adapted_schema::<ToolJobOutputResponseBody>(&mut map, "ToolJobOutputResponseBody");
     insert_adapted_schema::<PermissionView>(&mut map, "PermissionView");
     insert_adapted_schema::<ConversationStatePatch>(&mut map, "ConversationStatePatch");
     insert_adapted_schema::<ConversationStateView>(&mut map, "ConversationStateView");

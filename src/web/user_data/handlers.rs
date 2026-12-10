@@ -6,10 +6,11 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::cm_api_contract::sessions::PutWebSessionsBody;
 use crate::user_data::{
     LlmOverridesFile, McpServerStatusEntry, McpServersFile, McpServersFilePublic,
-    McpServersImportResponse, McpServersStatusResponse, SecretsStatusResponse, UserPrefs,
-    WebSessionsFile, WorkspaceListEntry,
+    McpServersImportResponse, McpServersStatusResponse, SecretWriteBody, SecretsStatusResponse,
+    UserPrefs, WebSessionsFile, WorkspaceListEntry,
 };
 use crate::user_data::{
     append_mcp_json_import, ensure_user_data_tree, list_workspaces, load_llm_overrides,
@@ -21,26 +22,10 @@ use crate::user_data::{
 use crate::web::app_state::AppStateHttpCore;
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct SecretWriteBody {
-    #[serde(default)]
-    pub(crate) api_key: Option<String>,
-    #[serde(default)]
-    pub(crate) token: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 pub(crate) struct McpRemoteAuthBody {
     /// Bearer token；空字符串清除本机 secret。
     #[serde(default)]
     pub(crate) bearer_token: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct PutSessionsBody {
-    #[serde(default)]
-    pub(crate) sessions: Value,
-    #[serde(default)]
-    pub(crate) active_session_id: Option<String>,
 }
 
 fn user_data_err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, String) {
@@ -115,7 +100,7 @@ pub(crate) async fn get_current_sessions_handler(
 
 pub(crate) async fn put_current_sessions_handler(
     State(http): State<AppStateHttpCore>,
-    Json(body): Json<PutSessionsBody>,
+    Json(body): Json<PutWebSessionsBody>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     validate_sessions_value(&body.sessions)
         .map_err(|e| user_data_err(StatusCode::BAD_REQUEST, e))?;

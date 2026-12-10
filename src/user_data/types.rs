@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -154,11 +155,12 @@ pub struct ToolOverridesFile {
     pub tools: BTreeMap<String, bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WebSessionsFile {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     #[serde(default)]
+    #[schemars(schema_with = "crate::cm_api_contract::sessions::session_rows_schema")]
     pub sessions: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_session_id: Option<String>,
@@ -181,13 +183,13 @@ pub struct WorkspaceManifest {
     pub normalized: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceListEntry {
     pub hash: String,
     pub workspace_root: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 pub struct SecretSlotStatus {
     pub set: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,9 +198,18 @@ pub struct SecretSlotStatus {
 
 /// Web 侧密钥槽脱敏状态。模型密钥槽（`client_llm` / `executor_llm`）已退役：
 /// 权威在本机 Client 请求体，服务端不再持有。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 pub struct SecretsStatusResponse {
     pub web_api_bearer: SecretSlotStatus,
+}
+
+/// `PUT /user-data/secrets/web-api-bearer` 请求体（`api_key` 为 `token` 的别名）。
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SecretWriteBody {
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 /// `mcp_servers.json` 单条 MCP 服务器（用户数据目录，非 TOML）。
@@ -239,7 +250,7 @@ impl McpServerEntry {
 }
 
 /// Web `GET /user-data/mcp-servers`：不返回启动命令/URL/头明文（仅 `has_*` 标志）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct McpServerEntryPublic {
     pub id: String,
     pub name: String,
@@ -263,16 +274,12 @@ pub struct McpServerEntryPublic {
     pub updated_at_ms: i64,
 }
 
-/// Web `GET /user-data/mcp-servers` 响应体。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Web `GET /user-data/mcp-servers` 响应体（字段全部必出，不按输入缺省处理）。
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct McpServersFilePublic {
-    #[serde(default = "default_schema_version")]
     pub schema_version: u32,
-    #[serde(default = "default_mcp_global_enabled")]
     pub global_enabled: bool,
-    #[serde(default = "default_mcp_tool_timeout_secs")]
     pub tool_timeout_secs: u64,
-    #[serde(default)]
     pub servers: Vec<McpServerEntryPublic>,
 }
 
@@ -316,7 +323,7 @@ impl From<&McpServersFile> for McpServersFilePublic {
 }
 
 /// `POST /user-data/mcp-servers/import` 响应。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct McpServersImportResponse {
     pub file: McpServersFilePublic,
     pub imported_count: usize,
@@ -356,7 +363,15 @@ impl Default for McpServersFile {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// MCP 传输方式词汇（`stdio` / `remote` / `none`）。
+fn mcp_transport_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["stdio", "remote", "none"]
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct McpServerStatusEntry {
     pub id: String,
     pub name: String,
@@ -364,7 +379,7 @@ pub struct McpServerStatusEntry {
     pub enabled: bool,
     pub connected: bool,
     /// `stdio` | `remote` | `none`
-    #[serde(default)]
+    #[schemars(schema_with = "mcp_transport_schema")]
     pub transport: String,
     pub openai_tool_names: Vec<String>,
     pub remote_tools: Vec<McpRemoteToolSummary>,
@@ -375,7 +390,7 @@ pub struct McpServerStatusEntry {
     pub last_error_kind: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct McpServersStatusResponse {
     pub global_enabled: bool,
     pub tool_timeout_secs: u64,

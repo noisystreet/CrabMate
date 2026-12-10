@@ -29,7 +29,7 @@ pub(crate) struct TokenRefreshRequest {
     pub refresh_token: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct TokenRefreshResponse {
     pub access_token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
