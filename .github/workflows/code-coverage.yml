@@ -15,12 +15,9 @@ permissions:
 
 jobs:
   llvm-cov:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install system deps (Wayland headers for rfd / Linux build)
-        run: sudo apt-get update && sudo apt-get install -y libwayland-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:

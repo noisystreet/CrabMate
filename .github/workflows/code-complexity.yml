@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   lizard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,12 +33,12 @@ jobs:
         run: bash scripts/fn-nloc-ratchet.sh
 
   fsm-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland for default features build)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL for default features build)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -54,12 +54,12 @@ jobs:
         run: cargo test --lib golden_outer_loop_phase --no-fail-fast
 
   turn-completion-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland for default features build)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL for default features build)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -69,12 +69,12 @@ jobs:
         run: cargo test golden_turn_completion --no-fail-fast
 
   acceptance-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland for default features build)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL for default features build)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -84,12 +84,12 @@ jobs:
         run: cargo test --lib golden_acceptance_regression --no-fail-fast
 
   final-plan-gate-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland for default features build)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL for default features build)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -102,12 +102,12 @@ jobs:
         run: cargo test --lib golden_workflow_to_plan_requirement --no-fail-fast
 
   workflow-reflection-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install system deps (OpenSSL / libssh2 / Wayland for default features build)
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+      - name: Install system deps (OpenSSL for default features build)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 

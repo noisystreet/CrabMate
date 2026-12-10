@@ -28,7 +28,7 @@ concurrency:
 jobs:
   package-and-release:
     name: package · GitHub Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -76,7 +76,7 @@ jobs:
           sudo docker image prune --all --force 2>/dev/null || true
 
       - name: Install system deps
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libssh2-1-dev libwayland-dev
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
