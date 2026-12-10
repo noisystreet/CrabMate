@@ -23,7 +23,7 @@ fn default_schema_version() -> u32 {
     SCHEMA_VERSION
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserPrefs {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
@@ -67,6 +67,11 @@ pub struct UserPrefs {
     pub bg_decor: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_bar_visible: Option<bool>,
+    /// 聊天主列是否展示本轮 `timeline_log` 的 `context_inject` / `context_trim` 旁注；缺省（`None`）视为关。
+    ///
+    /// 纯壳层呈现开关，服务端不参与判定；放在 prefs 里只是为了让开关跨端 / 刷新存活。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_turn_context_inject: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cm_role: Option<String>,
     /// 上次选用的会话工作模式（`ask` / `plan` / `act`）。
@@ -74,6 +79,40 @@ pub struct UserPrefs {
     pub session_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disable_readonly_tool_ttl_cache: Option<bool>,
+}
+
+/// 手写而非 `derive(Default)`：derive 会把 `schema_version` 给成 `0`，
+/// 与 serde 缺键时的 `default_schema_version()`（`SCHEMA_VERSION`）不一致——
+/// 空 `prefs.json` 经 `GET /user-data/prefs` 会回 `{"schema_version":0}`，让按 `SCHEMA_VERSION` 校验的客户端误判。
+impl Default for UserPrefs {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            last_workspace_root: None,
+            recent_workspace_roots: Vec::new(),
+            locale: None,
+            theme: None,
+            side_panel_view: None,
+            side_width: None,
+            editor_layout_mode: None,
+            timeline_panel_expanded: None,
+            sidebar_rail_collapsed: None,
+            session_ui_font: None,
+            session_chat_font: None,
+            session_chat_font_size: None,
+            ide_editor_font: None,
+            ide_editor_font_size: None,
+            ide_editor_line_numbers: None,
+            ide_editor_word_wrap: None,
+            ide_editor_tab_size: None,
+            bg_decor: None,
+            status_bar_visible: None,
+            show_turn_context_inject: None,
+            cm_role: None,
+            session_mode: None,
+            disable_readonly_tool_ttl_cache: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

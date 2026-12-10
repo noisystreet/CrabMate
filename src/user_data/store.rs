@@ -437,13 +437,33 @@ pub fn validate_sessions_value(sessions: &Value) -> Result<(), String> {
     }
 }
 
+/// 测试辅助（`store` 与 `web` 两侧共用）：共享临时 user-data 根 + `prefs.json` 串行锁。
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::path::PathBuf;
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    /// 共享临时 user-data 根（经 `CM_CRABMATE_USER_DATA_DIR`）。
+    pub(crate) fn user_data_root() -> PathBuf {
+        super::super::path::ensure_test_user_data_root()
+    }
+
+    /// `prefs.json` 读写串行锁；跨模块测试必须用同一把，否则会互相踩写。
+    pub(crate) fn lock_prefs() -> MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Mutex, MutexGuard, OnceLock};
 
     fn test_root() -> PathBuf {
-        super::super::path::ensure_test_user_data_root()
+        super::test_support::user_data_root()
     }
 
     /// 共享 `CM_CRABMATE_USER_DATA_DIR` 下的 `mcp_servers.json` 不可并行写。
@@ -459,12 +479,9 @@ mod tests {
         super::super::credential_store::lock_test_named_secret_suite()
     }
 
-    /// 共享 `CM_CRABMATE_USER_DATA_DIR` 下的 `prefs.json` 不可并行写。
+    /// 共享 `CM_CRABMATE_USER_DATA_DIR` 下的 `prefs.json` 不可并行写（与 `web` 侧测试共用同一把锁）。
     fn lock_prefs_tests() -> MutexGuard<'static, ()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        super::test_support::lock_prefs()
     }
 
     #[test]
@@ -485,6 +502,30 @@ mod tests {
             vec!["/tmp/a".to_string(), "/tmp/b".to_string()]
         );
         assert_eq!(loaded.last_workspace_root.as_deref(), Some("/tmp/a"));
+    }
+
+    /// #1597：`show_turn_context_inject` 须经读/写往返存活（否则 Client 侧开关刷新即回默认）；
+    /// 旧 `prefs.json` 缺该键读成 `None`（视为关），缺省值也不落盘。
+    #[test]
+    fn prefs_roundtrip_keeps_show_turn_context_inject() {
+        let _g = lock_prefs_tests();
+        let _root = test_root();
+        let p = UserPrefs {
+            show_turn_context_inject: Some(true),
+            ..UserPrefs::default()
+        };
+        save_prefs(&p).expect("save");
+        assert_eq!(load_prefs().show_turn_context_inject, Some(true));
+
+        let legacy: UserPrefs = serde_json::from_str(r#"{"schema_version":1,"locale":"zh"}"#)
+            .expect("legacy prefs json without the new key");
+        assert_eq!(legacy.show_turn_context_inject, None);
+
+        let serialized = serde_json::to_value(UserPrefs::default()).expect("serialize");
+        assert!(
+            serialized.get("show_turn_context_inject").is_none(),
+            "缺省 None 不应落成 `null` 键：{serialized}"
+        );
     }
 
     #[test]

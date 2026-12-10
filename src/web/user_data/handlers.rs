@@ -273,3 +273,47 @@ pub(crate) async fn post_mcp_servers_probe_all_handler(
     }
     Json(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_data::test_support::{lock_prefs, user_data_root};
+
+    /// #1597：`PUT /user-data/prefs` 写入的 `show_turn_context_inject` 必须经 `GET` 回显。
+    ///
+    /// 直调 handler（两者都不需要 `AppState`），避免为一条 DTO 往返引入 HTTP 测试基建。
+    /// 自带 current-thread runtime 而非 `#[tokio::test]`：`prefs.json` 的串行锁是 std 锁，
+    /// 不能持着它跨 `await`（clippy `await_holding_lock`），故锁留在 `block_on` 之外。
+    #[test]
+    fn put_then_get_prefs_echoes_show_turn_context_inject() {
+        let _g = lock_prefs();
+        let _root = user_data_root();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current-thread runtime");
+        rt.block_on(async {
+            let prefs = UserPrefs {
+                locale: Some("zh".to_string()),
+                show_turn_context_inject: Some(true),
+                ..UserPrefs::default()
+            };
+            let status = put_prefs_handler(Json(prefs)).await.expect("put prefs");
+            assert_eq!(status, StatusCode::NO_CONTENT);
+
+            let Json(loaded) = get_prefs_handler().await;
+            assert_eq!(loaded.show_turn_context_inject, Some(true));
+            assert_eq!(loaded.locale.as_deref(), Some("zh"));
+
+            // 缺省（`None`）不落 `null` 键：写回默认值后 GET 连该字段都没有。
+            let status = put_prefs_handler(Json(UserPrefs::default()))
+                .await
+                .expect("put defaults");
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            let Json(loaded) = get_prefs_handler().await;
+            assert_eq!(loaded.show_turn_context_inject, None);
+
+            // 缺省 prefs 的 `schema_version` 须与 `SCHEMA_VERSION` 一致（`derive(Default)` 曾给出 0）。
+            assert_eq!(loaded.schema_version, crate::user_data::SCHEMA_VERSION);
+        });
+    }
+}
