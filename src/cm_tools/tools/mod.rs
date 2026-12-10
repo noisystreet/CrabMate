@@ -38,6 +38,7 @@ pub(crate) use file::PathAccess;
 pub(crate) use file::audit_path_detail;
 mod git;
 mod github_cli;
+pub(crate) use github_cli::web_api::{GithubPrCurrentChecksData, GithubRepoContextData};
 mod grep_try;
 #[cfg(feature = "web-fetch-tools")]
 pub mod http_fetch;

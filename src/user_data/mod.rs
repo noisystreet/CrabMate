@@ -35,7 +35,7 @@ pub use store::{
 pub use types::{
     LlmEndpointOverride, LlmOverridesFile, McpServerStatusEntry, McpServersFile,
     McpServersFilePublic, McpServersImportResponse, McpServersStatusResponse, SCHEMA_VERSION,
-    SecretsStatusResponse, UserPrefs, WebSessionsFile, WorkspaceListEntry,
+    SecretWriteBody, SecretsStatusResponse, UserPrefs, WebSessionsFile, WorkspaceListEntry,
 };
 
 /// 测试辅助（共享临时 user-data 根与 `prefs.json` 锁）；跨模块测试用，不参与生产编译。

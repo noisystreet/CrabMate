@@ -6,12 +6,29 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
+/// 任务状态词汇（与 `ToolJobStatusResponseBody.status` 的文档一致）。
+fn job_status_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["queued", "running", "succeeded", "failed", "cancelled", "timed_out"]
+    })
+}
+
+/// 输出流词汇（`stdout` / `stderr`）。
+fn output_stream_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["stdout", "stderr"]
+    })
+}
+
 /// `GET /tools/jobs/{tool_job_id}` 200 响应（字段与 `tool_result` 同源，`status` 为任务状态）。
 #[derive(Serialize, Clone, JsonSchema)]
 pub struct ToolJobStatusResponseBody {
     /// 与路径一致。
     pub tool_job_id: String,
     /// `queued` | `running` | `succeeded` | `failed` | `cancelled` | `timed_out`。
+    #[schemars(schema_with = "job_status_schema")]
     pub status: String,
     /// 终态才有；`timed_out` / `cancelled` 为 `null`。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,6 +69,7 @@ pub struct ToolJobOutputItem {
     /// 全局单调序号（跨响应不重不漏的游标依据）。
     pub seq: u64,
     /// `stdout` | `stderr`。
+    #[schemars(schema_with = "output_stream_schema")]
     pub stream: String,
     /// lossy UTF-8 文本（非法字节 U+FFFD）。
     pub text: String,
@@ -63,6 +81,7 @@ pub struct ToolJobOutputResponseBody {
     /// 与路径一致。
     pub tool_job_id: String,
     /// 读取时刻状态：`queued` | `running` | `succeeded` | `failed` | `cancelled` | `timed_out`。
+    #[schemars(schema_with = "job_status_schema")]
     pub status: String,
     /// 下次请求应携带的 `cursor`（= 最后一条 `item.seq` + 1；无 item 时为本次起点）。
     pub cursor: u64,

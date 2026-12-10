@@ -24,8 +24,9 @@ use crate::web::github_token_request::{
 const GITHUB_DEVICE_CODE_URL: &str = "https://github.com/login/device/code";
 pub(crate) const GITHUB_ACCESS_TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(inline)]
 pub(crate) enum DeviceFlowState {
     Pending,
     SlowDown,
@@ -102,7 +103,7 @@ pub(crate) struct DeviceStartRequest {
     pub client_id: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct DeviceStartResponse {
     pub user_code: String,
     pub verification_uri: String,
@@ -111,7 +112,7 @@ pub(crate) struct DeviceStartResponse {
     pub interval: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct DeviceStatusResponse {
     pub state: DeviceFlowState,
     #[serde(skip_serializing_if = "Option::is_none")]

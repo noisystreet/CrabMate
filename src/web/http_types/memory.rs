@@ -2,7 +2,16 @@
 //!
 //! 契约真源见 `docs/design/memory_management_api.md` §3；路由表见 [`crate::web::routes::memory`]。
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// 对外稳定记忆类型枚举（`turn` / `explicit` / `experience` / `other`）。
+fn memory_kind_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "string",
+        "enum": ["turn", "explicit", "experience", "other"]
+    })
+}
 
 /// `GET /memory/list` 查询参数。
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -23,11 +32,12 @@ pub(crate) struct MemoryDeleteQuery {
 }
 
 /// 单条记忆投影：**不含** `embedding`，也不含内部 `source_role` / `source_kind`。
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, JsonSchema)]
 pub(crate) struct MemoryEntryView {
     pub(crate) id: i64,
     pub(crate) text: String,
     /// 对外稳定枚举：`turn` / `explicit` / `experience` / `other`。
+    #[schemars(schema_with = "memory_kind_schema")]
     pub(crate) kind: &'static str,
     pub(crate) tags: Vec<String>,
     pub(crate) created_at_unix: i64,
@@ -36,8 +46,9 @@ pub(crate) struct MemoryEntryView {
 }
 
 /// `GET /memory/list` 响应。
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, JsonSchema)]
 pub(crate) struct MemoryListResponse {
+    /// 作用域（即 scope_id）。
     pub(crate) conversation_id: String,
     pub(crate) entries: Vec<MemoryEntryView>,
     /// 过滤后（不含分页）总数。

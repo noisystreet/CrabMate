@@ -8,6 +8,26 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// OpenAPI 辅助：把透传的 `sessions` 值描述为 `Vec<SessionListRow>`。
+///
+/// 运行期仍是 `serde_json::Value` 透传（存储行为 Client 全量 `ChatSession`，未知字段容忍）；
+/// 这里只固定**文档形状**，不改变读写语义。
+pub(crate) fn session_rows_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    generator.subschema_for::<Vec<SessionListRow>>()
+}
+
+/// `PUT /user-data/workspaces/current/sessions` 请求体。
+///
+/// `sessions` 与 [`SessionListRow`] 只用于文档投影，运行期仍按 `Value` 原样存储。
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct PutWebSessionsBody {
+    #[serde(default)]
+    #[schemars(schema_with = "session_rows_schema")]
+    pub sessions: Value,
+    #[serde(default)]
+    pub active_session_id: Option<String>,
+}
+
 /// `GET /user-data/workspaces/current/sessions` 中 `sessions` 数组元素的瘦投影。
 ///
 /// **不**使用 `deny_unknown_fields`：存储行是 Client 全量 `ChatSession`，本类型只投影
