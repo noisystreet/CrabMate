@@ -101,6 +101,9 @@ ctl 的 `create_dir_0700`、user_data 的 `ensure_tree` / `restrict_dir`、cache
 
 ### 4.2 `prefs.json`（全局，非机密）
 
+字段名与类型以 `src/user_data/types.rs` 的 `UserPrefs` 为准；下表只列语义需要解释的键（`bg_decor` /
+`status_bar_visible` / `cm_role` / `session_mode` 等见代码，不逐条列）。
+
 | 字段 | 历史 localStorage 键（参考） | 说明 |
 |------|---------------------------|------|
 | `last_workspace_root` | （计划键 `crabmate-last-workspace-root`） | 上次手动 `POST /workspace` 成功的规范路径（与 `recent_workspace_roots[0]` 同步）；供「最近的工作区」菜单；**启动时不**自动打开 |
@@ -114,6 +117,7 @@ ctl 的 `create_dir_0700`、user_data 的 `ensure_tree` / `restrict_dir`、cache
 | `sidebar_rail_collapsed` | `crabmate-sidebar-rail-collapsed` | |
 | `session_ui_font` / `session_chat_font` / `session_chat_font_size` | `crabmate-session-*-font`（字号无历史键） | 会话模式 UI/聊天气泡字体族与聊天区字号（px） |
 | `ide_editor_*` | `crabmate-ide-editor-*` | |
+| `show_turn_context_inject` | — | 聊天主列是否展示本轮 `context_inject` / `context_trim` 旁注；缺省等同关（Client 侧 `frontend/src/user_prefs_sync.rs`） |
 
 **不含**：`api_key`、完整 `web_api_bearer_token`（见 §4.4）。
 

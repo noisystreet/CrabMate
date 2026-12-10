@@ -10,7 +10,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **`UserPrefs` 增加 `show_turn_context_inject`（#1597）。** Client 的 Web/TUI 偏好 DTO 早已带这个键
+  （`frontend/src/user_prefs_sync.rs` / `crates/crabmate-tui/src/serve/user_data.rs`），Server 的 `UserPrefs` 没有，
+  于是 `PUT /user-data/prefs` 里该字段被 serde 静默忽略、`GET` 也不回显：用户打开「显示逐轮注入信息」开关后
+  刷新 / 换端即回默认，且没有任何报错。现补 `Option<bool>`（与 `bg_decor` / `status_bar_visible` 同形，
+  `skip_serializing_if = "Option::is_none"`）；旧 `prefs.json` 缺键读成 `None`（等同关），无需迁移。
+  纯壳层呈现开关，服务端不参与判定。
+  **注意**：`PUT` 仍是整份替换（既有语义），任一端写 prefs 都会整体覆盖——若某端二进制不认识该键
+  （旧 Client / 旧 TUI），它的一次写入会把开关清回缺省；官方两端 `build_prefs_dto()` 恒发全量，不受影响。
+
 ### Fixed
+
+- **空 `prefs.json` 的 `GET /user-data/prefs` 曾回 `{"schema_version":0}`（#1597 顺带）。**
+  `UserPrefs` 用 `derive(Default)`，而 `#[serde(default = "default_schema_version")]` 只在反序列化缺键时生效，
+  于是「文件不存在 / 空对象」这条路径给出 `schema_version = 0`，与 serde 缺键时的 `SCHEMA_VERSION` 不一致，
+  按 `SCHEMA_VERSION` 校验的客户端会误判。改为手写 `impl Default`（`schema_version: SCHEMA_VERSION`），
+  字段清单由编译器强制与结构体同步（与 `WebSessionsFile` / `McpServersFile` 同写法）。
 
 - **`gh_*` 写工具的 `extra_args` 能覆盖已校验字段（#1595）。**
   pflag 对标量 flag 取后者，而 `extra_args` 恒追加在 argv 末尾——`{"method":"GET","extra_args":["-X","DELETE"]}`
