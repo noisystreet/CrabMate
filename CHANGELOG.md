@@ -11,7 +11,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ## [Unreleased]
 
 ## [0.10.0] - 2026-12-10
-
 ### Added
 
 - **`UserPrefs` 增加 `show_turn_context_inject`（#1597）。** Client 的 Web/TUI 偏好 DTO 早已带这个键
@@ -22,67 +21,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   纯壳层呈现开关，服务端不参与判定。
   **注意**：`PUT` 仍是整份替换（既有语义），任一端写 prefs 都会整体覆盖——若某端二进制不认识该键
   （旧 Client / 旧 TUI），它的一次写入会把开关清回缺省；官方两端 `build_prefs_dto()` 恒发全量，不受影响。
-
-### Fixed
-
-- **空 `prefs.json` 的 `GET /user-data/prefs` 曾回 `{"schema_version":0}`（#1597 顺带）。**
-  `UserPrefs` 用 `derive(Default)`，而 `#[serde(default = "default_schema_version")]` 只在反序列化缺键时生效，
-  于是「文件不存在 / 空对象」这条路径给出 `schema_version = 0`，与 serde 缺键时的 `SCHEMA_VERSION` 不一致，
-  按 `SCHEMA_VERSION` 校验的客户端会误判。改为手写 `impl Default`（`schema_version: SCHEMA_VERSION`），
-  字段清单由编译器强制与结构体同步（与 `WebSessionsFile` / `McpServersFile` 同写法）。
-
-- **`gh_*` 写工具的 `extra_args` 能覆盖已校验字段（#1595）。**
-  pflag 对标量 flag 取后者，而 `extra_args` 恒追加在 argv 末尾——`{"method":"GET","extra_args":["-X","DELETE"]}`
-  能把 `gh_api` 的方法白名单顶掉；`{"title":"ok","extra_args":["-t","带\n换行的标题"]}` 能绕过
-  `validate_pr_title`；`["-R","other/repo"]` 绕过 `validate_repo`；`["-F",".env"]` 把工作区文件内容
-  当 Issue/PR 正文发到远端（`.env` 这类相对路径过得了原有校验，且不经 `read_file`、不留工具输出）。
-  这类绕过在 #1593 修 `-X` 时只堵了 `gh_api` 一个工具。
-  现收敛到 `common.rs` 的 `reject_reserved_extra` / `push_extra_args_from_json(v, argv, reserved)`：
-  每个子命令声明自己的保留表（长形式 + `gh <cmd> --help` 实测的短形式，含 `-e`/`--editor` 这类会挂住
-  非交互调用的），前缀匹配使 `-tX` / `-t=X` / `--title=X` 同样命中。**行为变化**：这些 flag 以前被接受、
-  现在整条调用报错（`--paginate` / `--fill` / `--generate-notes` 等装饰旗标仍放行）。
-  每个 builder 都补了「保留表 ↔ 实际发出的 flag」对齐测试，防止两边只改一处；`gh_pr` 的 `merge` /
-  `comment` argv 在 `try` 里内联拼、没有独立 builder，由表级「逐项拦得住」测试覆盖。
-  匹配规则：长形式按 `=` 前整段精确比对（`--notes` 不吃 `--notes-from-tag`），短形式按前缀
-  （`-tX` / `-t=VAL` 这类 pflag 粘连写法同样命中）。
-
-- **`gh_api` 的 `query` 在无 body 的写请求里落进了请求体（#1593）。**
-  `gh api` 对 `-f` 的落点取决于有没有 `--input`：无 `--input` 时进请求体（并把数字/布尔字符串化），
-  给了 `--input` 才进 URL query——同一个 `query` 入参在「写方法 + 无 body」与「写方法 + 有 body」
-  两条分支上语义不同，`DELETE ?force=true` 之类会变成 DELETE 请求体。
-  `build_gh_api_argv` 不再用 `-f`：`query` 改由 `append_query_string` percent-encode
-  （RFC 3986 unreserved 之外逐字节 `%XX`）后拼进 endpoint URL 的 query string，各方法落点一致；
-  `validate_api_path` 未放宽——仍拒模型传入的 `?`，拼接发生在校验之后。
-  另给 `gh_api` 的 `extra_args` 加了拒绝表：`-f` / `-F` / `-X` / `--field` / `--raw-field` /
-  `--input` / `--method`。`-f`/`-F` 能重新打开这条语义漂移，`--input` 还会让 `gh` 去读 argv
-  指向的文件、并与本工具写 stdin 的 body 打架，`--method` 及其短形式 `-X` 会盖掉已校验的方法白名单。
-  `-H` / `--hostname` 等请求面旗标仍放行（不在本次收口范围）。
-  `GhApiArgs` 的字段 doc 与工具 description 同步改口径（字段 doc 是模型唯一可见的语义）。
-
-- **`gh_api` 带 `body` 的写操作全部返回 `Body should be a JSON object`（#1591）。**
-  `gh api` 只有见到 `--input` 时才读 stdin，而 argv 构造从不追加它——body 虽已写进子进程 stdin，
-  仍被静默丢弃、请求以空体发出；400 文案指向「body 形状不对」，把排查引向错误方向。
-  `build_gh_api_argv` 现在按 `body_nonempty` 追加 `--input -`（与既有 `-f key=value` 的 query
-  参数可共存，`gh` 2.98 实测），并补两条 argv 单测钉住「有 body 才加、无 body 不加」。
-  建 issue / 发评论 / 改正文 / 放文件等经 `gh_api` 的写路径随之恢复；`gh_pr` /
-  `gh_issue_create` 等走 `--body-file` 的路径本就不受影响。
-
-- **`crabmatectl list` / `status` 的 `workspace` 被陈旧的运行期绑定盖掉，与 TUI 显示对不上。**
-  `ls` / `status` 无条件拿实例 home 的 `.workspace-bound` 覆盖状态记录：声明已写成 A、绑定还停在
-  上一轮会话的 B 时，`crabmatectl list` 显示 B，而 serve 实际跑 A（`GET /workspace` 也是 A）
-  —— 两个面板都「对」，只是答的不是同一题。判据现收敛到 `cm_ctl/workspace_bind.rs`：
-  - **绑定是否「残留」看时间**：`mtime` 早于记录里的 `started_at` 才算上一轮会话的旧目录、
-    才不参与显示（`binding_is_stale`）；本进程启动后写入的绑定一律照常回填 —— 包括
-    `POST /workspace {"path": ""}` 复位，以及**复位之后再设另一个目录**（复位不受那条
-    409 `WORKSPACE_ALREADY_SET` 拦截，之后任意目录都能设成功）；
-  - 声明省略 `workspace` / 声明里没有该实例 ⇒ 行为逐字不变（绑定仍是唯一新鲜事实，
-    `stop → start` / `restart` 照旧读回它）。
-  同一判据也用在 `restart_record`（重启回给客户端的 status 行同源）。另：ctl 启动「声明写了
-  workspace」的实例时会删掉那份残留绑定，避免「哪天把声明里的 `workspace` 删掉」时旧目录原地
-  复活。`DeclaredWorkspace` / `binding_is_stale` 都在 `cm_ctl/workspace_bind.rs`，
-  `run` / `query` / `ops` 共用一份判定。
-
-### Added
 
 - **Skill 资源读取：`skill_read` 更名 `load_skill`，新增 `read_skill_resource`（Agent Skills 渐进披露）。**
   `load_skill` 仍按可调用 id 返回 `SKILL.md` 正文；目录形态技能额外返回**技能包资源清单**。
@@ -186,6 +124,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `background_job status`, and note that a long-lived job holds one `background_job_max_concurrent` slot
   until it is cancelled or hits TTL.
 
+- **Cross-turn task state, persisted only (#1386 S2 / #1455 step A).** With `autonomy_enabled = true` (off by
+  default) a turn that stops because its budget ran out writes `<workspace>/.crabmate/tasks/<conversation>.json`
+  holding `status = "paused"`, the pause reason (`budget_wall_clock` / `budget_llm_calls` / `budget_tokens`), the goal
+  summary, evidence **pointers** (`ev_N` / tool / ok / exit code) and a budget snapshot — no tool stdout, no
+  credentials. **Nothing reads these files yet**: resuming a paused turn is step C, so this changes no turn semantics
+  and issues no extra LLM calls. `autonomy_max_tasks` (200) and `autonomy_task_ttl_secs` (7 days) bound the directory;
+  one conversation always overwrites a single file, and the file name is whitelist-filtered. Write failures only log a
+  warning — they never change the turn outcome.
+- **`crabmate backfill-layout`** — recomputes `layout_meta_json` from stored `messages_json` with
+  `layout_meta_from_messages` (same function used when persisting). **Dry-run by default**, `--apply` writes in one
+  transaction, `--db FILE` overrides the store path. Rows whose `messages_json` cannot be parsed are counted and
+  **left untouched**, and the run then refuses to claim "legacy read path is removable" (#1338 S3 prerequisite).
+
 ### Changed
 
 - **XDG directory resolution is now a single implementation (`cm_xdg`) — relative paths are no longer
@@ -204,63 +155,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   same thing; they now share one. An existing directory that cannot be tightened (foreign owner,
   read-only mount) only `warn`s instead of aborting startup — the old code skipped existing dirs
   entirely, so "used to start, now refuses" would have been an unintended regression.
-
-### Fixed
-
-- **`check_private_file` now also checks the parent directory's write bits
-  (`instances.toml` / `profiles.toml`).** A `0600` file does not survive `unlink` + recreate: removal is
-  governed by the *parent* directory's mode, so a group/other-writable parent made the 0600 argument
-  hollow. Loading is refused with an explicit `chmod 700` hint; unreadable parent metadata is skipped
-  (fail-open), matching the `/proc/self` handling in the same function.
-
-- **A workspace changed at runtime on a ctl-managed instance is now persisted and restored (#1183).**
-  The declaration may omit `workspace` (the Client binds it after startup), and an instance may also be
-  started with an explicit workspace; in both cases a later `POST /workspace` only lived in the child's
-  memory, so a `restart` / `supervise` rebuild dropped the user's latest choice (back to "pending", or
-  back to the startup value stored in the record). The child `serve` now writes each successful
-  `POST /workspace` value — including the empty-string reset — to
-  `<state>/instances/<name>/.workspace-bound` (path injected by ctl via
-  `CRABMATECTL_WORKSPACE_FILE`; a directly launched `serve` has no such variable and writes nothing).
-  The file is written atomically and is treated as newer than `InstanceRecord.workspace` by
-  `restart` / `supervise` / `ls` / `status`; a declaration that names a workspace still wins. The value
-  is **not** written into `instances.toml` — the declaration stays the author's input — and `prune`
-  removes the binding along with the record so a re-created instance cannot resurrect it.
-
-- **`/workspace/git` returned paths from outside the workspace root when `status.relativePaths`
-  was off (#1498).** The old root-vs-outside test was "path starts with `../`", which silently
-  depended on `git status` emitting cwd-relative paths. With `status.relativePaths=false`
-  (per-user or per-repo config) the paths become repo-root-relative, so `outside.txt` no longer
-  started with `../` and was counted as inside — `counts` inflated, and once a file list exists
-  it would have leaked concrete out-of-root paths. The projection now asks git for its own
-  ground truth (`rev-parse --show-prefix`) and crops by prefix, which no git config can move.
-  While there, the probe pins the remaining shape-affecting configs with `-c`
-  (`core.quotePath`, `status.renames`, `core.fileMode`) and reads `--porcelain=v2 --branch -z`:
-  the record framing becomes NUL-separated and paths come back verbatim, so non-ASCII, spaced,
-  quoted or newline-containing filenames survive intact (previously non-ASCII paths were
-  C-quoted with octal escapes, harmless for counts but garbage in a list).
-  `--untracked-files=normal` is spelled out explicitly: `-z` does **not** imply `-uall`, so the
-  `counts` semantics did not change.
-
-### Removed
-
-- **The built-in `get_weather` tool is gone, together with its config key (`BREAKING`).** It was one of the
-  two 2026-10-28 Typed-runner migrations and a fixed member of every parallel read-only batch, but it only
-  ever wrapped Open-Meteo behind a bespoke geocode+forecast pair of blocking calls — a use case `http_fetch`
-  already covers with an approval/prefix gate the model can reason about. Removed with it: the
-  `GetWeatherArgs` schema, `HandlerId::GetWeather` / `ToolExecutionClass::WeatherSpawnTimeout` (so
-  `tool_registry_parallel_wall_timeout_secs."weather_spawn_timeout"` is no longer read),
-  `execute_get_weather_web`, the `get_weather` sandbox runner kind, and the error codes
-  `weather_api_error` / `weather_client_failed` / `weather_city_not_found` / `weather_no_current_data`
-  (a caller that string-matched on them now gets the generic `unknown_tool` /「未知工具：get_weather」 instead of a body).
-  **`[agent] weather_timeout_secs` and `CM_WEATHER_TIMEOUT_SECS` are removed too** — the repo rejects
-  unknown keys by design, so an existing `weather_timeout_secs` in `config.toml` / `tools.toml` now
-  **fails startup**; delete the line before upgrading. `self_config_info`'s `sections` list loses
-  `weather` (unknown section names are ignored, so an old `["weather"]` filter degrades to empty output
-  rather than an error). Existing workflow files whose node says `tool_name: get_weather` now fail
-  load-time validation, exactly as a typo would. Workflows that only used weather for "what is the
-  weather in X" should call `http_fetch` against the geocoding/forecast endpoints instead.
-
-### Changed
 
 - **`GET /openapi.json`：`/tools*` 的请求/响应 schema 改由 serde 类型派生（消除手抄漂移，#1566）。** `#1562`
   迁 `/tools*` 到声明表时为求快照零 diff，用 `SchemaDecl::Inline` 手抄了
@@ -561,22 +455,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   identified by `name` before any text is consulted. `fixtures/display_hide_user_golden.jsonl` flipped its two
   shim samples to `show`, and `plan_rewrite_hidden_only_by_marker` pins both directions.
 
-### Added
-
-- **Cross-turn task state, persisted only (#1386 S2 / #1455 step A).** With `autonomy_enabled = true` (off by
-  default) a turn that stops because its budget ran out writes `<workspace>/.crabmate/tasks/<conversation>.json`
-  holding `status = "paused"`, the pause reason (`budget_wall_clock` / `budget_llm_calls` / `budget_tokens`), the goal
-  summary, evidence **pointers** (`ev_N` / tool / ok / exit code) and a budget snapshot — no tool stdout, no
-  credentials. **Nothing reads these files yet**: resuming a paused turn is step C, so this changes no turn semantics
-  and issues no extra LLM calls. `autonomy_max_tasks` (200) and `autonomy_task_ttl_secs` (7 days) bound the directory;
-  one conversation always overwrites a single file, and the file name is whitelist-filtered. Write failures only log a
-  warning — they never change the turn outcome.
-- **`crabmate backfill-layout`** — recomputes `layout_meta_json` from stored `messages_json` with
-  `layout_meta_from_messages` (same function used when persisting). **Dry-run by default**, `--apply` writes in one
-  transaction, `--db FILE` overrides the store path. Rows whose `messages_json` cannot be parsed are counted and
-  **left untouched**, and the run then refuses to claim "legacy read path is removable" (#1338 S3 prerequisite).
-
 ### Removed
+
+- **The built-in `get_weather` tool is gone, together with its config key (`BREAKING`).** It was one of the
+  two 2026-10-28 Typed-runner migrations and a fixed member of every parallel read-only batch, but it only
+  ever wrapped Open-Meteo behind a bespoke geocode+forecast pair of blocking calls — a use case `http_fetch`
+  already covers with an approval/prefix gate the model can reason about. Removed with it: the
+  `GetWeatherArgs` schema, `HandlerId::GetWeather` / `ToolExecutionClass::WeatherSpawnTimeout` (so
+  `tool_registry_parallel_wall_timeout_secs."weather_spawn_timeout"` is no longer read),
+  `execute_get_weather_web`, the `get_weather` sandbox runner kind, and the error codes
+  `weather_api_error` / `weather_client_failed` / `weather_city_not_found` / `weather_no_current_data`
+  (a caller that string-matched on them now gets the generic `unknown_tool` /「未知工具：get_weather」 instead of a body).
+  **`[agent] weather_timeout_secs` and `CM_WEATHER_TIMEOUT_SECS` are removed too** — the repo rejects
+  unknown keys by design, so an existing `weather_timeout_secs` in `config.toml` / `tools.toml` now
+  **fails startup**; delete the line before upgrading. `self_config_info`'s `sections` list loses
+  `weather` (unknown section names are ignored, so an old `["weather"]` filter degrades to empty output
+  rather than an error). Existing workflow files whose node says `tool_name: get_weather` now fail
+  load-time validation, exactly as a typo would. Workflows that only used weather for "what is the
+  weather in X" should call `http_fetch` against the geocoding/forecast endpoints instead.
 
 - **BREAKING: the two Web turn build-arg bags are gone (#1379).** `WebChatStreamBuildArgs` (25 flat fields)
   and `WebChatJsonBuildArgs` (22) — plus the `WebChatJobCommonParts` / `from_web_job_common` relay between
@@ -606,6 +502,97 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `run_command_verify_requires_structured_invocation` will flag it.
 
 ### Fixed
+
+- **空 `prefs.json` 的 `GET /user-data/prefs` 曾回 `{"schema_version":0}`（#1597 顺带）。**
+  `UserPrefs` 用 `derive(Default)`，而 `#[serde(default = "default_schema_version")]` 只在反序列化缺键时生效，
+  于是「文件不存在 / 空对象」这条路径给出 `schema_version = 0`，与 serde 缺键时的 `SCHEMA_VERSION` 不一致，
+  按 `SCHEMA_VERSION` 校验的客户端会误判。改为手写 `impl Default`（`schema_version: SCHEMA_VERSION`），
+  字段清单由编译器强制与结构体同步（与 `WebSessionsFile` / `McpServersFile` 同写法）。
+
+- **`gh_*` 写工具的 `extra_args` 能覆盖已校验字段（#1595）。**
+  pflag 对标量 flag 取后者，而 `extra_args` 恒追加在 argv 末尾——`{"method":"GET","extra_args":["-X","DELETE"]}`
+  能把 `gh_api` 的方法白名单顶掉；`{"title":"ok","extra_args":["-t","带\n换行的标题"]}` 能绕过
+  `validate_pr_title`；`["-R","other/repo"]` 绕过 `validate_repo`；`["-F",".env"]` 把工作区文件内容
+  当 Issue/PR 正文发到远端（`.env` 这类相对路径过得了原有校验，且不经 `read_file`、不留工具输出）。
+  这类绕过在 #1593 修 `-X` 时只堵了 `gh_api` 一个工具。
+  现收敛到 `common.rs` 的 `reject_reserved_extra` / `push_extra_args_from_json(v, argv, reserved)`：
+  每个子命令声明自己的保留表（长形式 + `gh <cmd> --help` 实测的短形式，含 `-e`/`--editor` 这类会挂住
+  非交互调用的），前缀匹配使 `-tX` / `-t=X` / `--title=X` 同样命中。**行为变化**：这些 flag 以前被接受、
+  现在整条调用报错（`--paginate` / `--fill` / `--generate-notes` 等装饰旗标仍放行）。
+  每个 builder 都补了「保留表 ↔ 实际发出的 flag」对齐测试，防止两边只改一处；`gh_pr` 的 `merge` /
+  `comment` argv 在 `try` 里内联拼、没有独立 builder，由表级「逐项拦得住」测试覆盖。
+  匹配规则：长形式按 `=` 前整段精确比对（`--notes` 不吃 `--notes-from-tag`），短形式按前缀
+  （`-tX` / `-t=VAL` 这类 pflag 粘连写法同样命中）。
+
+- **`gh_api` 的 `query` 在无 body 的写请求里落进了请求体（#1593）。**
+  `gh api` 对 `-f` 的落点取决于有没有 `--input`：无 `--input` 时进请求体（并把数字/布尔字符串化），
+  给了 `--input` 才进 URL query——同一个 `query` 入参在「写方法 + 无 body」与「写方法 + 有 body」
+  两条分支上语义不同，`DELETE ?force=true` 之类会变成 DELETE 请求体。
+  `build_gh_api_argv` 不再用 `-f`：`query` 改由 `append_query_string` percent-encode
+  （RFC 3986 unreserved 之外逐字节 `%XX`）后拼进 endpoint URL 的 query string，各方法落点一致；
+  `validate_api_path` 未放宽——仍拒模型传入的 `?`，拼接发生在校验之后。
+  另给 `gh_api` 的 `extra_args` 加了拒绝表：`-f` / `-F` / `-X` / `--field` / `--raw-field` /
+  `--input` / `--method`。`-f`/`-F` 能重新打开这条语义漂移，`--input` 还会让 `gh` 去读 argv
+  指向的文件、并与本工具写 stdin 的 body 打架，`--method` 及其短形式 `-X` 会盖掉已校验的方法白名单。
+  `-H` / `--hostname` 等请求面旗标仍放行（不在本次收口范围）。
+  `GhApiArgs` 的字段 doc 与工具 description 同步改口径（字段 doc 是模型唯一可见的语义）。
+
+- **`gh_api` 带 `body` 的写操作全部返回 `Body should be a JSON object`（#1591）。**
+  `gh api` 只有见到 `--input` 时才读 stdin，而 argv 构造从不追加它——body 虽已写进子进程 stdin，
+  仍被静默丢弃、请求以空体发出；400 文案指向「body 形状不对」，把排查引向错误方向。
+  `build_gh_api_argv` 现在按 `body_nonempty` 追加 `--input -`（与既有 `-f key=value` 的 query
+  参数可共存，`gh` 2.98 实测），并补两条 argv 单测钉住「有 body 才加、无 body 不加」。
+  建 issue / 发评论 / 改正文 / 放文件等经 `gh_api` 的写路径随之恢复；`gh_pr` /
+  `gh_issue_create` 等走 `--body-file` 的路径本就不受影响。
+
+- **`crabmatectl list` / `status` 的 `workspace` 被陈旧的运行期绑定盖掉，与 TUI 显示对不上。**
+  `ls` / `status` 无条件拿实例 home 的 `.workspace-bound` 覆盖状态记录：声明已写成 A、绑定还停在
+  上一轮会话的 B 时，`crabmatectl list` 显示 B，而 serve 实际跑 A（`GET /workspace` 也是 A）
+  —— 两个面板都「对」，只是答的不是同一题。判据现收敛到 `cm_ctl/workspace_bind.rs`：
+  - **绑定是否「残留」看时间**：`mtime` 早于记录里的 `started_at` 才算上一轮会话的旧目录、
+    才不参与显示（`binding_is_stale`）；本进程启动后写入的绑定一律照常回填 —— 包括
+    `POST /workspace {"path": ""}` 复位，以及**复位之后再设另一个目录**（复位不受那条
+    409 `WORKSPACE_ALREADY_SET` 拦截，之后任意目录都能设成功）；
+  - 声明省略 `workspace` / 声明里没有该实例 ⇒ 行为逐字不变（绑定仍是唯一新鲜事实，
+    `stop → start` / `restart` 照旧读回它）。
+  同一判据也用在 `restart_record`（重启回给客户端的 status 行同源）。另：ctl 启动「声明写了
+  workspace」的实例时会删掉那份残留绑定，避免「哪天把声明里的 `workspace` 删掉」时旧目录原地
+  复活。`DeclaredWorkspace` / `binding_is_stale` 都在 `cm_ctl/workspace_bind.rs`，
+  `run` / `query` / `ops` 共用一份判定。
+
+- **`check_private_file` now also checks the parent directory's write bits
+  (`instances.toml` / `profiles.toml`).** A `0600` file does not survive `unlink` + recreate: removal is
+  governed by the *parent* directory's mode, so a group/other-writable parent made the 0600 argument
+  hollow. Loading is refused with an explicit `chmod 700` hint; unreadable parent metadata is skipped
+  (fail-open), matching the `/proc/self` handling in the same function.
+
+- **A workspace changed at runtime on a ctl-managed instance is now persisted and restored (#1183).**
+  The declaration may omit `workspace` (the Client binds it after startup), and an instance may also be
+  started with an explicit workspace; in both cases a later `POST /workspace` only lived in the child's
+  memory, so a `restart` / `supervise` rebuild dropped the user's latest choice (back to "pending", or
+  back to the startup value stored in the record). The child `serve` now writes each successful
+  `POST /workspace` value — including the empty-string reset — to
+  `<state>/instances/<name>/.workspace-bound` (path injected by ctl via
+  `CRABMATECTL_WORKSPACE_FILE`; a directly launched `serve` has no such variable and writes nothing).
+  The file is written atomically and is treated as newer than `InstanceRecord.workspace` by
+  `restart` / `supervise` / `ls` / `status`; a declaration that names a workspace still wins. The value
+  is **not** written into `instances.toml` — the declaration stays the author's input — and `prune`
+  removes the binding along with the record so a re-created instance cannot resurrect it.
+
+- **`/workspace/git` returned paths from outside the workspace root when `status.relativePaths`
+  was off (#1498).** The old root-vs-outside test was "path starts with `../`", which silently
+  depended on `git status` emitting cwd-relative paths. With `status.relativePaths=false`
+  (per-user or per-repo config) the paths become repo-root-relative, so `outside.txt` no longer
+  started with `../` and was counted as inside — `counts` inflated, and once a file list exists
+  it would have leaked concrete out-of-root paths. The projection now asks git for its own
+  ground truth (`rev-parse --show-prefix`) and crops by prefix, which no git config can move.
+  While there, the probe pins the remaining shape-affecting configs with `-c`
+  (`core.quotePath`, `status.renames`, `core.fileMode`) and reads `--porcelain=v2 --branch -z`:
+  the record framing becomes NUL-separated and paths come back verbatim, so non-ASCII, spaced,
+  quoted or newline-containing filenames survive intact (previously non-ASCII paths were
+  C-quoted with octal escapes, harmless for counts but garbage in a list).
+  `--untracked-files=normal` is spelled out explicitly: `-z` does **not** imply `-uall`, so the
+  `counts` semantics did not change.
 
 - **Plan-rewrite injections are hidden again — the rule was matching a sentence nobody produces (#1478).**
   `is_plan_rewrite_injected_user_content` looked for `你的最终回答缺少**结构化规划**`, but the only producer
