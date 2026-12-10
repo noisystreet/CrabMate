@@ -19,6 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install system deps (OpenSSL / liblzma)
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev liblzma-dev
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
