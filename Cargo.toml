@@ -55,7 +55,7 @@ toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false }
 unicodeit = "0.2"
-walkdir = "2"
+walkdir = "3"
 # 联网搜索默认后端：本机浏览器 SERP（库路径；关闭 mcp 以免拉入 rmcp；≥0.2.2 含质量信号/抓取 API）
 # tls-aws-lc：显式选择 rustls provider，与 reqwest(aws-lc-rs) 对齐，避免 ring/aws-lc-rs 双套编译并拖入 cmake
 # （worbrow 0.2.5 ADR-016，issue #62）
