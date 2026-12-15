@@ -47,6 +47,8 @@ pub(super) async fn emit_sse_tool_result(
     // #1430：执行层给出的成败优先于正文反推（同一条结果不能有两种结论）。
     parsed.apply_outcome_facts(facts);
     let structured_payload = crate::cm_tool_result::structured_payload_for_tool(name, result);
+    // 归一化信封（内部面，非 SSE 展示面）：`crabmate_tool.summary` 恒写字符串，
+    // 故保留兜底；SSE 面已改为推不出来就不下发（#1604，见 `ToolCallSummary.summary`）。
     let summary_for_norm = tool_summary
         .clone()
         .unwrap_or_else(|| format!("tool: {name}"));

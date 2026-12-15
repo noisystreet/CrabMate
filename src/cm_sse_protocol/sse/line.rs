@@ -83,7 +83,11 @@ pub fn classify_agent_sse_line(s: &str) -> AgentLineKind {
             } => return AgentLineKind::Ignore,
             super::protocol::SsePayload::ToolCall { tool_call } => {
                 let name = non_empty_string(tool_call.name);
-                let summary = summarize_stream_error(&tool_call.summary);
+                // #1604：`summary` 可缺省（推不出来就不下发），与 `ToolResult` 分支同形处理。
+                let summary = tool_call
+                    .summary
+                    .as_deref()
+                    .and_then(summarize_stream_error);
                 return AgentLineKind::ToolCall { name, summary };
             }
             super::protocol::SsePayload::CommandApproval {
@@ -331,6 +335,19 @@ mod tests {
             AgentLineKind::ToolCall { name, summary } => {
                 assert_eq!(name.as_deref(), Some("run_command"));
                 assert_eq!(summary.as_deref(), Some("git status"));
+            }
+            other => panic!("unexpected kind: {:?}", other),
+        }
+    }
+
+    /// #1604：`tool_call.summary` 缺键（推不出来）应得到「没有摘要」而不是占位串。
+    #[test]
+    fn parse_tool_call_without_summary() {
+        let line = r#"{"v":2,"tool_call":{"name":"date_calc","tool_call_id":"tc1"}}"#;
+        match classify_agent_sse_line(line) {
+            AgentLineKind::ToolCall { name, summary } => {
+                assert_eq!(name.as_deref(), Some("date_calc"));
+                assert!(summary.is_none(), "got {summary:?}");
             }
             other => panic!("unexpected kind: {:?}", other),
         }

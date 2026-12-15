@@ -51,6 +51,28 @@ pub(super) async fn emit_tool_batch_result(
 }
 
 /// 工具调用摘要（解析 args JSON 后走 `summarize_tool_call_parsed`）。
-pub(super) fn tool_call_summary_from_args(name: &str, args: &str) -> String {
-    summarize_tool_call_args(name, args).unwrap_or_else(|| format!("tool: {name}"))
+///
+/// 推不出来就是 `None`（SSE 缺键），**不**用 `tool: <name>` 这类假文案兜底：
+/// 那句看着像真文案，消费方无法区分「信号缺失」与「真实值」（#1604）。
+pub(super) fn tool_call_summary_from_args(name: &str, args: &str) -> Option<String> {
+    summarize_tool_call_args(name, args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tool_call_summary_from_args;
+
+    /// #1604：推不出来是 `None`，不得回退成 `tool: <name>` 这类占位文案。
+    #[test]
+    fn summary_is_none_instead_of_placeholder() {
+        // `date_calc` 在 `specs/misc_basic.inc.rs` 声明 `summary: none`。
+        assert_eq!(tool_call_summary_from_args("date_calc", "{}"), None);
+        // args 不是 JSON（或类型不符）同样推不出来，同样 `None`。
+        assert_eq!(tool_call_summary_from_args("read_file", "not-json"), None);
+        // 推得出来时照旧给摘要，且内容是真实参数而非占位串。
+        let real = tool_call_summary_from_args("read_file", r#"{"path":"README.md"}"#);
+        let real = real.expect("read_file with a path must still summarize");
+        assert!(!real.trim().is_empty());
+        assert!(!real.starts_with("tool: "), "placeholder leaked: {real}");
+    }
 }

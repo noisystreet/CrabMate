@@ -86,7 +86,7 @@ These are **top-level keys** alongside `v`. Only one variant should match; parse
 | `clarification_questionnaire` | Clarification form: after a successful **`present_clarification_questionnaire`** tool run, emitted **after** the `tool_result` SSE; body has **`questionnaire_id`**, **`intro`**, **`questions[]`** (`id` / `label` / optional `hint` / `required` / `kind`: `text` \| `choice`) | Web: show form; next request includes **`clarify_questionnaire_answers`**; TUI: `line` treats as **ignore** |
 | `thinking_trace` | Debug: **on by default** at runtime; disabled with **`CM_THINKING_TRACE_ENABLED=0`**. **Not** read from **`[agent]`** TOML. Body must include non-empty **`op`** (e.g. **`reasoning_delta`**, **`answer_phase`**, **`tool_call`**, **`tool_done`**); optional **`node_id`** / **`parent_id`** / **`title`**, **`chunk`** (reasoning fragment), **`context_snapshot`** (tool before/after context summary, not full text) | Web: accumulates in the **debug console** sidebar; TUI: `line` treats as **ignore** |
 | `workspace_changed`: `true` | Tools updated workspace | `onWorkspaceChanged` |
-| `tool_call` | Tool call summary (before run); body has **`name`**, **`summary`** (same source as `summarize_tool_call`), optional **`tool_call_id`** (same as this turn’s `tool_calls[].id` / `tool_result.tool_call_id`, so the Web UI can route results to the right placeholder bubble), optional **`arguments_preview`** (single-line truncation, aligned with `execute_tools` logs), optional **`arguments`** when **`sse_tool_call_include_arguments`** / **`CM_SSE_TOOL_CALL_INCLUDE_ARGUMENTS`** is on (heuristically redacted, longer cap) | `onToolCall` (**handled** if any of **`summary`**, **`arguments_preview`**, **`arguments`** is non-empty) |
+| `tool_call` | Tool call summary (before run); body has **`name`**, optional **`summary`** (same source as `summarize_tool_call`; **omitted when it cannot be derived**, see "Tool summary invariant" below), optional **`tool_call_id`** (same as this turn’s `tool_calls[].id` / `tool_result.tool_call_id`, so the Web UI can route results to the right placeholder bubble), optional **`arguments_preview`** (single-line truncation, aligned with `execute_tools` logs), optional **`arguments`** when **`sse_tool_call_include_arguments`** / **`CM_SSE_TOOL_CALL_INCLUDE_ARGUMENTS`** is on (heuristically redacted, longer cap) | `onToolCall` (**handled** if any of **`summary`**, **`arguments_preview`**, **`arguments`** is non-empty) |
 | `parsing_tool_calls` | Model streaming tool_calls | `onParsingToolCallsChange` |
 | `tool_running` | Tool running | `onToolStatusChange` |
 | `tool_output_chunk` | Incremental tool output (e.g. PTY, host **`run_command`**); **not** model context; body requires non-empty **`tool_call_id`** and **`seq`** (`u64`); optional **`name`**, **`chunk`** (UTF-8; may repeat), **`stream`** (`stdout` / `stderr` / `combined`); ends with **`tool_result`** | Web: **handled**, `onToolOutputChunk` appends to the tool bubble for that `tool_call_id`; TUI: control-plane mirror shows a truncated line |
@@ -155,7 +155,7 @@ Phase 3 soft fields under **`tiktoken_prompt_tokens`** are `used_input_tokens`,
 |-------|------|-------------|
 | `name` | string | Tool name |
 | `result_version` | number | **Tool-result payload version**, aligned with **`crabmate_tool.v`** in history (currently **1**). **Distinct from** top-level **`v`** (`SSE_PROTOCOL_VERSION`). Defaults to **1** if omitted. |
-| `summary` | string? | Same source as `summarize_tool_call` |
+| `summary` | string? | Same source as `summarize_tool_call`; **omitted when it cannot be derived** (see "Tool summary invariant") |
 | `output` | string | Full text output |
 | `ok` | bool? | Success |
 | `exit_code` | number? | For command-like tools |
@@ -167,6 +167,12 @@ Phase 3 soft fields under **`tiktoken_prompt_tokens`** are `used_input_tokens`,
 | `execution_mode` | string? | `serial` or `parallel_readonly_batch` |
 | `parallel_batch_id` | string? | Shared id for parallel readonly batch |
 | `structured_preview` | object? | Optional; **`read_file`** / **`read_dir`** / **`list_tree`**: small copy of first-line **`crabmate_tool_output`** JSON (**no** file body); **`run_command`**, **`cargo_*`**, **`http_fetch`**, **`http_request`**: mirrors or merges with **`crabmate_tool.structured_payload`** (see schema in **TOOLS** doc). When both a header preview and **`structured_payload`** exist, merged object with **`tool_output_header`** + **`structured_payload`** |
+
+**Tool summary invariant (#1604)**: `summary` (v1 `tool_call.summary` / `tool_result.summary`, AG-UI `TOOL_CALL_START.summary`) is
+**omitted when it cannot be derived** — a placeholder like `tool: <name>` is **never** sent as a summary (it reads like a real value, so
+consumers cannot tell "signal missing" from "the real value happens to be that string"). Consumers treat a missing key as "no summary" and
+rebuild the display line from `arguments` / `argsPreview`. New optional display fields follow the same rule (`Option` + omit, or an explicit
+status bit). This narrows field semantics and does **not** bump `SSE_PROTOCOL_VERSION`.
 
 ### `tool_output_chunk` body fields
 
@@ -395,7 +401,7 @@ The `"type"` field discriminates event kind (`SCREAMING_SNAKE_CASE`).
 
 | Event | Meaning |
 |-------|---------|
-| `TOOL_CALL_START` | Tool declared (name + id). Optional CrabMate fields **`summary`** / **`argsPreview`** / **`arguments`** (same sources as the v1 `tool_call` frame; `arguments` may be omitted when `sse_tool_call_include_arguments` is off) — the frontend can render the argument summary right at START (e.g. the `run_command` command-line card) without waiting for `TOOL_CALL_RESULT` |
+| `TOOL_CALL_START` | Tool declared (name + id). Optional CrabMate fields **`summary`** / **`argsPreview`** / **`arguments`** (same sources as the v1 `tool_call` frame; `arguments` may be omitted when `sse_tool_call_include_arguments` is off; **`summary` is omitted when it cannot be derived**, see "Tool summary invariant") — the frontend can render the argument summary right at START (e.g. the `run_command` command-line card) without waiting for `TOOL_CALL_RESULT` |
 | `TOOL_CALL_ARGS` | Tool arguments |
 | `TOOL_CALL_END` | Tool declaration end |
 | `TOOL_CALL_RESULT` | Tool result (`metadata.partial` = `true` → output fragment) |

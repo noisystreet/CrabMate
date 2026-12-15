@@ -78,7 +78,7 @@
 | `clarification_questionnaire` | 澄清问卷：模型调用工具 **`present_clarification_questionnaire`** 且成功后，在 **`tool_result` SSE** 之后补发；体含 **`questionnaire_id`**、**`intro`**、**`questions[]`**（`id` / `label` / 可选 `hint` / `required` / `kind`：`text` \| `choice`） | Web：展示表单；用户提交时下一请求体带 **`clarify_questionnaire_answers`**（见 README / OpenAPI）；TUI：`line` 分类为 **ignore** |
 | `thinking_trace` | 调试：运行时**默认开启**下发；**`CM_THINKING_TRACE_ENABLED=0`** 时关闭。**不**从 **`[agent]`** TOML 读入。体须含非空 **`op`**（如 **`reasoning_delta`**、**`answer_phase`**、**`tool_call`**、**`tool_done`**）；可选 **`node_id`** / **`parent_id`** / **`title`**、**`chunk`**（推理片段）、**`context_snapshot`**（工具前后上下文摘要，非全文） | Web：「调试台」侧栏累积展示；TUI：`line` 分类为 **ignore** |
 | `workspace_changed`: `true` | 工作区已被工具更新 | `onWorkspaceChanged` |
-| `tool_call` | 工具调用摘要（执行前）；体含 **`name`**、**`summary`**（与 `summarize_tool_call` 同源）、可选 **`tool_call_id`**（与本轮 `tool_calls[].id` / `tool_result.tool_call_id` 一致，供 Web 将结果写回正确占位气泡）、可选 **`arguments_preview`**（单行截断，与 `execute_tools` 日志同源）、可选 **`arguments`**（配置 **`sse_tool_call_include_arguments`** / **`CM_SSE_TOOL_CALL_INCLUDE_ARGUMENTS`** 为真时：启发式脱敏后更长截断）、可选 **`permission_level`**（本回合生效等级，设计 §11.3；缺省省略，用于事后回答「这一步在哪一档下跑的」） | `onToolCall`（**`summary`**、**`arguments_preview`**、**`arguments`** 至少一项非空则 **handled**） |
+| `tool_call` | 工具调用摘要（执行前）；体含 **`name`**、可选 **`summary`**（与 `summarize_tool_call` 同源；**推不出来时省略该键**，见下「工具摘要不变量」）、可选 **`tool_call_id`**（与本轮 `tool_calls[].id` / `tool_result.tool_call_id` 一致，供 Web 将结果写回正确占位气泡）、可选 **`arguments_preview`**（单行截断，与 `execute_tools` 日志同源）、可选 **`arguments`**（配置 **`sse_tool_call_include_arguments`** / **`CM_SSE_TOOL_CALL_INCLUDE_ARGUMENTS`** 为真时：启发式脱敏后更长截断）、可选 **`permission_level`**（本回合生效等级，设计 §11.3；缺省省略，用于事后回答「这一步在哪一档下跑的」） | `onToolCall`（**`summary`**、**`arguments_preview`**、**`arguments`** 至少一项非空则 **handled**） |
 | `parsing_tool_calls` | 模型正在流式输出 tool_calls | `onParsingToolCallsChange` |
 | `tool_running` | 工具执行中状态 | `onToolStatusChange` |
 | `tool_output_chunk` | 工具执行中的输出片段（如 PTY、宿主 **`run_command`**）；**不**进入模型上下文；体内须含非空 **`tool_call_id`**、非负整数 **`seq`**；可选 **`name`**、**`chunk`**（UTF-8 文本，可多次下发由前端拼接）、**`stream`**（`stdout` / `stderr` / `combined`）；最终以 **`tool_result`** 收束 | Web：**handled**，`onToolOutputChunk` 追加至对应 `tool_call_id` 的工具气泡详情；TUI：控制面镜像展示截断摘要 |
@@ -165,7 +165,7 @@
 |------|------|------|
 | `name` | string | 工具名 |
 | `result_version` | number | **工具结果载荷版本**，与写入历史的 **`crabmate_tool.v`** 对齐（当前 **1**）。**区别于**整条控制面顶层的 **`v`**（`SSE_PROTOCOL_VERSION`）。缺省反序列化为 **1**。 |
-| `summary` | string? | 与 `summarize_tool_call` 同源 |
+| `summary` | string? | 与 `summarize_tool_call` 同源；**推不出来时省略该键**（见「工具摘要不变量」） |
 | `output` | string | 完整文本输出（前端展示依赖场景） |
 | `ok` | bool? | 是否成功 |
 | `exit_code` | number? | 如命令工具 |
@@ -180,6 +180,11 @@
 | `tool_job_id` | string? | **软字段**（旧客户端忽略；不 bump `result_version`）。仅 **`run_command`** 的 **`async:true`** 发起帧：后台任务 id（`tooljob_` + 32 hex 随机，不可枚举，即能力凭证） |
 | `tool_job_poll_url` | string? | 同上，相对路径 `GET /tools/jobs/{tool_job_id}`（轮询端点） |
 | `tool_job_status` | string? | 同上，发起时恒为 **`queued`**（尚未运行） |
+
+**工具摘要不变量（#1604）**：`summary`（v1 `tool_call.summary` / `tool_result.summary`，AG-UI `TOOL_CALL_START.summary`）在
+**推不出来时省略该键**——形如 `tool: <name>` 的占位文案**永不**作为摘要下发（它看着像真文案，消费方无法区分
+「信号缺失」与「真实值恰好是这句」）。消费方按「缺键 ⇒ 没有摘要」处理并从 `arguments` / `argsPreview` 自行重建展示行。
+新增可选展示字段同样遵守此条（`Option` + 缺省省略，或显式状态位）。属字段语义收窄、**不**提升 `SSE_PROTOCOL_VERSION`。
 
 **后台任务软字段说明**：发起 `async:true` 时 `output` 仅为发起确认文案（**不是**执行结果），
   本帧**省略** `exit_code` / `stdout` / `stderr` / `error_code`；`tool_job_*` 字段**不注入**模型上下文（仅 Web/TUI 展示）。
@@ -407,7 +412,7 @@ AG-UI 事件为单行 JSON，无 `v` 字段或 `SseMessage` 信封：
 
 | 事件 | 含义 |
 |------|------|
-| `TOOL_CALL_START` | 工具声明（名称 + id）。可选 CrabMate 扩展字段 **`summary`** / **`argsPreview`** / **`arguments`** / **`permissionLevel`**（与 v1 `tool_call` 同名面同源；`arguments` 受 `sse_tool_call_include_arguments` 控制可能缺省）——前端在 START 帧即可渲染参数摘要（如 `run_command` 命令行卡片），无需等待 `TOOL_CALL_RESULT` |
+| `TOOL_CALL_START` | 工具声明（名称 + id）。可选 CrabMate 扩展字段 **`summary`** / **`argsPreview`** / **`arguments`** / **`permissionLevel`**（与 v1 `tool_call` 同名面同源；`arguments` 受 `sse_tool_call_include_arguments` 控制可能缺省；**`summary` 推不出来时省略该键**，见「工具摘要不变量」）——前端在 START 帧即可渲染参数摘要（如 `run_command` 命令行卡片），无需等待 `TOOL_CALL_RESULT` |
 | `TOOL_CALL_ARGS` | 工具参数 |
 | `TOOL_CALL_END` | 工具声明结束 |
 | `TOOL_CALL_RESULT` | 工具执行结果（`metadata.partial` 为 `true` 时表示输出片段） |
