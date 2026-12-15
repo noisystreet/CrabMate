@@ -82,7 +82,7 @@ pub(crate) fn convert_sse_payload_to_ag_ui(payload: &SsePayload) -> Vec<AgUiEven
                     tool_call_id: tool_call_id.clone(),
                     name: tool_call.name.clone(),
                     parent_message_id: parent_msg_id,
-                    summary: Some(tool_call.summary.clone()),
+                    summary: tool_call.summary.clone(),
                     args_preview: tool_call.arguments_preview.clone(),
                     arguments: tool_call.arguments.clone(),
                     permission_level: tool_call.permission_level.clone(),
@@ -364,7 +364,7 @@ mod tests {
         let events = convert_sse_payload_to_ag_ui(&SsePayload::ToolCall {
             tool_call: ToolCallSummary {
                 name: "read_file".into(),
-                summary: "读取文件".into(),
+                summary: Some("读取文件".into()),
                 goal_id: None,
                 tool_call_id: Some("tc-1".into()),
                 arguments_preview: Some("path=/etc/hosts".into()),
@@ -681,7 +681,7 @@ mod tests {
         let events = convert_sse_payload_to_ag_ui(&SsePayload::ToolCall {
             tool_call: ToolCallSummary {
                 name: "read_file".into(),
-                summary: "x".into(),
+                summary: Some("x".into()),
                 goal_id: None,
                 tool_call_id: None,
                 arguments_preview: None,

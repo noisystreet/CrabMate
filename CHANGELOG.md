@@ -10,6 +10,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **`tool_call.summary` 推不出来时省略该键，不再下发 `tool: <name>` 占位文案（#1604）。**
+  `ToolCallSummary.summary` 从 `String` 改为 `Option<String>`（`skip_serializing_if`），
+  `tool_call_summary_from_args` 直接返回推导结果（`None` ⇒ 缺键），AG-UI `TOOL_CALL_START.summary` 随之省略。
+  那句占位串看着像真文案，消费方无法区分「信号缺失」与「真实值恰好是这句」，各端只能各自写一遍模式匹配
+  （`tool: <name>` / 裸工具名 / 空串；Web 与 TUI 历史上已漂移过一次）。官方 Client 的 `ag_ui_parser`
+  把缺键读成空串，再由 `tool_display` 从参数 JSON 重建展示行，**无需兼容窗口**；旧帧（带 `summary`）照旧解码。
+  **不**提升 `SSE_PROTOCOL_VERSION`。契约不变式见 `docs/SSE协议.md`「工具摘要不变量」；
+  内部面（`crabmate_tool.summary`、统计与归一化信封）仍保留兜底，模型上下文与统计口径不变。
+
 ## [0.10.0] - 2026-12-10
 ### Added
 

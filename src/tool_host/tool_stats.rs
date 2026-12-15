@@ -110,6 +110,7 @@ impl ToolOutcomeRecorder {
         }
         let mut parsed = parse_tool_output(tool_name, result_raw);
         parsed.apply_outcome_facts(facts);
+        // 内部统计面（非 SSE 展示面），保留兜底；SSE 面已改为推不出来就不下发（#1604）。
         let summary = tool_summary.unwrap_or_else(|| format!("tool: {tool_name}"));
         let structured_payload =
             crate::cm_tool_result::structured_payload_for_tool(tool_name, result_raw);

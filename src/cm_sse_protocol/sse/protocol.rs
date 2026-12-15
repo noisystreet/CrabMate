@@ -198,7 +198,14 @@ pub struct ClarificationQuestionnaireBody {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ToolCallSummary {
     pub name: String,
-    pub summary: String,
+    /// 展示用摘要（与 `summarize_tool_call*` 同源）。
+    ///
+    /// **契约不变量（#1604）：推不出来时省略该键**——形如 `tool: <name>` 的占位文案
+    /// 永不作为 `summary` 下发，否则消费方无法区分「信号缺失」与「真实值恰好是这句」。
+    /// 消费方据此按「缺键 ⇒ 没有摘要」处理：官方 Client 的 `ag_ui_parser` 把它读成空串，
+    /// 再由 `tool_display` 从参数 JSON 重建展示行。**不**提升 `SSE_PROTOCOL_VERSION`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_id: Option<String>,
     /// 与本轮 `tool_calls[].id` / `tool_result.tool_call_id` 对齐，供前端将结果写回正确占位气泡。
@@ -585,6 +592,41 @@ mod tests {
                 assert!(tool_result.structured_preview.is_none());
             }
             _ => panic!("expected tool_result payload"),
+        }
+    }
+
+    /// #1604：`summary` 推不出来时**省略该键**——线上不再出现 `tool: <name>` 这类假文案。
+    #[test]
+    fn tool_call_summary_omitted_when_unavailable() {
+        let s = encode_message_v1(&SsePayload::ToolCall {
+            tool_call: ToolCallSummary {
+                name: "date_calc".into(),
+                summary: None,
+                goal_id: None,
+                tool_call_id: Some("tc1".into()),
+                arguments_preview: Some("{}".into()),
+                arguments: None,
+                permission_level: None,
+            },
+        });
+        assert!(
+            !s.contains("\"summary\""),
+            "summary must be omitted when unavailable, got: {s}"
+        );
+        // 缺键仍可反序列化（`Option` + `default`），语义 = 没有摘要。
+        let m: SseMessage = serde_json::from_str(&s).expect("missing summary must stay decodable");
+        match m.payload {
+            SsePayload::ToolCall { tool_call } => assert!(tool_call.summary.is_none()),
+            other => panic!("expected tool_call payload, got {other:?}"),
+        }
+        // 旧帧（带 `summary`）照旧解码，客户端无需窗口。
+        let legacy = r#"{"v":2,"tool_call":{"name":"date_calc","summary":"x"}}"#;
+        let m: SseMessage = serde_json::from_str(legacy).expect("legacy frame still decodes");
+        match m.payload {
+            SsePayload::ToolCall { tool_call } => {
+                assert_eq!(tool_call.summary.as_deref(), Some("x"))
+            }
+            other => panic!("expected tool_call payload, got {other:?}"),
         }
     }
 

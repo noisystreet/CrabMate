@@ -227,6 +227,8 @@ pub(super) async fn emit_tool_result_sse_and_append(
 
     // `crabmate_tool` 信封恒开（#1440）：`role: tool` 只有这一种形态。
     // 复用已按执行层事实覆盖过的那份 parse，避免同一正文再解析一次。
+    // 这里是写进模型历史的 `crabmate_tool.summary`（信封恒写字符串），**不是** SSE 展示面：
+    // SSE `tool_call.summary` 已改为推不出来就不下发（#1604），此处保留兜底以免信封出现空字段。
     let summary_str = tool_summary
         .clone()
         .unwrap_or_else(|| format!("tool: {name}"));
@@ -322,6 +324,7 @@ pub(super) async fn emit_tool_call_summary_sse(
     permission: Option<&dyn crate::cm_agent::permission::PolicyEngine>,
 ) {
     let args_preview = crate::redact::tool_arguments_preview_for_sse(args);
+    // #1604：推不出来就是 `None`，SSE `tool_call` 帧里**省略** `summary` 键，不下发占位文案。
     let summary = super::batch_dispatch::tool_call_summary_from_args(name, args);
     let arguments_preview = Some(args_preview.clone());
     let arguments = cfg

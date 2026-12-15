@@ -67,7 +67,7 @@ mod tests {
         let s = encoder.encode(&SsePayload::ToolCall {
             tool_call: ToolCallSummary {
                 name: "read_file".into(),
-                summary: "x".into(),
+                summary: Some("x".into()),
                 goal_id: None,
                 tool_call_id: Some("tc-1".into()),
                 arguments_preview: None,
