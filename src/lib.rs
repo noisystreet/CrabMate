@@ -432,20 +432,28 @@ pub enum WebTurnEndpoint<'a> {
         web_tool_ctx: Option<&'a dyn crate::cm_approval::ApprovalBroker>,
         /// `#1455` C 步：预算暂停的回传口（`None` = 调用方不关心）。
         ///
-        /// 放在**变体**里而不是 `WebTurnInputs`：自动续跑对非流式没有语义，让 JSON 端点
-        /// 在类型上就拿不到它，而不是靠在字段 doc 里写「恒 `None`」。
+        /// 放在**变体**里而不是 `WebTurnInputs`：它是端点专属的，不该混进通用入参袋。
         paused_reason_sink: Option<
             std::sync::Arc<std::sync::Mutex<Option<crate::cm_agent::task_state::TaskPauseReason>>>,
         >,
     },
-    /// `POST /chat`：无 SSE 通道、无取消、无工具审批、无暂停回传。
-    Json,
+    /// `POST /chat`：无 SSE 通道、无取消、无工具审批，**有**暂停回传。
+    ///
+    /// 早期版本这里没有暂停回传口，理由写的是「自动续跑对非流式没有语义」——那是错的：
+    /// `#1455` C 步的续跑回合**入的正是 JSON 队列**（`auto_resume::submit_resumed_turn`
+    /// → `try_submit_json`）。拿不到暂停原因 ⇒ 续跑回合跑完无人判定是否再续，链条在第一跳后断掉，
+    /// `autonomy_max_autonomous_turns > 1` 等于永不生效。
+    Json {
+        paused_reason_sink: Option<
+            std::sync::Arc<std::sync::Mutex<Option<crate::cm_agent::task_state::TaskPauseReason>>>,
+        >,
+    },
 }
 
 #[cfg(feature = "server")]
 impl<'a> WebTurnEndpoint<'a> {
-    /// 端点差异**只**落在这里：JSON 侧 `out` / `cancel` / `web_tool_ctx` /
-    /// `paused_reason_sink` 恒 `None`。
+    /// 端点差异**只**落在这里：JSON 侧 `out` / `cancel` / `web_tool_ctx` 恒 `None`
+    /// （暂停回传口两侧都收——续跑回合走 JSON 队列，见 `Json` 变体的说明）。
     ///
     /// 返回两部分而非只返回 transport：暂停回传口落在 `obs` 而不是 `transport`，但它和另外
     /// 三项一样是端点专属的，收在同一个 `match` 里才不会漏。
@@ -465,7 +473,7 @@ impl<'a> WebTurnEndpoint<'a> {
                 web_tool_ctx,
                 paused_reason_sink,
             } => (Some(out), Some(cancel), web_tool_ctx, paused_reason_sink),
-            Self::Json => (None, None, None, None),
+            Self::Json { paused_reason_sink } => (None, None, None, paused_reason_sink),
         };
         (
             AgentTurnTransport {
@@ -732,18 +740,26 @@ mod web_turn_endpoint_tests {
     use std::sync::Arc;
     use tokio::sync::mpsc;
 
-    /// JSON 端点必须是「静默」的：无输出通道、无取消位、无审批上下文、无暂停回传。
+    /// JSON 端点的 transport 三项必须「静默」（无输出通道、无取消位、无审批上下文），
+    /// 但**暂停回传口必须带出去**——自动续跑回合跑的就是 JSON 队列（`#1386` L2 / `#1455` C 步），
+    /// 不带的话续跑只能续一跳。
     #[test]
-    fn json_endpoint_keeps_transport_silent() {
-        let (transport, paused) =
-            WebTurnEndpoint::Json.into_parts(Arc::new(PerTurnFlight::default()));
+    fn json_endpoint_keeps_transport_silent_but_carries_pause_sink() {
+        let sink = Arc::new(std::sync::Mutex::new(None));
+        let (transport, paused) = WebTurnEndpoint::Json {
+            paused_reason_sink: Some(Arc::clone(&sink)),
+        }
+        .into_parts(Arc::new(PerTurnFlight::default()));
         assert!(transport.out.is_none(), "JSON 端点不应有 SSE 输出通道");
         assert!(transport.cancel.is_none(), "JSON 端点不应有取消位");
         assert!(
             transport.web_tool_ctx.is_none(),
             "JSON 端点不应有审批上下文"
         );
-        assert!(paused.is_none(), "JSON 端点不应有暂停回传口");
+        assert!(
+            paused.is_some(),
+            "JSON 端点必须把暂停回传口带出去（续跑回合走 JSON 队列）"
+        );
         assert!(
             transport.per_flight.is_some(),
             "per_flight 两侧都必须在册（#1380）"

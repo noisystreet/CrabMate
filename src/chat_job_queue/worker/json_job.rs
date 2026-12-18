@@ -8,10 +8,13 @@ use tokio::sync::oneshot;
 use crate::agent::agent_turn::AgentTurnJobOutcomeKind;
 use crate::types::Message;
 
-use super::super::stream_finish::{PostTurnWebPrepareParams, post_turn_web_prepare_and_save};
+use super::super::stream_finish::{
+    PostTurnWebPrepareParams, load_saved_revision, post_turn_web_prepare_and_save,
+};
 use super::super::{ChatJsonJobFailure, WebChatJobEnvelope};
 use super::JobOutcome;
 use super::prelude::{PreparedTurnParams, prepare_queued_turn};
+use crate::chat_job_queue::auto_resume::{AutoResumeCtx, maybe_auto_resume_next_turn};
 
 /// `run_json_queued_job` 入参（[`WebChatJobEnvelope`] + JSON oneshot）。
 pub(super) struct JsonQueuedJobParams {
@@ -55,10 +58,25 @@ pub(super) async fn run_json_queued_job(p: JsonQueuedJobParams) -> JobOutcome {
         workspace_is_set,
         temperature_override,
         seed_override,
+        llm_override,
+        executor_llm_override,
+        readonly_tool_ttl_cache_secs,
+        github_token,
+        client_sse_protocol,
         request_audit,
         request_id,
         ..
     } = envelope;
+
+    // `#1386` L2 C 步：本回合是否由**自动续跑**发起。必须在 `request_audit` 被 move 进
+    // `TurnRequest` 之前取（续跑入队时把 source 设成 `auto_resume`）。
+    let from_auto_resume = request_audit.is_auto_resume();
+    // `#1386` L2 C 步：暂停信号回传口。**JSON 路径也必须接**——续跑回合本身就走 JSON 队列
+    // （`auto_resume::submit_resumed_turn` → `try_submit_json`），不接的话第二跳的触发点不存在，
+    // 链条只能续一跳，`autonomy_max_autonomous_turns > 1` 永不生效。
+    let paused_reason_sink: std::sync::Arc<
+        std::sync::Mutex<Option<crate::cm_agent::task_state::TaskPauseReason>>,
+    > = std::sync::Arc::new(std::sync::Mutex::new(None));
 
     let r = queue_deps
         .turn_runner
@@ -95,13 +113,13 @@ pub(super) async fn run_json_queued_job(p: JsonQueuedJobParams) -> JobOutcome {
                 long_term_memory: queue_deps.long_term_memory.clone(),
                 turn_allowed_tool_names: prepared.turn_allow,
                 tool_job_registry: Some(std::sync::Arc::clone(&app.tool_job_registry)),
-                // `#1455` C 步：非流式路径**不**接暂停信号——现在由
-                // `WebTurnEndpoint::Json` 在类型上保证，无需再传 `None`。
-                endpoint: crate::WebTurnEndpoint::Json,
+                endpoint: crate::WebTurnEndpoint::Json {
+                    paused_reason_sink: Some(std::sync::Arc::clone(&paused_reason_sink)),
+                },
             },
         ))
         .await;
-    let (ok, cancelled, err) = finish_json_queued_job_after_turn(
+    let fin = finish_json_queued_job_after_turn(
         r,
         JsonTurnFinishParams {
             reply_tx,
@@ -118,7 +136,39 @@ pub(super) async fn run_json_queued_job(p: JsonQueuedJobParams) -> JobOutcome {
         },
     )
     .await;
-    JobOutcome::Json { ok, cancelled, err }
+
+    // `#1386` L2 C 步：预算暂停后的自动续跑。与流式收尾同一时序（判据 5：状态定稿之后才排后续动作）——
+    // `fin.saved_revision` 是**写回后**的 revision，续跑入队的 `expected_revision` 因此必然命中 CAS。
+    let paused_reason = paused_reason_sink.lock().ok().and_then(|g| *g);
+    maybe_auto_resume_next_turn(AutoResumeCtx {
+        queue_deps: &queue_deps,
+        app: &app,
+        cfg_snap: &prepared.cfg_snap,
+        conversation_id: conversation_id.as_str(),
+        paused_reason,
+        saved_revision: fin.saved_revision,
+        cancelled: fin.cancelled,
+        from_auto_resume,
+        request_agent_role: request_agent_role.as_deref(),
+        request_session_mode: request_session_mode.as_deref(),
+        request_permission_level: request_permission_level.as_deref(),
+        work_dir: work_dir.as_path(),
+        workspace_is_set,
+        temperature_override,
+        seed_override,
+        llm_override,
+        executor_llm_override,
+        readonly_tool_ttl_cache_secs,
+        github_token,
+        client_sse_protocol,
+    })
+    .await;
+
+    JobOutcome::Json {
+        ok: fin.ok,
+        cancelled: fin.cancelled,
+        err: fin.err,
+    }
 }
 
 struct JsonTurnFinishParams<'a> {
@@ -135,10 +185,20 @@ struct JsonTurnFinishParams<'a> {
     request_permission_level: Option<&'a str>,
 }
 
+/// [`finish_json_queued_job_after_turn`] 的结果（含续跑入队要用的新 revision）。
+struct JsonTurnFinishOutcome {
+    ok: bool,
+    cancelled: bool,
+    err: Option<String>,
+    /// `#1386` L2 C 步：落盘成功后的**新** revision（入队续跑必须用它，否则一开跑就
+    /// `CONVERSATION_CONFLICT`）。回合失败 / 落盘冲突恒 `None`。
+    saved_revision: Option<u64>,
+}
+
 async fn finish_json_queued_job_after_turn(
     r: Result<crate::turn_runner::TurnOutcome, crate::agent::agent_turn::RunAgentTurnError>,
     p: JsonTurnFinishParams<'_>,
-) -> (bool, bool, Option<String>) {
+) -> JsonTurnFinishOutcome {
     match r {
         Ok(outcome) => match post_turn_web_prepare_and_save(PostTurnWebPrepareParams {
             app: p.app,
@@ -155,6 +215,9 @@ async fn finish_json_queued_job_after_turn(
         .await
         {
             crate::SaveConversationOutcome::Saved => {
+                // `#1386` L2 C 步：写回后的 revision 交给收尾方（与流式收尾同一口径）——
+                // 续跑入队的 `expected_revision` 用它才命中 CAS。
+                let saved_revision = load_saved_revision(p.app, p.conversation_id).await;
                 if p.reply_tx.send(Ok(std::mem::take(p.messages))).is_err() {
                     debug!(
                         target: "crabmate::sse_mpsc",
@@ -162,7 +225,12 @@ async fn finish_json_queued_job_after_turn(
                         p.job_id
                     );
                 }
-                (true, false, None)
+                JsonTurnFinishOutcome {
+                    ok: true,
+                    cancelled: false,
+                    err: None,
+                    saved_revision,
+                }
             }
             crate::SaveConversationOutcome::Conflict => {
                 if p.reply_tx
@@ -175,7 +243,12 @@ async fn finish_json_queued_job_after_turn(
                         p.job_id
                     );
                 }
-                (false, false, Some("conversation_conflict".to_string()))
+                JsonTurnFinishOutcome {
+                    ok: false,
+                    cancelled: false,
+                    err: Some("conversation_conflict".to_string()),
+                    saved_revision: None,
+                }
             }
         },
         Err(e) => {
@@ -207,7 +280,198 @@ async fn finish_json_queued_job_after_turn(
                     p.job_id
                 );
             }
-            (false, cancelled, prev)
+            JsonTurnFinishOutcome {
+                ok: false,
+                cancelled,
+                err: prev,
+                saved_revision: None,
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cm_agent::run_epoch::RunEpoch;
+    use crate::cm_agent::task_state::TaskPauseReason;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// 假 `TurnEngine`：**每一回合**都把「因预算暂停」写进暂停回传口（真实生产里这一步由
+    /// `outer_loop` 在预算耗尽时做），并统计被调用次数与是否收到续跑指令。
+    ///
+    /// 用假 LLM 换掉纯时间开销，不是「真机 e2e」——但它跑的是**真实的 JSON 队列执行体**
+    /// （`try_submit_json` → dispatcher → `run_json_queued_job`），证明「收尾处真的把下一回合
+    /// 排上了」这条接线。
+    struct PausingEngine {
+        calls: Arc<AtomicUsize>,
+        saw_resume_instruction: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::turn_runner::TurnEngine for PausingEngine {
+        async fn run(
+            &self,
+            params: crate::TurnRequest<'_>,
+        ) -> Result<crate::turn_runner::TurnOutcome, crate::agent::agent_turn::RunAgentTurnError>
+        {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if params
+                .session
+                .messages
+                .iter()
+                .any(crate::cm_types::is_auto_resume_injection)
+            {
+                self.saw_resume_instruction.fetch_add(1, Ordering::SeqCst);
+            }
+            if let Some(sink) = params.obs.paused_reason_sink.as_ref()
+                && let Ok(mut slot) = sink.lock()
+            {
+                *slot = Some(TaskPauseReason::BudgetTokens);
+            }
+            Ok(crate::turn_runner::TurnOutcome {
+                commit: crate::agent::model_context_view::StructuralCommit::default(),
+                stats: crate::turn_runner::TurnStats::default(),
+            })
+        }
+    }
+
+    /// 函数级 e2e：JSON 队列收尾也触发自动续跑，且能**连跳两跳**直到轮数硬闸。
+    ///
+    /// 旧实现（`WebTurnEndpoint::Json` 不接暂停回传口、`json_job` 不调
+    /// `maybe_auto_resume_next_turn`）下 `autonomy_max_autonomous_turns > 1` 永不生效——
+    /// 续跑回合本身就跑在 JSON 队列上，跑完没有第二跳的触发点。三条断言：
+    /// 1. `calls == 3`：用户回合 + 2 次自动续跑（硬闸 = 2），第 3 次被硬闸拦下；
+    /// 2. `saw_resume_instruction == 2`：两次续跑回合的消息里都带续跑指令；
+    /// 3. `run_epoch.resumed_turns == 2`：硬闸确实记账。
+    #[tokio::test]
+    async fn json_queue_finish_chains_auto_resume_until_hard_gate() {
+        let mut fixed = crate::config::load_config(None).expect("cfg");
+        fixed.autonomy.enabled = true;
+        fixed.autonomy.auto_resume = true;
+        fixed.autonomy.max_autonomous_turns = 2;
+        let agent_cfg: Arc<crate::config::AgentConfig> = Arc::new(fixed);
+        let shared_cfg: crate::cm_config::SharedAgentConfig =
+            Arc::new(tokio::sync::RwLock::new((*agent_cfg).clone()));
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let saw = Arc::new(AtomicUsize::new(0));
+        let chat_queue = crate::chat_job_queue::ChatJobQueue::new(1, 8);
+        let queue_deps = Arc::new(crate::chat_job_queue::WebChatQueueDeps {
+            cfg: Arc::clone(&shared_cfg),
+            api_key: String::new(),
+            client: reqwest::Client::new(),
+            tools: crate::build_tools(),
+            chat_queue: chat_queue.clone(),
+            long_term_memory: None,
+            sse_stream_hub: Arc::new(crate::chat_job_queue::SseStreamHub::new()),
+            llm_backend: None,
+            turn_runner: Arc::new(PausingEngine {
+                calls: Arc::clone(&calls),
+                saw_resume_instruction: Arc::clone(&saw),
+            }),
+        });
+
+        let app = crate::context::web_state_facet::WebChatJobAppFacet {
+            conversation: crate::context::web_state_facet::AppStateConversationRuntime {
+                conversation_backing: Arc::new(tokio::sync::RwLock::new(
+                    crate::cm_session_store::ConversationBacking::memory_default(),
+                )),
+                conversation_id_counter: Arc::new(std::sync::atomic::AtomicU64::new(1)),
+                cfg: Arc::clone(&shared_cfg),
+            },
+            run_epoch: Arc::new(std::sync::Mutex::new(RunEpoch::new())),
+            process_handles: crate::process_handles::TurnProcessHandles::default_arc(),
+            approval_sessions: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            tool_job_registry: crate::jobs::tool_jobs::registry_from_config(&agent_cfg),
+        };
+
+        // 先落一条会话：JSON 路径收尾要按 revision CAS 落盘。
+        let saved = app
+            .conversation
+            .save_conversation_messages_if_revision(
+                "conv-json-resume".to_string(),
+                vec![Message::user_only("跑个任务")],
+                None,
+                None,
+                None,
+                None,
+                Vec::new(),
+            )
+            .await;
+        assert_eq!(
+            saved,
+            crate::conversation_store::SaveConversationOutcome::Saved
+        );
+        let rev = app
+            .conversation
+            .load_conversation_seed("conv-json-resume")
+            .await
+            .and_then(|s| s.expected_revision);
+
+        let (tx, rx) = oneshot::channel();
+        chat_queue
+            .try_submit_json(crate::chat_job_queue::JsonSubmitParams {
+                envelope: WebChatJobEnvelope {
+                    job_id: chat_queue.next_job_id(),
+                    queue_deps: Arc::clone(&queue_deps),
+                    app: app.clone(),
+                    conversation_id: "conv-json-resume".to_string(),
+                    messages: vec![Message::user_only("跑个任务")],
+                    expected_revision: rev,
+                    request_agent_role: None,
+                    persisted_active_agent_role: None,
+                    request_session_mode: None,
+                    persisted_active_session_mode: None,
+                    request_permission_level: None,
+                    persisted_active_permission_level: None,
+                    work_dir: std::path::PathBuf::from("."),
+                    workspace_is_set: true,
+                    temperature_override: None,
+                    seed_override: crate::types::LlmSeedOverride::default(),
+                    llm_override: None,
+                    executor_llm_override: None,
+                    readonly_tool_ttl_cache_secs: None,
+                    request_audit: crate::request_audit::WebRequestAudit {
+                        peer_ip: std::net::IpAddr::from([127, 0, 0, 1]),
+                        client_ip: "test".to_string(),
+                        bearer_fp: None,
+                        source: "http",
+                    },
+                    request_id: None,
+                    github_token: None,
+                    client_sse_protocol: None,
+                },
+                reply_tx: tx,
+            })
+            .expect("enqueue json job");
+        rx.await.expect("oneshot reply").expect("turn ok");
+
+        // 续跑是异步的（提交成功后由 dispatcher 起下一回合）：等硬闸把它拦在 3 次调用。
+        for _ in 0..200 {
+            if calls.load(Ordering::SeqCst) >= 3 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "用户回合 + 2 次自动续跑（硬闸 2）；JSON 路径不接暂停信号时只会有 1 次"
+        );
+        assert_eq!(
+            saw.load(Ordering::SeqCst),
+            2,
+            "两次续跑回合的消息里都必须带续跑指令"
+        );
+        assert_eq!(
+            app.run_epoch
+                .lock()
+                .expect("epoch")
+                .snapshot("conv-json-resume")
+                .resumed_turns,
+            2,
+            "硬闸记账应到 2 轮"
+        );
     }
 }

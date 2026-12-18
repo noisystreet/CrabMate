@@ -95,6 +95,20 @@ pub(super) async fn post_turn_web_prepare_and_save(
         .await
 }
 
+/// 落盘成功后的**新** revision（`#1455` C 步自动续跑入队必须用它）。
+///
+/// `SaveConversationOutcome` 只给 `Saved`/`Conflict`、不带 revision；入队续跑若用旧值，
+/// 一开跑就 `CONVERSATION_CONFLICT`。流式与 JSON 两个 worker 的收尾共用这一口径，故收在此处。
+pub(super) async fn load_saved_revision(
+    app: &WebChatJobAppFacet,
+    conversation_id: &str,
+) -> Option<u64> {
+    app.conversation
+        .load_conversation_seed(conversation_id)
+        .await
+        .and_then(|s| s.expected_revision)
+}
+
 /// 取消 / 中断回合落盘入参（避免过长形参列表）。
 pub(super) struct CancelledTurnSaveParams<'a> {
     pub(super) app: &'a WebChatJobAppFacet,
@@ -654,12 +668,7 @@ pub(crate) async fn stream_job_outcome_after_agent_turn(
             {
                 crate::SaveConversationOutcome::Saved => {
                     let mut saved_at: Option<Instant> = None;
-                    if let Some(new_rev) = app
-                        .conversation
-                        .load_conversation_seed(conversation_id)
-                        .await
-                        .and_then(|s| s.expected_revision)
-                    {
+                    if let Some(new_rev) = load_saved_revision(app, conversation_id).await {
                         // `#1455` C 步：把「写回后的 revision」交给收尾方（入队续跑用）。
                         if let Some(sink) = saved_revision_sink
                             && let Ok(mut slot) = sink.lock()
