@@ -109,8 +109,8 @@ pub(super) async fn load_saved_revision(
         .and_then(|s| s.expected_revision)
 }
 
-/// 取消 / 中断回合落盘入参（避免过长形参列表）。
-pub(super) struct CancelledTurnSaveParams<'a> {
+/// 「部分回合」落盘入参（**取消**与**预算暂停**共用，避免过长形参列表）。
+pub(super) struct PartialTurnSaveParams<'a> {
     pub(super) app: &'a WebChatJobAppFacet,
     pub(super) conversation_id: &'a str,
     pub(super) messages: &'a mut Vec<Message>,
@@ -125,8 +125,12 @@ pub(super) struct CancelledTurnSaveParams<'a> {
     pub(super) archive_rows: Vec<crate::conversation_store::ArchiveRow>,
 }
 
-/// 取消 / 中断路径的**尽力落盘**：把本轮已产出的部分输出写入会话 store，
-/// 使下一轮模型上下文包含「我已产出这些、被用户中断」。
+/// 「部分回合」的**尽力落盘**（取消 / 预算暂停）：把本轮已产出的部分输出写入会话 store，
+/// 使下一轮模型上下文包含「我已产出这些、被中断 / 超预算」。
+///
+/// **返回写回后的新 revision**（`Saved` 且读得到时 `Some`）。`#1455` C 步的预算暂停靠它：
+/// 预算耗尽走 `Err(TurnBudgetExhausted)`，而 `post_turn_web_prepare_and_save` 只在成功分支
+/// 落盘 ⇒ 不在这里补一次，`plan_auto_resume` 永远 `Skip(NotSaved)`，自动续跑一次也不会发生。
 ///
 /// 与 [`post_turn_web_prepare_and_save`] 的刻意差异：
 /// - **跳过** LTM 异步索引（本轮未正常完成，不索引半成品）；
@@ -134,9 +138,9 @@ pub(super) struct CancelledTurnSaveParams<'a> {
 ///   不变（worker 随后只补 `STREAM_CANCELLED`）；
 /// - 本轮无可见助手输出时**不落盘**（空回合不写 store）；可见性按**结构修复前**的形态
 ///   判定，因此「只有半截 `tool_calls`、没有正文」的取消回合仍会落盘（用户消息得以保留）；
-/// - CAS `Conflict` 仅记日志，不当成取消失败。
-pub(super) async fn save_cancelled_turn_best_effort(p: CancelledTurnSaveParams<'_>) {
-    let CancelledTurnSaveParams {
+/// - CAS `Conflict` 仅记日志，不当成失败。
+pub(super) async fn save_partial_turn_best_effort(p: PartialTurnSaveParams<'_>) -> Option<u64> {
+    let PartialTurnSaveParams {
         app,
         conversation_id,
         messages,
@@ -162,13 +166,13 @@ pub(super) async fn save_cancelled_turn_best_effort(p: CancelledTurnSaveParams<'
     if repaired > 0 {
         info!(
             target: "crabmate",
-            "chat stream 取消回合落盘前补齐缺失的 tool 响应 job_id={} added={}",
+            "chat 部分回合落盘前补齐缺失的 tool 响应 job_id={} added={}",
             job_id,
             repaired
         );
     }
     if !had_visible_output {
-        return;
+        return None;
     }
     // 与正常结束路径同规：只回写本请求显式申请的意图，`None` = 保持原列。
     let active_save = request_agent_role;
@@ -187,18 +191,25 @@ pub(super) async fn save_cancelled_turn_best_effort(p: CancelledTurnSaveParams<'
         )
         .await
     {
-        crate::SaveConversationOutcome::Saved => info!(
-            target: "crabmate",
-            "chat stream 取消回合已落盘部分输出 job_id={}",
-            job_id
-        ),
-        crate::SaveConversationOutcome::Conflict => warn!(
-            target: "crabmate",
-            "chat stream 取消回合落盘冲突（会话已被并发更新，本轮部分输出未落盘）job_id={} conversation_id={} expected_revision={:?}",
-            job_id,
-            conversation_id,
-            expected_revision
-        ),
+        crate::SaveConversationOutcome::Saved => {
+            info!(
+                target: "crabmate",
+                "chat 部分回合已落盘（取消 / 预算暂停）job_id={}",
+                job_id
+            );
+            // 续跑入队要的是**写回后**的 revision（用旧值一开跑就 `CONVERSATION_CONFLICT`）。
+            load_saved_revision(app, conversation_id).await
+        }
+        crate::SaveConversationOutcome::Conflict => {
+            warn!(
+                target: "crabmate",
+                "chat 部分回合落盘冲突（会话已被并发更新，本轮部分输出未落盘）job_id={} conversation_id={} expected_revision={:?}",
+                job_id,
+                conversation_id,
+                expected_revision
+            );
+            None
+        }
     }
 }
 
@@ -617,7 +628,7 @@ pub(crate) async fn stream_job_outcome_after_agent_turn(
         Ok(outcome) if cancelled_by_signal => {
             info!(target: "crabmate", "chat stream 任务已取消 job_id={}", job_id);
             // 本轮 partial 输出已在 `messages`（agent 已 push + 提交视图）；落盘使下一轮上下文可见。
-            save_cancelled_turn_best_effort(CancelledTurnSaveParams {
+            let _ = save_partial_turn_best_effort(PartialTurnSaveParams {
                 app,
                 conversation_id,
                 messages,
@@ -746,7 +757,7 @@ pub(crate) async fn stream_job_outcome_after_agent_turn(
                     );
                     // `run_agent_turn` 已在 Err 中断路径把本轮部分输出**仅追加**写回 `messages`
                     // （无压缩 ⇒ 无归档行）；此处落盘使下一轮上下文可见。
-                    save_cancelled_turn_best_effort(CancelledTurnSaveParams {
+                    let _ = save_partial_turn_best_effort(PartialTurnSaveParams {
                         app,
                         conversation_id,
                         messages,

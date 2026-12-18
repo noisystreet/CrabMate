@@ -31,6 +31,8 @@ use crate::cm_types::Message;
 use crate::context::web_state_facet::WebChatJobAppFacet;
 use crate::types::LlmSeedOverride;
 
+use super::stream_finish::{PartialTurnSaveParams, save_partial_turn_best_effort};
+
 /// 收尾处决策所需的上下文（字段多，用结构体而不是长形参）。
 pub(super) struct AutoResumeCtx<'a> {
     pub(super) queue_deps: &'a Arc<WebChatQueueDeps>,
@@ -43,6 +45,13 @@ pub(super) struct AutoResumeCtx<'a> {
     pub(super) saved_revision: Option<u64>,
     /// 本回合是否被用户取消（取消优先于一切，含开关）。
     pub(super) cancelled: bool,
+    /// 本回合的 `messages`——只在「拿不到 `saved_revision` 又要续跑」那条窄路径上被读：
+    /// 预算暂停走 `Err(TurnBudgetExhausted)`，成功分支的落盘不会发生。
+    pub(super) messages: &'a mut Vec<Message>,
+    /// 本回合请求带来的 CAS 基线（预算暂停的补充落盘按它判冲突，与正常收尾同一口径）。
+    pub(super) expected_revision: Option<u64>,
+    /// 队列任务号（只进补充落盘的日志）。
+    pub(super) job_id: u64,
     /// 本回合是否**由自动续跑发起**——决定暂停是否计入「连续同因」。
     pub(super) from_auto_resume: bool,
     pub(super) request_agent_role: Option<&'a str>,
@@ -144,13 +153,21 @@ fn epoch(app: &WebChatJobAppFacet) -> MutexGuard<'_, RunEpoch> {
     app.run_epoch.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// 自动续跑的两层开关都开了吗？
+///
+/// 与 [`maybe_auto_resume_next_turn`] 首行同源：两个 worker 的收尾拿它决定要不要为续跑做
+/// 额外 IO（取新 revision / 预算暂停的补充落盘）。**默认配置（`enabled = false`）下必须一次
+/// 都不做**——否则「关闭时行为逐字不变」只是句口号。
+pub(super) fn auto_resume_switched_on(cfg: &AgentConfig) -> bool {
+    cfg.autonomy.enabled && cfg.autonomy.auto_resume
+}
+
 /// 判定并按需入队下一回合。
 ///
 /// **默认配置下第一行即返回**：`autonomy_enabled` / `auto_resume` 任一为 false 就零 IO、
 /// 零副作用——这是「关闭时与今天逐字一致」的保证点。
 pub(super) async fn maybe_auto_resume_next_turn(ctx: AutoResumeCtx<'_>) {
-    let autonomy = &ctx.cfg_snap.autonomy;
-    if !autonomy.enabled || !autonomy.auto_resume {
+    if !auto_resume_switched_on(ctx.cfg_snap) {
         return;
     }
 
@@ -167,10 +184,31 @@ pub(super) async fn maybe_auto_resume_next_turn(ctx: AutoResumeCtx<'_>) {
         e.snapshot(ctx.conversation_id)
     };
 
+    // `#1455` C 步：**预算暂停必然走 `Err(TurnBudgetExhausted)`**（`check_shared_turn_budget`
+    // 先置 `paused_reason` 再返回 `Err`），而收尾只在成功分支写 `saved_revision` ⇒ 此刻它
+    // 多半是 `None`。不补一次部分落盘，`plan_auto_resume` 恒 `Skip(NotSaved)`，自动续跑
+    // 一次也不会发生（实测：把测试桩改成真实 Err 形态后 calls 恒 1）。开关未全开时上面已返回。
+    let saved_revision = if ctx.saved_revision.is_some() || ctx.cancelled {
+        ctx.saved_revision
+    } else {
+        save_partial_turn_best_effort(PartialTurnSaveParams {
+            app: ctx.app,
+            conversation_id: ctx.conversation_id,
+            messages: &mut *ctx.messages,
+            expected_revision: ctx.expected_revision,
+            request_agent_role: ctx.request_agent_role,
+            request_session_mode: ctx.request_session_mode,
+            request_permission_level: ctx.request_permission_level,
+            job_id: ctx.job_id,
+            archive_rows: Vec::new(),
+        })
+        .await
+    };
+
     let new_rev = match plan_auto_resume(
         ctx.cfg_snap,
         Some(reason),
-        ctx.saved_revision,
+        saved_revision,
         ctx.cancelled,
         snap,
     ) {
@@ -425,6 +463,7 @@ mod tests {
             .and_then(|s| s.expected_revision)
             .expect("seed revision");
 
+        let mut msgs: Vec<Message> = Vec::new();
         maybe_auto_resume_next_turn(AutoResumeCtx {
             queue_deps: &queue_deps,
             app: &app,
@@ -433,6 +472,9 @@ mod tests {
             paused_reason: Some(TaskPauseReason::BudgetTokens),
             saved_revision: Some(rev),
             cancelled: false,
+            messages: &mut msgs,
+            expected_revision: None,
+            job_id: 0,
             from_auto_resume: false,
             request_agent_role: None,
             request_session_mode: None,
