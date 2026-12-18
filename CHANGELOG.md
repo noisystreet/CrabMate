@@ -21,6 +21,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   **不**提升 `SSE_PROTOCOL_VERSION`。契约不变式见 `docs/SSE协议.md`「工具摘要不变量」；
   内部面（`crabmate_tool.summary`、统计与归一化信封）仍保留兜底，模型上下文与统计口径不变。
 
+### Fixed
+
+- **自动续跑在 JSON 队列收尾也会触发（`#1386` L2 / `#1455` C 步）。**
+  `WebTurnEndpoint::Json` 此前刻意不带暂停回传口（理由写的是「自动续跑对非流式没有语义」），
+  `worker/json_job.rs` 收尾也不调 `maybe_auto_resume_next_turn`。但续跑回合本身就走 JSON 队列
+  （`submit_resumed_turn` → `try_submit_json`），于是链条只续一跳：`autonomy_max_autonomous_turns > 1`
+  与无进展止损的第二回合起永不生效。现两条路径收尾同调 `maybe_auto_resume_next_turn`，
+  JSON 侧的新 revision 由共享的 `load_saved_revision` 取（与流式收尾同一口径）。
+  默认配置（`autonomy_enabled = false`）行为逐字不变。
+
 ## [0.10.0] - 2026-12-10
 ### Added
 
