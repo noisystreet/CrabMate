@@ -39,6 +39,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   暂停路径同样调用；两层开关未全开时一次也不做（默认配置零 IO）。`load_saved_revision`
   的整段会话读也按两层开关收窄。
 
+- **真机验证暴露的三处断点（`#1386` L2 / `#1455` C 步）。**
+  ① `check_shared_turn_budget` 用 `.or_else(...)` 组合单轮 / 累计判定：单轮已拒时被「累计未设上限
+  （默认 0）⇒ `Ok(())`」顶掉，主循环的预算拒绝永不触发 ⇒ `paused_reason` 与 `TaskState` 从不写入
+  （自动续跑一次也不会发生）。改走 `deny_llm_call_or_cumulative`（`and_then`）。
+  ② 预算暂停（`Err(TurnBudgetExhausted)`）原先不把本轮部分输出写回 canonical（只有中断 / 取消做）⇒
+  收尾的部分落盘看不到可见助手输出、`saved_revision` 永远 `None`。现与中断 / 取消同列
+  （`finish_turn_result` 的 `append_partial_output`）。
+  ③ `last_user_goal` 把运行时注入的 user 消息（暂停摘要 / 续跑指令 / 长期记忆…）当成用户目标 ⇒
+  `TaskState.goal` 逐轮自我嵌套。现跳过 `is_server_injected_user_message`。
+
 ## [0.10.0] - 2026-12-10
 ### Added
 
