@@ -14,7 +14,9 @@ use super::super::stream_finish::{
 use super::super::{ChatJsonJobFailure, WebChatJobEnvelope};
 use super::JobOutcome;
 use super::prelude::{PreparedTurnParams, prepare_queued_turn};
-use crate::chat_job_queue::auto_resume::{AutoResumeCtx, maybe_auto_resume_next_turn};
+use crate::chat_job_queue::auto_resume::{
+    AutoResumeCtx, auto_resume_switched_on, maybe_auto_resume_next_turn,
+};
 
 /// `run_json_queued_job` 入参（[`WebChatJobEnvelope`] + JSON oneshot）。
 pub(super) struct JsonQueuedJobParams {
@@ -137,8 +139,9 @@ pub(super) async fn run_json_queued_job(p: JsonQueuedJobParams) -> JobOutcome {
     )
     .await;
 
-    // `#1386` L2 C 步：预算暂停后的自动续跑。与流式收尾同一时序（判据 5：状态定稿之后才排后续动作）——
-    // `fin.saved_revision` 是**写回后**的 revision，续跑入队的 `expected_revision` 因此必然命中 CAS。
+    // `#1455` C 步：预算暂停后的自动续跑。与流式收尾同一时序（判据 5：状态定稿之后才排后续动作）——
+    // `saved_revision` 是**写回后**的 revision，续跑入队的 `expected_revision` 因此必然命中 CAS；
+    // 预算暂停走 `Err` 时它是 `None`，由 `maybe_auto_resume_next_turn` 补一次部分落盘。
     let paused_reason = paused_reason_sink.lock().ok().and_then(|g| *g);
     maybe_auto_resume_next_turn(AutoResumeCtx {
         queue_deps: &queue_deps,
@@ -148,6 +151,9 @@ pub(super) async fn run_json_queued_job(p: JsonQueuedJobParams) -> JobOutcome {
         paused_reason,
         saved_revision: fin.saved_revision,
         cancelled: fin.cancelled,
+        messages: &mut messages,
+        expected_revision,
+        job_id,
         from_auto_resume,
         request_agent_role: request_agent_role.as_deref(),
         request_session_mode: request_session_mode.as_deref(),
@@ -215,9 +221,15 @@ async fn finish_json_queued_job_after_turn(
         .await
         {
             crate::SaveConversationOutcome::Saved => {
-                // `#1386` L2 C 步：写回后的 revision 交给收尾方（与流式收尾同一口径）——
+                // `#1455` C 步：写回后的 revision 交给收尾方（与流式收尾同一口径）——
                 // 续跑入队的 `expected_revision` 用它才命中 CAS。
-                let saved_revision = load_saved_revision(p.app, p.conversation_id).await;
+                // **只在两层开关都开时读**：`load_saved_revision` 会整段读会话
+                // （`load_seed` 含 messages），默认配置（`autonomy_enabled = false`）不该付。
+                let saved_revision = if auto_resume_switched_on(p.cfg_snap) {
+                    load_saved_revision(p.app, p.conversation_id).await
+                } else {
+                    None
+                };
                 if p.reply_tx.send(Ok(std::mem::take(p.messages))).is_err() {
                     debug!(
                         target: "crabmate::sse_mpsc",
@@ -297,8 +309,12 @@ mod tests {
     use crate::cm_agent::task_state::TaskPauseReason;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// 假 `TurnEngine`：**每一回合**都把「因预算暂停」写进暂停回传口（真实生产里这一步由
-    /// `outer_loop` 在预算耗尽时做），并统计被调用次数与是否收到续跑指令。
+    /// 假 `TurnEngine`：**按真实形态**模拟「预算耗尽」——写暂停回传口 → 往 `messages` 追加
+    /// 本轮可见输出（真实 `run_agent_turn` 的 Err 收尾也做这件事）→ 返回
+    /// `Err(TurnBudgetExhausted)`。
+    ///
+    /// 三者缺一不可：只写 sink 却返回 `Ok`，测的就是一条**生产上不存在**的路径（成功分支落盘
+    /// ⇒ `saved_revision` Some），会漏掉「暂停走 Err、收尾不落盘 ⇒ `Skip(NotSaved)`」这个真 bug。
     ///
     /// 用假 LLM 换掉纯时间开销，不是「真机 e2e」——但它跑的是**真实的 JSON 队列执行体**
     /// （`try_submit_json` → dispatcher → `run_json_queued_job`），证明「收尾处真的把下一回合
@@ -329,18 +345,27 @@ mod tests {
             {
                 *slot = Some(TaskPauseReason::BudgetTokens);
             }
-            Ok(crate::turn_runner::TurnOutcome {
-                commit: crate::agent::model_context_view::StructuralCommit::default(),
-                stats: crate::turn_runner::TurnStats::default(),
-            })
+            // 本轮已产出可见输出（真实 Err 收尾会把它写回 `messages`）——没有它，
+            // 部分落盘会因「无可见助手输出」而跳过，续跑照样不会发生。
+            params
+                .session
+                .messages
+                .push(Message::assistant_only("已跑完第一步"));
+            Err(
+                crate::agent::agent_turn::RunAgentTurnError::TurnBudgetExhausted {
+                    phase: crate::agent::agent_turn::AgentTurnSubPhase::Planner,
+                    deny: crate::cm_agent::turn_budget::TurnBudgetDeny::Tokens,
+                    message: "budget".to_string(),
+                },
+            )
         }
     }
 
     /// 函数级 e2e：JSON 队列收尾也触发自动续跑，且能**连跳两跳**直到轮数硬闸。
     ///
-    /// 旧实现（`WebTurnEndpoint::Json` 不接暂停回传口、`json_job` 不调
-    /// `maybe_auto_resume_next_turn`）下 `autonomy_max_autonomous_turns > 1` 永不生效——
-    /// 续跑回合本身就跑在 JSON 队列上，跑完没有第二跳的触发点。三条断言：
+    /// 桩按**真实暂停形态**（`Err(TurnBudgetExhausted)`）返回，所以这条链同时钉住
+    /// 「暂停路径的部分落盘 → 拿写回后的 revision → 续跑」。旧实现下 `autonomy_max_autonomous_turns > 1`
+    /// 永不生效（续跑回合本身就跑在 JSON 队列上，跑完没有第二跳的触发点）。三条断言：
     /// 1. `calls == 3`：用户回合 + 2 次自动续跑（硬闸 = 2），第 3 次被硬闸拦下；
     /// 2. `saw_resume_instruction == 2`：两次续跑回合的消息里都带续跑指令；
     /// 3. `run_epoch.resumed_turns == 2`：硬闸确实记账。
@@ -445,7 +470,8 @@ mod tests {
                 reply_tx: tx,
             })
             .expect("enqueue json job");
-        rx.await.expect("oneshot reply").expect("turn ok");
+        // 预算暂停走 `Err` 分支（`ChatJsonJobFailure::Agent`）——真实形态如此。
+        assert!(rx.await.expect("oneshot reply").is_err());
 
         // 续跑是异步的（提交成功后由 dispatcher 起下一回合）：等硬闸把它拦在 3 次调用。
         for _ in 0..200 {
@@ -472,6 +498,16 @@ mod tests {
                 .resumed_turns,
             2,
             "硬闸记账应到 2 轮"
+        );
+        // 暂停路径的部分落盘确实写进去了（没有它，续跑拿不到 revision，上面的 calls 就到不了 3）。
+        let seed = app
+            .conversation
+            .load_conversation_seed("conv-json-resume")
+            .await
+            .expect("seed");
+        assert!(
+            seed.expected_revision.unwrap_or(0) > rev.unwrap_or(0),
+            "预算暂停的部分输出应已落盘并推进 revision"
         );
     }
 }

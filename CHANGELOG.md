@@ -31,6 +31,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   JSON 侧的新 revision 由共享的 `load_saved_revision` 取（与流式收尾同一口径）。
   默认配置（`autonomy_enabled = false`）行为逐字不变。
 
+- **预算暂停（`Err(TurnBudgetExhausted)`）也补一次部分落盘，自动续跑才拿得到 revision（`#1386` L2 / `#1455` C 步）。**
+  预算耗尽在 `outer_loop` 里置 `paused_reason` 后 `?` 成 `Err`，而 `post_turn_web_prepare_and_save`
+  只在成功分支落盘 ⇒ `saved_revision` 恒 `None`，`plan_auto_resume` 永远 `Skip(NotSaved)`，
+  **自动续跑一次也不会发生**（流式与 JSON 两条路径同病）。现取消路径的
+  `save_cancelled_turn_best_effort` 泛化为 `save_partial_turn_best_effort`（返回写回后的 revision），
+  暂停路径同样调用；两层开关未全开时一次也不做（默认配置零 IO）。`load_saved_revision`
+  的整段会话读也按两层开关收窄。
+
 ## [0.10.0] - 2026-12-10
 ### Added
 

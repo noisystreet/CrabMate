@@ -198,6 +198,10 @@ pub(super) async fn run_stream_queued_job(p: StreamQueuedJobParams) -> JobOutcom
             saved_revision,
             // 用户刚点了停止：绝不替他再起一回合（取消优先于一切，含开关）。
             cancelled,
+            // 预算暂停走 `Err` ⇒ 上面的 `saved_revision` 多半是 `None`，由它补一次部分落盘。
+            messages: &mut messages,
+            expected_revision,
+            job_id,
             // 本回合是否由续跑发起 —— 决定这次暂停要不要计入「连续无进展」。
             from_auto_resume,
             request_agent_role: request_agent_role.as_deref(),
