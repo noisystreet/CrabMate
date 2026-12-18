@@ -351,6 +351,23 @@ impl TurnBudgetCounter {
         }
         Ok(())
     }
+
+    /// 联合判定「能否发下一次 LLM 调用」：**单轮（本回合增量）先判，通过后再判跨回合累计**。
+    ///
+    /// 组合顺序**不可**写成
+    /// `deny_llm_call_if_exhausted(cfg).or_else(|_| deny_if_cumulative_exhausted(caps))`：
+    /// 单轮已拒时 `or_else` 会拿累计结果**顶替**它，而默认 `CumulativeCaps` 全 `0` ⇒ `Ok(())`
+    /// ⇒ 单轮的 `Err` 被吞掉，`check_shared_turn_budget` 永不拒绝 —— `paused_reason` /
+    /// `TaskState` 因而从不写入，L2 自动续跑整条链在真机上彻底失效（2026-12-18 真机验证实测）。
+    #[inline]
+    pub fn deny_llm_call_or_cumulative(
+        &self,
+        cfg: &TurnBudgetConfig,
+        caps: &CumulativeCaps,
+    ) -> Result<(), TurnBudgetDeny> {
+        self.deny_llm_call_if_exhausted(cfg)
+            .and_then(|()| self.deny_if_cumulative_exhausted(caps))
+    }
 }
 
 /// 解析有效 LLM 调用上限（配置为 0 时回退默认常量）。
@@ -495,6 +512,45 @@ mod tests {
         assert_eq!(
             c.deny_llm_call_if_exhausted(&cfg.turn_budget),
             Err(TurnBudgetDeny::Tokens)
+        );
+    }
+
+    /// **单轮已拒 + 累计未设上限（默认全 0）⇒ 仍须返回 Err**。
+    ///
+    /// 回归保护：这里原先用 `.or_else(|_| deny_if_cumulative_exhausted(&caps))` 组合两个判定，
+    /// 累计的 `Ok(())` 会把单轮的 `Err` 顶掉 ⇒ `check_shared_turn_budget` 永不返回 `Err` ⇒
+    /// `paused_reason` / `TaskState` 从不写入，L2 自动续跑一次也不会发生（真机实测）。
+    #[test]
+    fn single_turn_deny_is_not_swallowed_by_unlimited_cumulative_caps() {
+        let c = TurnBudgetCounter::new_shared();
+        let mut cfg = crate::cm_config::load_config(None).expect("embed default config");
+        cfg.turn_budget.max_llm_calls_per_turn = 1;
+        c.record_llm_call();
+        let caps = CumulativeCaps {
+            llm_calls: 0,
+            tokens: 0,
+            secs: 0,
+        };
+        assert_eq!(
+            c.deny_llm_call_or_cumulative(&cfg.turn_budget, &caps),
+            Err(TurnBudgetDeny::LlmCalls)
+        );
+    }
+
+    /// 单轮未超时，**累计**上限仍要生效（两条都不许漏）。
+    #[test]
+    fn cumulative_cap_still_denies_when_single_turn_is_fine() {
+        let c = TurnBudgetCounter::new_shared();
+        let cfg = crate::cm_config::load_config(None).expect("embed default config");
+        c.record_llm_call();
+        let caps = CumulativeCaps {
+            llm_calls: 1,
+            tokens: 0,
+            secs: 0,
+        };
+        assert_eq!(
+            c.deny_llm_call_or_cumulative(&cfg.turn_budget, &caps),
+            Err(TurnBudgetDeny::LlmCalls)
         );
     }
 

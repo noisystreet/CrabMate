@@ -222,7 +222,15 @@ pub async fn run_agent_turn<'a>(
     // 中断 / 取消路径同样要 flush：本轮已产出的 timeline 标记须随部分输出一起落盘，
     // 否则下一轮上下文看不到「已产出到哪一步」。
     let interrupted_cancel = matches!(res.as_ref(), Err(e) if e.is_interrupted_cancel());
-    if res.is_ok() || interrupted_cancel {
+    // `#1455` C 步：**预算耗尽**（`TurnBudgetExhausted`）与中断 / 取消同属「回合提前中止但本轮
+    // 已有产出」，同样要写回部分输出——否则 `save_partial_turn_best_effort` 看不见可见助手输出
+    // 而跳过落盘，`saved_revision` 为 None，`plan_auto_resume` 恒 `Skip(NotSaved)`，
+    // 自动续跑一次也不会发生（2026-12-18 真机验证实测：skip=not_saved）。
+    let budget_paused = matches!(
+        res.as_ref(),
+        Err(crate::agent::agent_turn::RunAgentTurnError::TurnBudgetExhausted { .. })
+    );
+    if res.is_ok() || interrupted_cancel || budget_paused {
         loop_params.turn.flush_context_timeline_markers();
     }
     // 失败时向 trace_sink emit Error 事件（最小化 emit；完整 LLM/工具事件由后续 PR 接入）
@@ -264,7 +272,7 @@ pub async fn run_agent_turn<'a>(
     drop(loop_params);
     let commit = finish_turn_result(
         res,
-        interrupted_cancel,
+        interrupted_cancel || budget_paused,
         messages,
         &model_context_view,
         &mut model_context_artifacts,
@@ -519,15 +527,17 @@ fn assemble_run_loop_params<'a>(
     }
 }
 
-/// `run_agent_turn` 收尾：正常完成 → 提交视图；中断 / 取消 → 仅追加写回部分输出后仍返回 `Err`。
+/// `run_agent_turn` 收尾：正常完成 → 提交视图；中断 / 取消 / **预算暂停** → 仅追加写回部分输出后仍返回 `Err`。
 ///
-/// 中断 / 取消时调用方（job 队列）会据部分输出落盘，故这里把本轮已产出的消息**仅追加**写回
-/// canonical（不压缩、不归档，见 [`ModelContextView::append_current_turn_to`]），并补齐可能停在
-/// 半途的 tool 响应（`assistant(tool_calls=[A,B]) + tool(A)` 是非法序列，下一轮会 400）。
+/// 中断 / 取消 / 预算暂停（`TurnBudgetExhausted`）时调用方（job 队列）会据部分输出落盘，
+/// 故这里把本轮已产出的消息**仅追加**写回 canonical（不压缩、不归档，见
+/// [`ModelContextView::append_current_turn_to`]），并补齐可能停在半途的 tool 响应
+/// （`assistant(tool_calls=[A,B]) + tool(A)` 是非法序列，下一轮会 400）。
 /// 错误语义不变，仍返回 `Err`。
 fn finish_turn_result(
     res: Result<(), crate::agent::agent_turn::RunAgentTurnError>,
-    interrupted_cancel: bool,
+    // `true` = 提前中止但本轮已有产出（取消 / 中断 / **预算暂停**）。
+    append_partial_output: bool,
     messages: &mut Vec<crate::types::Message>,
     model_context_view: &crate::agent::model_context_view::ModelContextView,
     model_context_artifacts: &mut Vec<crate::agent::model_context_view::ModelContextArtifact>,
@@ -541,7 +551,7 @@ fn finish_turn_result(
             model_context_view,
             model_context_artifacts,
         )),
-        Err(e) if interrupted_cancel => {
+        Err(e) if append_partial_output => {
             let appended = model_context_view.append_current_turn_to(messages);
             let completed =
                 crate::cm_agent::message_pipeline::complete_pending_tool_responses_for_persistence(

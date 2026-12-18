@@ -74,11 +74,9 @@ fn check_shared_turn_budget(p: &RunLoopParams<'_>) -> Result<(), RunAgentTurnErr
     };
     // 两组上限**严格分开**：单轮用本回合增量、累计用累计值。若把它们混用，
     // 「开 autonomy」就会静默改写 `max_turn_*` 的语义（见 `CumulativeCaps` 文档）。
-    let verdict = p
-        .turn
-        .turn_budget
-        .deny_llm_call_if_exhausted(cfg)
-        .or_else(|_| p.turn.turn_budget.deny_if_cumulative_exhausted(&caps));
+    // 依次判、谁先触发用谁的原因；组合逻辑收在 `deny_llm_call_or_cumulative`，
+    // 由单测钉住「单轮已拒 + 累计未设上限（默认全 0）**不得**被吞掉」。
+    let verdict = p.turn.turn_budget.deny_llm_call_or_cumulative(cfg, &caps);
     if let Err(deny) = verdict {
         // 暂停信号：**无条件**置位。它是回合事实（预算耗尽就是耗尽），与 `autonomy_enabled`
         // 无关；C 步据此决定要不要续跑，开关判断留在那里（见设计文档判据 6）。
@@ -172,7 +170,14 @@ fn last_user_goal(messages: &[Message]) -> Option<String> {
     messages
         .iter()
         .rev()
-        .filter(|m| m.role == "user" && !crate::cm_types::is_chat_ui_separator(m))
+        .filter(|m| {
+            m.role == "user"
+                && !crate::cm_types::is_chat_ui_separator(m)
+                // **运行时注入**的 user 消息（暂停摘要 / 续跑指令 / LTM / 变更集 / 上下文摘要…）
+                // 不是用户目标：取到它们会让 `goal` 自我嵌套（续跑回合把上一份摘要当新目标抄进去），
+                // 真机验证 2026-12-18 实测。
+                && !crate::cm_types::server_injected_user::is_server_injected_user_message(m)
+        })
         .filter_map(|m| crate::cm_types::message_content_as_str(&m.content))
         .map(str::trim)
         .find(|s| !s.is_empty())
@@ -790,6 +795,29 @@ mod tests {
         let blank = vec![Message::user_only("   ")];
         assert_eq!(super::last_user_goal(&blank), None);
         assert_eq!(super::last_user_goal(&[]), None);
+    }
+
+    /// 运行时注入的 user 消息**不是**用户目标：取到它们会让 `TaskState.goal` 自我嵌套
+    /// （续跑回合把上一份暂停摘要当新目标抄进去）。真机验证 2026-12-18 实测。
+    #[test]
+    fn last_user_goal_skips_server_injected_user_messages() {
+        use crate::types::Message;
+
+        let messages = vec![
+            Message::user_only("真实目标"),
+            Message::user_server_injection(
+                crate::cm_types::CRABMATE_PAUSED_TASK_NAME,
+                "[任务上下文] … 目标：真实目标",
+            ),
+            Message::user_server_injection(
+                crate::cm_types::CRABMATE_AUTO_RESUME_NAME,
+                "继续上次未完成的任务",
+            ),
+        ];
+        assert_eq!(
+            super::last_user_goal(&messages).as_deref(),
+            Some("真实目标")
+        );
     }
 
     fn tc(name: &str, arguments: &str) -> ToolCall {
