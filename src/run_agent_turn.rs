@@ -269,7 +269,11 @@ pub async fn run_agent_turn<'a>(
         f.last_assistant_finish_truncated
             .load(std::sync::atomic::Ordering::Relaxed)
     });
+    // 回合内压缩平移后的「本轮新增起点」：必须在 `drop(loop_params)` 之前取出，收尾对账按它算
+    // additions（旧实现从视图倒推「最后一条真实 user」，续跑回合会退到最初那条发言 → 重复重放）。
+    let turn_added_start = loop_params.turn.turn_added_start;
     drop(loop_params);
+    model_context_view.set_turn_added_start(turn_added_start);
     let commit = finish_turn_result(
         res,
         interrupted_cancel || budget_paused,
@@ -459,6 +463,9 @@ fn assemble_run_loop_params<'a>(
         (prior, brief)
     };
 
+    // 本轮新增段的起点：进入环时的视图长度（= `ModelContextView::derive` 时的 canonical 长度）。
+    let turn_added_start = messages_buf.len();
+
     RunLoopParams {
         ctx: RunLoopCtx {
             core: RunLoopCore {
@@ -504,6 +511,7 @@ fn assemble_run_loop_params<'a>(
         turn: RunLoopTurnState {
             messages_buf,
             messages_revision: 0,
+            turn_added_start,
             sub_phase: AgentTurnSubPhase::Planner,
             turn_planner_hints: TurnPlannerHints::default(),
             temperature_override,

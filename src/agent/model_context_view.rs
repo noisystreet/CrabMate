@@ -1,7 +1,7 @@
 //! 规范会话历史与单次 Agent 回合模型视图的分离。
 //!
 //! `ModelContextView` 从完整历史克隆派生；同步压缩、摘要与工具编排只修改该视图。
-//! 回合成功后仅把当前真实用户消息之后新增的 assistant/tool/时间线写回规范历史。
+//! 回合结束后仅把**本轮新增段**（`turn_added_start` 之后）的 assistant/tool/时间线写回规范历史。
 
 use crate::agent::context_compaction::ContextCompactionReport;
 use crate::types::{
@@ -175,6 +175,12 @@ pub struct ModelContextView {
     messages: Vec<Message>,
     canonical_message_count_before_turn: usize,
     original_parked_sidecars: Vec<Message>,
+    /// **本轮新增段的起点**（视图坐标）：`derive` 时等于 `canonical.len()`，回合内随压缩平移
+    /// （由 `RunLoopTurnState::turn_added_start` 同步回来）。
+    ///
+    /// 这是提交 / 仅追加写回的唯一边界来源——**不再**从视图里倒推「最后一条真实 user 消息」
+    /// （续跑等「无新真实用户发言」的回合会因此退到本会话最初那条发言，把历史整段当新增重放）。
+    turn_added_start: usize,
 }
 
 impl ModelContextView {
@@ -191,6 +197,7 @@ impl ModelContextView {
                 })
                 .cloned()
                 .collect(),
+            turn_added_start: canonical.len(),
         }
     }
 
@@ -208,20 +215,36 @@ impl ModelContextView {
         self.canonical_message_count_before_turn
     }
 
+    /// 本轮新增段的起点（已按当前视图长度 clamp）。
+    #[must_use]
+    pub fn turn_added_boundary(&self) -> usize {
+        self.turn_added_start.min(self.messages.len())
+    }
+
+    /// 回合侧（`RunLoopTurnState::turn_added_start`）在压缩平移后写回边界。
+    pub fn set_turn_added_start(&mut self, start: usize) {
+        self.turn_added_start = start.min(self.messages.len());
+    }
+
+    /// 外部（旁路 / 测试）直接压缩改写了 `messages` 后，按**净条数差**平移本轮新增起点。
+    ///
+    /// 成立的前提是压缩只改动「本轮新增段之前」的区域（删旧前缀 / 摘要折叠中间 / 头部注入），
+    /// 本轮新增恒在视图尾部且逐条保留——这与 `context_compaction` / `message_pipeline` 的既有
+    /// 契约一致（删组「始终保留最近两组」、摘要按完整交互组边界保留尾部）。
+    pub fn shift_turn_added_start_after_compaction(&mut self, len_before: usize) {
+        self.turn_added_start =
+            shift_turn_added_start(self.turn_added_start, len_before, self.messages.len());
+    }
+
     /// 将派生视图的结构差异提交回规范历史（reconcile，见设计文档 §3.7）。
     ///
     /// 只提交**结构**变化：被移出的连续原文前缀（交由调用方归档）、可选插入的基线摘要、
-    /// 以及当前真实用户回合之后新增的消息。窗口内其后原文逐字保留；就地内容改写不回写。
+    /// 以及**本轮新增段**（[`Self::turn_added_boundary`] 之后）的消息。窗口内其后原文逐字保留；
+    /// 就地内容改写不回写。
     pub fn commit_current_turn_to(&self, canonical: &mut Vec<Message>) -> StructuralCommit {
-        let Some(view_anchor) = self
-            .messages
-            .iter()
-            .rposition(user_message_counts_for_branch_truncation)
-        else {
-            return StructuralCommit::default();
-        };
-        let view_head = &self.messages[..=view_anchor];
-        let additions: Vec<Message> = self.messages[view_anchor.saturating_add(1)..]
+        let boundary = self.turn_added_boundary();
+        let view_head = &self.messages[..boundary];
+        let additions: Vec<Message> = self.messages[boundary..]
             .iter()
             .filter(|message| {
                 crate::cm_agent::context_timeline::is_context_window_timeline_marker(message)
@@ -232,6 +255,9 @@ impl ModelContextView {
             })
             .cloned()
             .collect();
+        // 幂等守卫（`turn_added_start` 之外的第二道保险）：即便边界算错，同一条工具调用也不会
+        // 被写第二遍（`conv-autonomy-e2e-*` 的 `tool_call` id ×4）。
+        let additions = drop_already_committed_tool_messages(canonical.as_slice(), additions);
 
         let removed_users = count_real_users(canonical).saturating_sub(count_real_users(view_head));
         let view_summary = last_summary_message(&self.messages).cloned();
@@ -288,21 +314,15 @@ impl ModelContextView {
         }
     }
 
-    /// **仅追加**写回：把当前回合在视图中新增的消息（锚点之后、非 parked sidecar）原样追加回
-    /// `canonical`，**不移动 / 不删除** canonical 前缀，返回追加条数。
+    /// **仅追加**写回：把本轮新增段（[`Self::turn_added_boundary`] 之后、非 parked sidecar）原样
+    /// 追加回 `canonical`，**不移动 / 不删除** canonical 前缀，返回追加条数。
     ///
-    /// 用于**中断 / 取消**路径：该路径必须仍向调用方返回 `Err`（`Result<StructuralCommit, _>`
-    /// 无法回传归档行），若改用 [`Self::commit_current_turn_to`] 会「前缀被移出但归档行丢失」
-    /// 造成数据丢失；此处只做安全追加，`canonical` 的既有内容逐字保留。
+    /// 用于**中断 / 取消 / 预算暂停**路径：该路径必须仍向调用方返回 `Err`
+    /// （`Result<StructuralCommit, _>` 无法回传归档行），若改用 [`Self::commit_current_turn_to`]
+    /// 会「前缀被移出但归档行丢失」造成数据丢失；此处只做安全追加，`canonical` 的既有内容逐字保留。
     pub fn append_current_turn_to(&self, canonical: &mut Vec<Message>) -> usize {
-        let Some(view_anchor) = self
-            .messages
-            .iter()
-            .rposition(user_message_counts_for_branch_truncation)
-        else {
-            return 0;
-        };
-        let additions: Vec<Message> = self.messages[view_anchor.saturating_add(1)..]
+        let boundary = self.turn_added_boundary();
+        let additions: Vec<Message> = self.messages[boundary..]
             .iter()
             .filter(|message| {
                 crate::cm_agent::context_timeline::is_context_window_timeline_marker(message)
@@ -313,6 +333,8 @@ impl ModelContextView {
             })
             .cloned()
             .collect();
+        // 幂等守卫：同一条工具调用不会因边界算错而被追加第二遍。
+        let additions = drop_already_committed_tool_messages(canonical.as_slice(), additions);
         if additions.is_empty() {
             return 0;
         }
@@ -356,6 +378,75 @@ fn last_summary_message(messages: &[Message]) -> Option<&Message> {
     })
 }
 
+/// 压缩后把「本轮新增起点」从压缩前的视图坐标映射到压缩后的视图坐标：
+/// 压缩只改动新增段**之前**的区域 ⇒ 净条数差即位移。
+///
+/// **越界即契约被破坏**（例如压缩吃到了本轮新增段——删组 `min_groups` / 摘要 tail 的守卫被改坏）。
+/// 这时**不**把边界降到 `0`：`0` 的含义是「整段历史都是本轮新增」，正是
+/// `conv-autonomy-e2e-*` 重放故障（同一 `tool_call` id ×4）的形态；退到「本轮没有新增」
+/// （clamp 到压缩后长度）最多是少写回，不会重复写。
+#[must_use]
+pub fn shift_turn_added_start(start: usize, len_before: usize, len_after: usize) -> usize {
+    let shifted = start as isize + (len_after as isize - len_before as isize);
+    if shifted < 0 || shifted > len_after as isize {
+        log::warn!(
+            target: "crabmate::model_context_view",
+            "turn_added_start 平移越界（压缩吃到了本轮新增段？）start={} len_before={} len_after={}",
+            start,
+            len_before,
+            len_after
+        );
+        return len_after;
+    }
+    shifted as usize
+}
+
+/// 消息的「工具身份」：`tool` 消息的 `tool_call_id`，以及 assistant `tool_calls[].id`。
+///
+/// 只有带 id 的消息才有可判定的身份——正文 / 注入条内容相同是合法的，**不能**按内容去重。
+fn tool_identity_ids(message: &Message) -> Vec<String> {
+    let mut ids = Vec::new();
+    if message.role == "tool"
+        && let Some(id) = message.tool_call_id.as_deref()
+        && !id.is_empty()
+    {
+        ids.push(id.to_string());
+    }
+    if let Some(calls) = message.tool_calls.as_ref() {
+        ids.extend(
+            calls
+                .iter()
+                .filter(|call| !call.id.is_empty())
+                .map(|call| call.id.clone()),
+        );
+    }
+    ids
+}
+
+/// 写回 canonical 前的**幂等守卫**（LangGraph `add_messages`「同 id 的消息是更新而不是再追加」
+/// 的同款精神，这里只丢弃、不改写）：`additions` 中工具身份已出现在 `canonical`（或本批已保留者）
+/// 的 assistant / `tool` 消息直接丢弃。
+///
+/// 这是 `turn_added_start` 之外的第二道保险：边界一旦算错（如将来又出现「无新真实 user 发言」
+/// 的新回合类型），同一条工具调用不会再被写第二遍。
+fn drop_already_committed_tool_messages(
+    canonical: &[Message],
+    additions: Vec<Message>,
+) -> Vec<Message> {
+    let mut seen: std::collections::HashSet<String> =
+        canonical.iter().flat_map(tool_identity_ids).collect();
+    let mut kept = Vec::with_capacity(additions.len());
+    for message in additions {
+        let ids = tool_identity_ids(&message);
+        if ids.iter().any(|id| seen.contains(id)) {
+            continue;
+        }
+        seen.extend(ids);
+        kept.push(message);
+    }
+    kept
+}
+
 /// 回收多余的 artifact 旁注：只保留最后 1 条，其余按序返回（见 §3.9）。
 fn enforce_single_artifact(messages: &mut Vec<Message>) -> Vec<Message> {
     let indices: Vec<usize> = messages
@@ -381,311 +472,4 @@ fn enforce_single_artifact(messages: &mut Vec<Message>) -> Vec<Message> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 摘要与删组同时发生时，被删组区间必须落在摘要折叠区间**之后**。
-    ///
-    /// 摘要把中间段折叠成一条注入行后，视图只剩「摘要 + 尾部」，删组删的是尾部旧组；
-    /// 若仍从 prefix 头部取最旧 N 组，区间会与摘要区间重叠，回放拼出错位原文。
-    #[test]
-    fn summary_plus_group_removal_binds_ranges_after_summary() {
-        let mut canonical = vec![Message::system_only("system")];
-        for turn in 0..3 {
-            canonical.push(Message::user_only(format!("u{turn}")));
-            canonical.push(Message::assistant_only(format!("a{turn}")));
-        }
-        let prefix_len = canonical.len(); // system + 3 组 = 7 条
-        let mut artifact = ModelContextArtifact::capture(
-            1,
-            prefix_len,
-            &canonical,
-            ContextCompactionReport {
-                removed_turn_groups: 1,
-                ..ContextCompactionReport::default()
-            },
-            Some(4), // 摘要保留尾部 u1,a1,u2,a2
-        );
-        artifact.bind_canonical_ranges(&canonical);
-
-        let summary_range = artifact.summarized_canonical_range.expect("summary range");
-        assert_eq!(summary_range, CanonicalMessageRange { start: 1, end: 3 });
-        assert_eq!(
-            artifact.removed_turn_group_ranges,
-            vec![CanonicalMessageRange { start: 3, end: 5 }],
-            "被删组须从摘要折叠点之后开始，不能落在 prefix 头部"
-        );
-    }
-
-    #[test]
-    fn view_compaction_archives_removed_prefix_and_keeps_canonical_tail() {
-        let mut canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("old user"),
-            Message::assistant_only("old answer"),
-            Message::user_only("current user"),
-        ];
-        let original = canonical.clone();
-        let mut view = ModelContextView::derive(&canonical);
-        view.messages_mut().drain(1..3);
-        view.messages_mut()
-            .push(Message::assistant_only("current answer"));
-
-        assert_eq!(canonical, original);
-        let commit = view.commit_current_turn_to(&mut canonical);
-        assert_eq!(commit.appended, 1);
-        assert!(!commit.prefix_summarized);
-        assert_eq!(commit.archived_prefix, original[1..3].to_vec());
-        assert_eq!(commit.range_start, 1);
-        assert_eq!(commit.range_end, 3);
-        // 被移出的原文前缀内容仍在归档候选里，可从 canonical 之外无损取回。
-        assert!(commit.archived_prefix.iter().any(|message| {
-            crate::types::message_content_as_str(&message.content) == Some("old answer")
-        }));
-    }
-
-    #[test]
-    fn artifact_roundtrips_as_hidden_system_marker() {
-        let artifact = ModelContextArtifact::capture(
-            1,
-            4,
-            &[Message::user_context_summary_injection("summary")],
-            ContextCompactionReport::default(),
-            Some(2),
-        );
-        let marker = artifact.clone().into_marker().expect("serialize artifact");
-        assert_eq!(
-            marker.name.as_deref(),
-            Some(CRABMATE_MODEL_CONTEXT_ARTIFACT_NAME)
-        );
-        let raw = crate::types::message_content_as_str(&marker.content).expect("marker text");
-        let decoded: ModelContextArtifact = serde_json::from_str(raw).expect("decode artifact");
-        assert_eq!(decoded, artifact);
-    }
-
-    #[test]
-    fn artifact_replays_removed_canonical_turn_group() {
-        let canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("old user"),
-            Message::assistant_only("old answer"),
-            Message::user_only("current user"),
-        ];
-        let report = ContextCompactionReport {
-            removed_turn_groups: 1,
-            removed_messages: 2,
-            ..Default::default()
-        };
-        let mut artifact =
-            ModelContextArtifact::capture(1, canonical.len(), &canonical[3..], report, None);
-        artifact.bind_canonical_ranges(&canonical);
-        let replay = artifact.replay_removed_messages(&canonical);
-        assert_eq!(replay, canonical[1..3]);
-    }
-
-    #[test]
-    fn artifact_current_turn_omits_ephemeral_server_injections() {
-        let mut memory = Message::user_only("private memory");
-        memory.name = Some(crate::types::CRABMATE_LONG_TERM_MEMORY_NAME.to_string());
-        let messages = vec![
-            Message::user_only("current"),
-            memory,
-            Message::assistant_only("answer"),
-        ];
-        let artifact = ModelContextArtifact::capture(
-            1,
-            1,
-            &messages,
-            ContextCompactionReport::default(),
-            None,
-        );
-        assert_eq!(artifact.current_turn_messages.len(), 2);
-        assert!(
-            artifact
-                .current_turn_messages
-                .iter()
-                .all(|message| !crate::types::is_server_injected_user_message(message))
-        );
-    }
-
-    #[test]
-    fn commit_does_not_duplicate_parked_sidecars_from_old_turns() {
-        let old_timeline = Message {
-            role: "system".to_string(),
-            content: Some(MessageContent::Text(
-                r#"{"kind":"context_trim","title":"old"}"#.to_string(),
-            )),
-            reasoning_content: None,
-            reasoning_details: None,
-            tool_calls: None,
-            name: Some("crabmate_timeline".to_string()),
-            tool_call_id: None,
-        };
-        let mut canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("old"),
-            old_timeline.clone(),
-            Message::assistant_only("old answer"),
-            Message::user_only("current"),
-        ];
-        let mut view = ModelContextView::derive(&canonical);
-        view.messages_mut()
-            .retain(|message| message != &old_timeline);
-        view.messages_mut()
-            .push(Message::assistant_only("new answer"));
-        view.messages_mut().push(old_timeline.clone());
-
-        assert_eq!(view.commit_current_turn_to(&mut canonical).appended, 2);
-        assert_eq!(
-            canonical
-                .iter()
-                .filter(|message| *message == &old_timeline)
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn append_current_turn_to_adds_new_messages_and_keeps_prefix_verbatim() {
-        let canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("old user"),
-            Message::assistant_only("old answer"),
-            Message::user_only("current user"),
-        ];
-        let mut view = ModelContextView::derive(&canonical);
-        // 视图中压缩掉旧前缀 —— 仅追加路径**不得**回写这个结构变化（否则前缀被移出却无归档行）。
-        view.messages_mut().drain(1..3);
-        view.messages_mut()
-            .push(Message::assistant_only("partial answer"));
-
-        let mut target = canonical.clone();
-        let appended = view.append_current_turn_to(&mut target);
-
-        assert_eq!(appended, 1);
-        assert_eq!(&target[..canonical.len()], canonical.as_slice());
-        assert_eq!(
-            crate::types::message_content_as_str(&target.last().unwrap().content),
-            Some("partial answer")
-        );
-    }
-
-    #[test]
-    fn append_current_turn_to_returns_zero_without_anchor_or_additions() {
-        let mut empty: Vec<Message> = Vec::new();
-        assert_eq!(
-            ModelContextView::derive(&[Message::system_only("system")])
-                .append_current_turn_to(&mut empty),
-            0
-        );
-        assert!(empty.is_empty());
-
-        let canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("current user"),
-        ];
-        let mut target = canonical.clone();
-        assert_eq!(
-            ModelContextView::derive(&canonical).append_current_turn_to(&mut target),
-            0
-        );
-        assert_eq!(target, canonical);
-    }
-
-    #[test]
-    fn commit_replaces_prefix_with_summary_and_archives_original_prefix() {
-        let mut canonical = vec![
-            Message::system_only("system"),
-            Message::user_only("old user"),
-            Message::assistant_only("old answer"),
-            Message::user_only("current user"),
-        ];
-        let original = canonical.clone();
-        let mut view = ModelContextView::derive(&canonical);
-        view.messages_mut().drain(1..3);
-        view.messages_mut()
-            .insert(1, Message::user_context_summary_injection("summary"));
-        view.messages_mut()
-            .push(Message::assistant_only("current answer"));
-
-        let commit = view.commit_current_turn_to(&mut canonical);
-        assert!(commit.prefix_summarized);
-        assert_eq!(commit.appended, 1);
-        assert_eq!(commit.archived_prefix, original[1..3].to_vec());
-        assert_eq!(canonical.len(), 4);
-        assert_eq!(canonical[0], original[0]);
-        assert_eq!(
-            canonical[1].name.as_deref(),
-            Some(CRABMATE_CONTEXT_SUMMARY_NAME)
-        );
-        assert_eq!(canonical[2], original[3]);
-    }
-
-    #[test]
-    fn commit_does_not_archive_stale_summary_injection_as_original_prefix() {
-        // canonical 已含一条旧基线摘要；新摘要替换它时，旧摘要注入条**不得**混入归档候选
-        // （归档恒为原文前缀，见 §3.8；否则 re-expand 会出现「旧摘要 + 原文」重复）。
-        let old_summary = Message::user_context_summary_injection("old summary");
-        let mut canonical = vec![
-            Message::system_only("system"),
-            old_summary.clone(),
-            Message::user_only("u0"),
-            Message::assistant_only("a0"),
-            Message::user_only("u1"),
-        ];
-        let original = canonical.clone();
-        let mut view = ModelContextView::derive(&canonical);
-        view.messages_mut().drain(1..4);
-        view.messages_mut()
-            .insert(1, Message::user_context_summary_injection("new summary"));
-        view.messages_mut().push(Message::assistant_only("a1"));
-
-        let commit = view.commit_current_turn_to(&mut canonical);
-        assert!(commit.prefix_summarized);
-        assert_eq!(commit.archived_prefix, original[2..4].to_vec());
-        assert!(
-            commit
-                .archived_prefix
-                .iter()
-                .all(|message| !crate::types::is_context_summary_injection(message))
-        );
-        assert_eq!(commit.range_start, 2);
-        assert_eq!(commit.range_end, 4);
-        assert_eq!(canonical.len(), 4);
-        assert_eq!(
-            canonical[1].name.as_deref(),
-            Some(CRABMATE_CONTEXT_SUMMARY_NAME)
-        );
-    }
-
-    #[test]
-    fn commit_recycles_old_context_artifacts_beyond_single_canonical_marker() {
-        let artifact_a =
-            ModelContextArtifact::capture(1, 0, &[], ContextCompactionReport::default(), None)
-                .into_marker()
-                .expect("marker a");
-        let artifact_b =
-            ModelContextArtifact::capture(2, 0, &[], ContextCompactionReport::default(), None)
-                .into_marker()
-                .expect("marker b");
-        let mut canonical = vec![
-            Message::system_only("system"),
-            artifact_a.clone(),
-            artifact_b.clone(),
-            Message::user_only("current user"),
-        ];
-        let mut view = ModelContextView::derive(&canonical);
-        view.messages_mut()
-            .push(Message::assistant_only("current answer"));
-
-        let commit = view.commit_current_turn_to(&mut canonical);
-        assert_eq!(commit.archived_artifacts, vec![artifact_a]);
-        assert_eq!(
-            canonical
-                .iter()
-                .filter(|message| crate::types::is_model_context_artifact_marker(message))
-                .count(),
-            1
-        );
-    }
-}
+mod tests;
