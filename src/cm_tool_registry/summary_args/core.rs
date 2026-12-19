@@ -25,15 +25,11 @@ impl ToolArgsSummary for super::super::param_types::CodebaseSemanticSearchArgs {
         if q.is_empty() {
             return Some("semantic code search".to_string());
         }
-        let mut s: String = q.chars().take(48).collect();
-        if q.chars().count() > 48 {
-            s.push('…');
-        }
         let mode = retrieve_mode
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .unwrap_or("hybrid");
-        Some(format!("code search [{mode}]: {s}"))
+        Some(format!("code search [{mode}]: {q}"))
     }
 }
 
@@ -272,7 +268,7 @@ mod codebase_semantic_search_summary_tests {
     }
 
     #[test]
-    fn query_line_truncates_and_shows_mode() {
+    fn query_line_shows_mode_and_keeps_the_whole_text() {
         assert_eq!(
             line(json!({"query": "  how does auth work  "})).as_deref(),
             Some("code search [hybrid]: how does auth work")
@@ -281,10 +277,11 @@ mod codebase_semantic_search_summary_tests {
             line(json!({"query": "q", "retrieve_mode": " fts "})).as_deref(),
             Some("code search [fts]: q")
         );
-        // 48 字符上限，超出补省略号。
+        // 不再按 48 字符截断：按宽度的截断与省略号归 Client 显示层（server 只封顶
+        // `TOOL_SUMMARY_MAX_CHARS`，见 `summary_args::fold_and_cap_summary_line`）。
         let long = "a".repeat(50);
         let got = line(json!({"query": long})).unwrap();
-        assert_eq!(got, format!("code search [hybrid]: {}…", "a".repeat(48)));
+        assert_eq!(got, format!("code search [hybrid]: {}", "a".repeat(50)));
     }
 
     #[test]

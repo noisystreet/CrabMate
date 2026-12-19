@@ -109,15 +109,9 @@ impl ToolArgsSummary for super::super::param_types::BackgroundJobCancelArgs {
     }
 }
 
-/// 摘要里的「前 N 字符 + …」截断。原先 `gh issue create` / `gh api` / `gh pr` /
-/// `search_replace` 各写一遍同样的逻辑，迁移时收敛到这里。
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() > max {
-        format!("{}…", s.chars().take(max).collect::<String>())
-    } else {
-        s.to_string()
-    }
-}
+// 摘要里**不再有**按字符数的截断：完整一行由 `fold_and_cap_summary_line` 统一折叠/封顶，
+// 按界面宽度的截断与省略号属 Client 显示层（见 `summary_args::TOOL_SUMMARY_MAX_CHARS`）。
+
 impl ToolArgsSummary for super::super::param_types::ReadBinaryMetaArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         Some(format!("binary metadata: {}", arg_str(args, "path")?))
@@ -172,9 +166,8 @@ impl ToolArgsSummary for super::super::param_types::GhIssueCreateArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
         let title = arg_str(args, "title")?;
         Some(format!(
-            "gh issue create{}: {}",
+            "gh issue create{}: {title}",
             gh_repo_suffix(arg_str(args, "repo")),
-            truncate_chars(title, 40)
         ))
     }
 }
@@ -188,7 +181,7 @@ impl ToolArgsSummary for super::super::param_types::GhApiArgs {
             .unwrap_or("GET")
             .trim()
             .to_ascii_uppercase();
-        Some(format!("gh api {method} {}", truncate_chars(path, 40)))
+        Some(format!("gh api {method} {path}"))
     }
 }
 
@@ -196,18 +189,34 @@ impl ToolArgsSummary for super::super::param_types::GhApiArgs {
 
 impl ToolArgsSummary for super::super::param_types::RunCommandArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
-        // `command` 既可能是字符串也可能是数组（模型两种都发），所以不走 `arg_str`，
-        // 直接看原始 JSON；数组会被拼成一整条命令行。
-        let mut tokens = command_display_tokens(args.get("command")?);
-        if tokens.is_empty() {
-            return None;
-        }
-        let no_args = serde_json::Value::Null;
-        tokens.extend(run_command_arg_display_tokens(
-            args.get("args").unwrap_or(&no_args),
-        ));
-        Some(tokens.join(" "))
+        command_args_line(args).or_else(|| script_line(args))
     }
+}
+
+/// `command` + `args` 形态的一行。
+///
+/// `command` 既可能是字符串也可能是数组（模型两种都发），所以不走 `arg_str`，直接看原始
+/// JSON；数组会被拼成一整条命令行。
+fn command_args_line(args: &serde_json::Value) -> Option<String> {
+    let mut tokens = command_display_tokens(args.get("command")?);
+    if tokens.is_empty() {
+        return None;
+    }
+    let no_args = serde_json::Value::Null;
+    tokens.extend(run_command_arg_display_tokens(
+        args.get("args").unwrap_or(&no_args),
+    ));
+    Some(tokens.join(" "))
+}
+
+/// `script` 形态的一行（与 `command`/`args` 互斥，见 `RunCommandArgs::script`）。
+///
+/// 此前**不读** `script`：凡是用一行脚本写的组合命令（`cd … && … | head`，本仓模型最常用
+/// 的写法）摘要恒为 `None` → SSE 省略 `summary` 键、信封兜底 `tool: run_command`，
+/// 会话库里 112/165 次 `run_command` 调用落在这一形态。多行脚本的换行由出口
+/// `fold_and_cap_summary_line` 折叠，这里不做处理。
+fn script_line(args: &serde_json::Value) -> Option<String> {
+    arg_str(args, "script").map(str::to_string)
 }
 
 impl ToolArgsSummary for super::super::param_types::TerminalSessionArgs {
@@ -325,9 +334,9 @@ impl ToolArgsSummary for super::super::param_types::BackgroundJobWaitArgs {
 
 impl ToolArgsSummary for super::super::param_types::SearchInFilesEnhancedArgs {
     fn summary_line(args: &serde_json::Value) -> Option<String> {
-        let pat = truncate_chars(arg_str(args, "pattern")?, 40);
+        let pat = arg_str(args, "pattern")?;
         Some(match arg_str(args, "path") {
-            Some(p) => format!("search in files: {pat} @ {}", truncate_chars(p, 28)),
+            Some(p) => format!("search in files: {pat} @ {p}"),
             None => format!("search in files: {pat}"),
         })
     }
@@ -338,14 +347,11 @@ impl ToolArgsSummary for super::super::param_types::SearchReplaceArgs {
         let path = arg_str(args, "path")?;
         // 读的是**原始 JSON**（不是 typed struct），所以新名与旧别名都要认：只读 `search`
         // 会让以 `old_text` 调用的摘要静默变成 None（Chat 面板少一行，无任何提示）。
-        let short = truncate_chars(
-            arg_str_any(
-                args,
-                super::super::param_types::SEARCH_REPLACE_OLD_TEXT_KEY,
-                super::super::param_types::SEARCH_REPLACE_OLD_TEXT_ALIASES,
-            )?,
-            30,
-        );
+        let short = arg_str_any(
+            args,
+            super::super::param_types::SEARCH_REPLACE_OLD_TEXT_KEY,
+            super::super::param_types::SEARCH_REPLACE_OLD_TEXT_ALIASES,
+        )?;
         // `max_replacements` / `replace_all` 的三种组合在摘要里必须可区分：默认是「唯一匹配
         // 守卫」，`(all)` 才是全量替换，`(first N)` 是显式限量。混成一句等于把「改多了」藏起来。
         let scope = match (

@@ -56,17 +56,14 @@ fn gh_pr_action_suffix(
     }
 }
 
-/// 标题只取前 40 个字符、超出补省略号；空标题（多数 action 没这个字段）不追加。
+/// 标题整段拼上（不再截 40 字符）：按宽度的截断归 Client 显示层。
+/// 空标题（多数 action 没这个字段）不追加。
 fn gh_pr_title_suffix(title: Option<&str>) -> String {
     let t = title.unwrap_or("").trim();
     if t.is_empty() {
         return String::new();
     }
-    let mut head: String = t.chars().take(40).collect();
-    if t.chars().count() > 40 {
-        head.push('\u{2026}');
-    }
-    format!(": {head}")
+    format!(": {t}")
 }
 
 /// `gh_run` 的摘要行：`action` 与 `run_id` 都必填（旧结构体两者都没有 `#[serde(default)]`）。
@@ -134,9 +131,9 @@ mod gh_pr_summary_tests {
         );
     }
 
-    /// 标题取前 40 字符并补省略号；`number: 0` 不显示 `#0`。
+    /// 标题整段保留（不再截 40 字符）；`number: 0` 不显示 `#0`。
     #[test]
-    fn title_truncates_and_zero_number_is_hidden() {
+    fn title_is_kept_whole_and_zero_number_is_hidden() {
         let title = "一".repeat(45);
         let got = GhPrArgs::summary_line(&json!({
             "action": "create",
@@ -144,7 +141,7 @@ mod gh_pr_summary_tests {
             "title": title
         }))
         .unwrap();
-        assert_eq!(got, format!("gh pr create: {}\u{2026}", "一".repeat(40)));
+        assert_eq!(got, format!("gh pr create: {}", "一".repeat(45)));
         assert_eq!(
             GhPrArgs::summary_line(&json!({"action": "checks", "title": "  "})).as_deref(),
             Some("gh pr checks")

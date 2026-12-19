@@ -190,6 +190,12 @@ mod registry_golden_tests {
             tool_names::RUN_COMMAND,
             r#"{"command":"cargo","args":["check"]}"#,
         ),
+        // `script` 形态（与 `command`/`args` 互斥）：此前摘要只读 `command`，这类调用恒为
+        // `None`（SSE 省略 `summary` 键、卡片上只剩前缀）。样本钉住它必须出摘要。
+        (
+            tool_names::RUN_COMMAND,
+            r#"{"script":"cd /repo && grep -rn x src | head -20"}"#,
+        ),
         (tool_names::LIST_TREE, r#"{"path":"src","max_depth":2}"#),
         // `structured` 的摘要有 4 个分支（validate / query / diff / patch），
         // 按 schema 生成的单条样本只能命中其中一个，所以逐个分支各钉一条。

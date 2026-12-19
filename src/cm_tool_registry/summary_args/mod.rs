@@ -116,6 +116,132 @@ pub(super) fn arg_str_default<'a>(args: &'a serde_json::Value, key: &str) -> Opt
     }
 }
 
+// ── 摘要出口：单行化 → 脱敏 → 安全上限 ──────────────────────────────────────
+
+/// 摘要行的字符上限（Unicode 标量）。
+///
+/// Server 只负责「语义完整的一行」，**不按界面宽度截断**：截断与省略号是 Client 显示层的
+/// 职责（`crabmate-client-api::tool_display::LINE_MAX_CHARS` /
+/// `crabmate-tool-card::COMPACT_MAX_CHARS`）。这里只是防畸形的安全上限——一条命令、一个长
+/// query 都够放，超了才截尾加 `…`。
+pub(crate) const TOOL_SUMMARY_MAX_CHARS: usize = 1024;
+
+/// 摘要出口的统一收尾：折叠空白为单行 + 超上限截尾。
+///
+/// 这两件事此前由各工具自己干（7 处各自 `truncate_chars(…, 40)`）：截掉的都是信息量最大的
+/// 尾部，而 `script` 这类多行入参还会把换行带进 SSE 的一行摘要。收在一处后，各工具的
+/// `summary_line` 只需要给出**完整**的一行。
+///
+/// **脱敏不在这里**：本模块是零 `crate::` 依赖的注册面（`scripts/check-crate-deps.sh`），
+/// `redact_secrets_in_line` 由调用方 `cm_tools::tools::assembly` 施加（先脱敏、再收尾）。
+pub(crate) fn fold_and_cap_summary_line(line: String) -> Option<String> {
+    let folded = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if folded.is_empty() {
+        return None;
+    }
+    let count = folded.chars().count();
+    if count <= TOOL_SUMMARY_MAX_CHARS {
+        return Some(folded);
+    }
+    let mut out: String = folded.chars().take(TOOL_SUMMARY_MAX_CHARS - 1).collect();
+    out.push('…');
+    Some(out)
+}
+
+// ── 通用参数摘要（兜底）───────────────────────────────────────────────────
+
+/// 语义槽：**与 Client `crabmate-client-api::tool_display` 同一套、同一优先级**。
+///
+/// 两边不一致会让同一次调用在实时（SSE）与水合（历史回放）两条路上给出不同的一行。
+const SHELL_SLOT_KEYS: [&str; 3] = ["command", "cmd", "script"];
+const VALUE_SLOT_KEYS: [&[&str]; 4] = [
+    &["path", "paths", "file", "target", "root"],
+    &["pattern", "query", "regex", "symbol"],
+    &["url", "endpoint"],
+    &["id", "name", "session_id", "action"],
+];
+
+/// 通用参数摘要：具体工具的 `summary_line` 推不出来时，按语义槽从 args 取**真实**内容。
+///
+/// 为什么要有：每个工具手写 `summary_line`，**漏读一个字段就返回 `None`**——
+/// `run_command` 漏 `script` 就是这样（本仓会话库里 112/165 次调用没有摘要，卡片上只剩前缀）。
+/// 有兜底后，同类漏读最坏也只是少一点信息，而不是整行消失。
+///
+/// 产出的是真实参数（`path=src/lib.rs`），**不是** `tool: <name>` 那种占位文案——后者被
+/// #1604 明令禁止下发（看着像真文案，消费方分不清「信号缺失」与「真实值」）。
+pub(crate) fn generic_arg_line(args: &serde_json::Value) -> Option<String> {
+    shell_slot_line(args)
+        .or_else(|| value_slot_line(args))
+        .or_else(|| generic_pair_line(args))
+}
+
+/// shell 槽裸出（一行命令不加 `command=` 前缀，与 `summarize_tool_call` 的既有文案一致）。
+fn shell_slot_line(args: &serde_json::Value) -> Option<String> {
+    SHELL_SLOT_KEYS
+        .iter()
+        .find_map(|key| slot_value_text(args.get(*key)))
+}
+
+/// 其余槽按 `key=value` 渲染；`key` 用槽里**实际命中**的那个（`root=…` 而不是 `path=…`）。
+fn value_slot_line(args: &serde_json::Value) -> Option<String> {
+    VALUE_SLOT_KEYS.iter().find_map(|keys| {
+        keys.iter()
+            .find_map(|key| slot_value_text(args.get(*key)).map(|v| format!("{key}={v}")))
+    })
+}
+
+/// 未知参数（如 MCP 工具）：取前两组 `key=value`，让新工具也有可读的一行。
+///
+/// 顺序按**槽位优先级**（`SHELL_SLOT_KEYS` → `VALUE_SLOT_KEYS` 的键序）取前两个命中的键，
+/// 而不是 `serde_json::Map` 的字典序——后者会让 `{"path":…,"pattern":…}` 先出 `path`，
+/// 与「槽位优先级」这套兜底的设计意图相反。
+fn generic_pair_line(args: &serde_json::Value) -> Option<String> {
+    let obj = args.as_object()?;
+    let mut parts: Vec<String> = Vec::new();
+    for key in SHELL_SLOT_KEYS
+        .iter()
+        .copied()
+        .chain(VALUE_SLOT_KEYS.iter().flat_map(|keys| keys.iter().copied()))
+    {
+        if parts.len() >= 2 {
+            break;
+        }
+        if let Some(v) = obj.get(key).and_then(|v| slot_value_text(Some(v))) {
+            parts.push(format!("{key}={v}"));
+        }
+    }
+    // 槽位都没命中时退回字典序前两组（MCP 这类未知参数）。
+    if parts.is_empty() {
+        parts = obj
+            .iter()
+            .filter_map(|(k, v)| slot_value_text(Some(v)).map(|t| format!("{k}={t}")))
+            .take(2)
+            .collect();
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// 单个参数值的展示文本：标量原样、数组摊平空格拼接、对象不展开（`None`）。
+fn slot_value_text(v: Option<&serde_json::Value>) -> Option<String> {
+    match v? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_string())
+        }
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Bool(b) => Some(b.to_string()),
+        serde_json::Value::Array(items) => {
+            let parts: Vec<String> = items
+                .iter()
+                .filter_map(|item| slot_value_text(Some(item)))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(" "))
+        }
+        serde_json::Value::Object(_) => None,
+    }
+}
+
 // 各工具族的摘要实现（#1510 后清理：原为 6 个 `fragment_*.rs` 经 `include!` 拼进本模块的
 // 同一作用域，属「假模块」——rust-analyzer 看不到边界、`tests` 名不能复用只能加前缀。
 // 现改为真子模块，各自 `use super::{…}` 显式依赖 helper 与 trait。

@@ -192,6 +192,35 @@ pub fn redact_secrets_in_json_str(s: &str) -> String {
     t
 }
 
+/// 对**一行纯文本**（如工具摘要行）做同一组启发式脱敏：`sk-…`、`Bearer …`、`export VAR=…`、
+/// URL 查询串里的 `?token=` / `&key=`。
+///
+/// 与 [`redact_secrets_in_json_str`] 的区别只有两点：不做 JSON 键名匹配、**不截断**（上限由调用方决定）。
+/// 工具摘要会随 SSE 下发并写入会话库，所以「把 `script` 全文放进摘要」这类改动必须过这一层
+/// （启发式，非保证；见 `AGENTS.md` §4.5）。
+///
+/// `export VAR=…` 这一组不能漏：`script` 形态最常见的写法就是 `export API_KEY=… && …`，
+/// 而它此前只在 [`mcp_command_line_for_log`] 里被脱敏。
+pub fn redact_secrets_in_line(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    let mut t = s.to_string();
+    t = RE_EXPORT_ASSIGN
+        .replace_all(&t, |caps: &regex::Captures<'_>| {
+            format!("export {}=<redacted>", &caps[1])
+        })
+        .to_string();
+    t = RE_SK_API_LIKE.replace_all(&t, "sk-<redacted>").to_string();
+    t = RE_BEARER.replace_all(&t, "Bearer <redacted>").to_string();
+    t = RE_URL_QUERY_SECRET
+        .replace_all(&t, |caps: &regex::Captures<'_>| {
+            format!("{}{}=<redacted>", &caps[1], &caps[2])
+        })
+        .to_string();
+    t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +289,33 @@ mod tests {
         let r = redact_secrets_in_json_str(raw);
         assert!(!r.contains("sec"), "{r}");
         assert!(r.contains("api_key") && r.contains("u"));
+    }
+
+    /// 摘要行（纯文本，非 JSON）的四组脱敏都要生效——`export VAR=…` 是 `script` 形态最常见的
+    /// 写法，漏了它等于把 `export API_KEY=…` 原样下发到 SSE 与会话库。
+    #[test]
+    fn redact_secrets_in_line_masks_all_four_groups() {
+        let line = "export API_KEY=secret123 && curl -H \"Authorization: Bearer abcdefgh12345678\" \
+                    https://x?a=1&token=tok123456 && echo sk-abcdefghijklmnop";
+        let r = redact_secrets_in_line(line);
+        assert!(r.contains("export API_KEY=<redacted>"), "{r}");
+        assert!(r.contains("Bearer <redacted>"), "{r}");
+        assert!(r.contains("token=<redacted>"), "{r}");
+        assert!(r.contains("sk-<redacted>"), "{r}");
+        for leaked in [
+            "secret123",
+            "abcdefgh12345678",
+            "tok123456",
+            "sk-abcdefghijklmnop",
+        ] {
+            assert!(!r.contains(leaked), "泄漏 {leaked}: {r}");
+        }
+    }
+
+    /// 空串与无密钥文本原样返回（不引入多余改动）。
+    #[test]
+    fn redact_secrets_in_line_leaves_plain_text_alone() {
+        assert_eq!(redact_secrets_in_line(""), "");
+        assert_eq!(redact_secrets_in_line("cd /repo && ls"), "cd /repo && ls");
     }
 }
