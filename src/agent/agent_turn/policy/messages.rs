@@ -24,23 +24,26 @@ pub fn push_assistant_merging_trailing_empty_placeholder(
     messages.push(msg);
 }
 
-pub fn insert_separator_after_last_user_for_turn(messages: &mut Vec<Message>) {
-    let Some(user_idx) = messages
+/// 在「最后一个真实 user」之后插入本轮 UI 分隔线（已有则不动）。
+///
+/// 返回**插入位置**（`None` = 未插入）。调用方要靠它维护「本轮新增起点」边界：插在历史中间
+/// （续跑等「最后真实 user 不在尾部」的 seed）会把边界之后的消息整体后移一位，插在尾部不会。
+pub fn insert_separator_after_last_user_for_turn(messages: &mut Vec<Message>) -> Option<usize> {
+    let user_idx = messages
         .iter()
-        .rposition(|m| m.role == "user" && !crate::cm_types::is_server_injected_user_message(m))
-    else {
-        return;
-    };
+        .rposition(|m| m.role == "user" && !crate::cm_types::is_server_injected_user_message(m))?;
     if messages.get(user_idx + 1).is_some_and(is_chat_ui_separator) {
-        return;
+        return None;
     }
     let sep = Message::chat_ui_separator(true);
     match messages.get(user_idx + 1) {
         Some(m) if m.role == "assistant" => {
             messages.insert(user_idx + 1, sep);
+            Some(user_idx + 1)
         }
         _ => {
             messages.push(sep);
+            Some(messages.len().saturating_sub(1))
         }
     }
 }

@@ -267,11 +267,16 @@ async fn outer_loop_prepare_planner_context(
             .push_message(Message::system_execution_constraint_hint(hint));
     }
     if let Some(ref ltm) = p.ctx.attach.long_term_memory {
+        // 长期记忆注入 `retain` 旧条后**插在历史开头**（边界之前）：这一步也要平移边界，
+        // 否则默认配置（`long_term_memory_enabled = true`）下边界每回合落后 1 → 写回时把
+        // seed 的最后一条当新增再写一遍。
+        let len_before = p.turn.messages().len();
         ltm.prepare_messages(
             p.ctx.core.cfg.as_ref(),
             p.ctx.attach.long_term_memory_scope_id.as_deref(),
             p.turn.messages_buffer_mut(),
         );
+        p.turn.shift_turn_added_start_after_compaction(len_before);
     }
     let planner_tools = build_planner_round_tools(p);
     p.prepare_turn_messages_for_model(planner_tools.as_slice(), Some(per_coord))

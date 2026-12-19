@@ -216,6 +216,13 @@ pub(crate) struct RunLoopTurnState<'a> {
     pub(crate) messages_buf: &'a mut Vec<Message>,
     /// 单调递增：任意消息缓冲变异或一次「发往模型前」[`crate::agent::context_window::prepare_messages_for_model`] 完成后 +1（`wrapping`）。
     pub(crate) messages_revision: u64,
+    /// **本轮新增段的起点**（视图坐标）。装配时 = `messages_buf.len()`（= 规范历史长度）；
+    /// 之后只在[`Self::prepare_turn_messages_for_model`] 里按压缩的**净条数差**平移。
+    ///
+    /// 存在理由：收尾的 `commit_current_turn_to` / `append_current_turn_to` 需要「本轮新增从哪条起」。
+    /// 旧实现用「视图里最后一条真实 user 消息」倒推——续跑等**无新真实用户发言**的回合会退到本会话
+    /// 最初那条发言，把整段历史当新增重放（`conv-autonomy-e2e-*` 里同一 tool_call id 重复 4 次）。
+    pub(crate) turn_added_start: usize,
     /// 当前编排子阶段（供失败时 SSE `sub_phase` 与日志）；由 `outer_loop` / 分阶段路径在调用模型或执行工具前更新。
     pub sub_phase: AgentTurnSubPhase,
     /// Act 句执行约束与分步子代理约束（见 [`TurnPlannerHints`]）。
@@ -291,6 +298,7 @@ impl<'a> RunLoopTurnState<'a> {
     pub(crate) fn pop_message(&mut self) -> Option<Message> {
         let r = self.messages_buf.pop();
         if r.is_some() {
+            self.clamp_turn_added_start();
             self.bump_messages_revision();
         }
         r
@@ -300,6 +308,7 @@ impl<'a> RunLoopTurnState<'a> {
     pub(crate) fn truncate_messages(&mut self, len: usize) {
         if self.messages_buf.len() != len {
             self.messages_buf.truncate(len);
+            self.clamp_turn_added_start();
             self.bump_messages_revision();
         }
     }
@@ -308,8 +317,34 @@ impl<'a> RunLoopTurnState<'a> {
         let before = self.messages_buf.len();
         self.messages_buf.retain(|m| keep(m));
         if self.messages_buf.len() != before {
+            self.clamp_turn_added_start();
             self.bump_messages_revision();
         }
+    }
+
+    /// 边界不得越过缓冲末尾（尾部删除后）。
+    #[inline]
+    fn clamp_turn_added_start(&mut self) {
+        self.turn_added_start = self.turn_added_start.min(self.messages_buf.len());
+    }
+
+    /// 压缩 / 注入改写消息缓冲后按**净条数差**平移本轮新增起点。
+    ///
+    /// `prepare_messages_for_model`、长期记忆头部注入、`insert_separator…` 的改写都只动「本轮新增段
+    /// 之前」的区域（删旧前缀 / 摘要折叠中间 / 头部注入；尾部注入与同名旧条的 `retain` 成对、净 0），
+    /// 本轮新增段始终在视图尾部且逐条保留（删组「始终保留最近两组」、摘要按完整交互组边界保留尾部）。
+    /// 因此边界随「改写前后净条数差」平移即可——算式与越界守卫见
+    /// [`crate::agent::model_context_view::shift_turn_added_start`]（**越界不降到 0**，按「本轮
+    /// 无新增」处理，避免把整段历史当新增重放）。
+    ///
+    /// **例外**：`flush_context_timeline_markers` 会把 marker 从历史里**搬到尾部**（净条数差为 0
+    /// 但边界要前移），那一处按「边界之前被删几条」单独处理，不走本函数。
+    pub(crate) fn shift_turn_added_start_after_compaction(&mut self, len_before: usize) {
+        self.turn_added_start = crate::agent::model_context_view::shift_turn_added_start(
+            self.turn_added_start,
+            len_before,
+            self.messages_buf.len(),
+        );
     }
 
     pub(crate) fn push_assistant_merging_trailing_empty(&mut self, msg: Message) {
@@ -322,18 +357,32 @@ impl<'a> RunLoopTurnState<'a> {
         if markers.is_empty() {
             return;
         }
+        // `strip` 会删掉**全部** marker：位于边界之前（上一回合落盘的历史里）的那几条会让边界之后
+        // 的消息整体前移，边界必须跟着前移；边界之后（本回合）的删除不影响边界坐标，`extend` 到尾部
+        // 也不影响。这里**不能**套「净条数差」——把 marker 从历史搬到尾部净差是 0，但边界应 −k。
+        let boundary = self.turn_added_start.min(self.messages_buf.len());
+        let removed_before_boundary = self.messages_buf[..boundary]
+            .iter()
+            .filter(|m| crate::cm_agent::context_timeline::is_context_window_timeline_marker(m))
+            .count();
         crate::cm_agent::context_timeline::strip_context_window_timeline_markers(self.messages_buf);
         self.messages_buf.extend(markers);
+        self.turn_added_start = boundary.saturating_sub(removed_before_boundary);
         self.bump_messages_revision();
     }
 
     /// 本轮 user 后插入 UI 分隔线（若未插入则不变更代数）。
+    ///
+    /// 分隔线插到**边界之前**（续跑等「最后真实 user 不在尾部」且其后是 assistant 的 seed）会把
+    /// 边界之后的消息整体后移一位 → 边界 +1；插到尾部则属于本轮新增，边界不动。
     pub(crate) fn insert_separator_after_last_user_for_turn(&mut self) {
-        let n = self.messages_buf.len();
-        insert_separator_after_last_user_for_turn(self.messages_buf);
-        if self.messages_buf.len() != n {
-            self.bump_messages_revision();
+        let Some(idx) = insert_separator_after_last_user_for_turn(self.messages_buf) else {
+            return;
+        };
+        if idx < self.turn_added_start {
+            self.turn_added_start += 1;
         }
+        self.bump_messages_revision();
     }
 
     /// 首轮 P 前注入的执行约束临时 system（消费后即清空）。
@@ -400,6 +449,7 @@ impl RunLoopParams<'_> {
         let model_override = self.effective_model().map(str::to_owned);
         // `#1526` A1b：先绑定，再取 `as_str()`——`level` 是 `PermissionCaps` 上的按值字段。
         let session_permission_level = self.ctx.attach.permission.level;
+        let len_before_prepare = self.turn.messages_buf.len();
         let delta = crate::agent::context_window::prepare_messages_for_model(
             self.ctx.core.llm_backend,
             self.ctx.core.client,
@@ -424,6 +474,9 @@ impl RunLoopParams<'_> {
             },
         )
         .await?;
+        // 压缩只改动「本轮新增段之前」的区域：按净条数差平移边界（见字段 `turn_added_start`）。
+        self.turn
+            .shift_turn_added_start_after_compaction(len_before_prepare);
         let model_call_sequence = self.turn.model_context_artifacts.len().saturating_add(1);
         self.turn.model_context_artifacts.push(
             crate::agent::model_context_view::ModelContextArtifact::capture(
@@ -522,6 +575,7 @@ mod turn_planner_hints_tests {
         let mut turn = super::RunLoopTurnState {
             messages_buf: &mut storage,
             messages_revision: 0,
+            turn_added_start: 1,
             sub_phase: AgentTurnSubPhase::Planner,
             turn_planner_hints: TurnPlannerHints::default(),
             temperature_override: None,
@@ -547,5 +601,104 @@ mod turn_planner_hints_tests {
         assert_eq!(turn.messages_buffer_revision(), 2);
         turn.retain_messages(|m| m.role != "tool");
         assert_eq!(turn.messages_buffer_revision(), 2);
+    }
+}
+
+#[cfg(test)]
+mod turn_added_start_tests {
+    use super::*;
+    use crate::agent::agent_turn::errors::AgentTurnSubPhase;
+    use crate::cm_agent::context_timeline::{
+        ContextCompactionTimelineSnapshot, ContextTimelineSnapshot,
+    };
+    use crate::types::{LlmSeedOverride, Message};
+
+    fn state(buf: &mut Vec<Message>, turn_added_start: usize) -> RunLoopTurnState<'_> {
+        RunLoopTurnState {
+            messages_buf: buf,
+            messages_revision: 0,
+            turn_added_start,
+            sub_phase: AgentTurnSubPhase::Planner,
+            turn_planner_hints: TurnPlannerHints::default(),
+            temperature_override: None,
+            model_override: None,
+            use_executor_model: false,
+            executor_model_override: None,
+            executor_api_base: None,
+            executor_api_key: None,
+            seed_override: LlmSeedOverride::FromConfig,
+            turn_budget: crate::agent::turn_budget::TurnBudgetCounter::new_shared(),
+            context_timeline: Default::default(),
+            model_context_artifacts: Vec::new(),
+            provider_usage: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            paused_reason: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            paused_task_brief: None,
+        }
+    }
+
+    fn timeline_marker_stub() -> Message {
+        let mut marker =
+            Message::system_only(r#"{"kind":"context_inject","title":"stub","detail":"{}"}"#);
+        marker.name = Some("crabmate_timeline".to_string());
+        marker
+    }
+
+    /// 分隔线插在**边界之前**（续跑 seed：最后真实 user 之后是 assistant）⇒ 边界 +1。
+    #[test]
+    fn separator_inserted_before_boundary_shifts_turn_added_start() {
+        let mut buf = vec![
+            Message::system_only("system"),
+            Message::user_only("q"),
+            Message::assistant_only("a"),
+        ];
+        let mut turn = state(&mut buf, 3);
+        turn.insert_separator_after_last_user_for_turn();
+        assert_eq!(turn.messages().len(), 4);
+        assert_eq!(turn.turn_added_start, 4, "插在边界之前 ⇒ 边界跟着后移一位");
+    }
+
+    /// 分隔线 push 到尾部 ⇒ 属于本轮新增，边界不动（与旧「最后真实 user 之后」语义一致）。
+    #[test]
+    fn separator_pushed_at_tail_keeps_turn_added_start() {
+        let mut buf = vec![Message::system_only("system"), Message::user_only("q")];
+        let mut turn = state(&mut buf, 2);
+        turn.insert_separator_after_last_user_for_turn();
+        assert_eq!(turn.messages().len(), 3);
+        assert_eq!(turn.turn_added_start, 2);
+    }
+
+    /// flush 会把历史里的 timeline marker strip 掉再把新 marker 追加到尾部：边界之前少了一条，
+    /// 边界就要跟着前移——**不能套「净条数差」**（那种搬家的净差是 0，但边界该 −1）。
+    #[test]
+    fn flush_shifts_turn_added_start_for_markers_removed_from_history() {
+        let mut buf = vec![
+            Message::system_only("system"),
+            Message::user_only("q"),
+            timeline_marker_stub(), // 上一回合落盘，位于边界之前
+        ];
+        let mut turn = state(&mut buf, 3);
+        turn.push_message(Message::assistant_only("a")); // 本回合新增（index 3）
+        assert_eq!(turn.messages().len(), 4);
+
+        // 造一条待落盘的 marker：snapshot 里带长期记忆注入 ⇒ 有 context_inject 事件。
+        let ltm =
+            Message::user_server_injection(crate::types::CRABMATE_LONG_TERM_MEMORY_NAME, "mem");
+        let _ = turn.context_timeline.merge(ContextTimelineSnapshot {
+            messages: std::slice::from_ref(&ltm),
+            pipeline: Default::default(),
+            summarized: false,
+            summary_tail_kept: None,
+            compaction: ContextCompactionTimelineSnapshot::default(),
+        });
+
+        turn.flush_context_timeline_markers();
+        assert_eq!(
+            turn.turn_added_start, 2,
+            "边界之前被 strip 掉 1 条 marker ⇒ 边界 3 → 2"
+        );
+        // 本轮新增（assistant）仍在边界之后、没被误判进历史。
+        assert_eq!(turn.messages()[2].role, "assistant");
+        assert!(turn.messages().iter().any(|m| m.role == "system"
+            && crate::cm_agent::context_timeline::is_context_window_timeline_marker(m)));
     }
 }

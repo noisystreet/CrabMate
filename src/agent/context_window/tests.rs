@@ -342,6 +342,7 @@ fn run_multi_turn_once(
         "x".repeat(2_000)
     )));
     let mut view = crate::agent::model_context_view::ModelContextView::derive(canonical);
+    let len_before = view.messages().len();
     let (_pipeline, before) =
         sync_trim_and_estimate_before(cfg, view.messages_mut(), &[], None, None);
     let report = finalize_token_budget_compaction(
@@ -355,6 +356,7 @@ fn run_multi_turn_once(
             summary_tail_kept: None,
         },
     );
+    view.shift_turn_added_start_after_compaction(len_before);
     view.messages_mut()
         .push(Message::assistant_only(format!("a{turn}")));
     let commit = view.commit_current_turn_to(canonical);

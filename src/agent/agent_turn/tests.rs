@@ -181,6 +181,7 @@ mod per_reflect_tests {
             turn: RunLoopTurnState {
                 messages_buf: &mut messages,
                 messages_revision: 0,
+                turn_added_start: 0,
                 sub_phase: crate::agent::agent_turn::AgentTurnSubPhase::Planner,
                 turn_planner_hints: crate::agent::agent_turn::TurnPlannerHints::default(),
                 temperature_override: None,
