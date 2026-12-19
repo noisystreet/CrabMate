@@ -459,3 +459,33 @@ fn turn_writeback_does_not_re_append_committed_tool_calls_when_boundary_is_wrong
         1
     );
 }
+
+/// 幂等守卫**不得**误杀成对的 assistant + 它的 `tool` 响应：两者本来就共享同一个 `tool_call` id
+/// （assistant 的 `tool_calls[].id` == tool 的 `tool_call_id`）。回归：把两个 id 混进同一个集合时，
+/// 刚写进去的 assistant 会让它自己的 tool 响应被当「重复」丢掉，落盘变成「本轮已被用户中断」占位符。
+#[test]
+fn turn_writeback_keeps_assistant_and_its_tool_response_with_shared_id() {
+    let base = vec![
+        Message::system_only("system"),
+        Message::user_only("请读 README"),
+    ];
+    let mut canonical = base.clone();
+    let mut view = ModelContextView::derive(&canonical);
+    view.messages_mut().push(tool_call_message("call_1"));
+    view.messages_mut().push(tool_result_message("call_1"));
+
+    assert_eq!(view.append_current_turn_to(&mut canonical), 2);
+    assert_eq!(canonical.len(), 4);
+    assert_eq!(canonical[2].tool_calls.as_ref().unwrap()[0].id, "call_1");
+    assert_eq!(canonical[3].tool_call_id.as_deref(), Some("call_1"));
+
+    // commit 路径同样两件都在。
+    let mut canonical = base.clone();
+    let mut view = ModelContextView::derive(&canonical);
+    view.messages_mut().push(tool_call_message("call_2"));
+    view.messages_mut().push(tool_result_message("call_2"));
+    let commit = view.commit_current_turn_to(&mut canonical);
+    assert_eq!(commit.appended, 2);
+    assert_eq!(canonical.len(), 4);
+    assert_eq!(canonical[3].tool_call_id.as_deref(), Some("call_2"));
+}

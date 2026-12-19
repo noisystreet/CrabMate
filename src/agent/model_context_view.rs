@@ -401,47 +401,73 @@ pub fn shift_turn_added_start(start: usize, len_before: usize, len_after: usize)
     shifted as usize
 }
 
-/// 消息的「工具身份」：`tool` 消息的 `tool_call_id`，以及 assistant `tool_calls[].id`。
+/// assistant 的**调用身份**：`tool_calls[].id`。
 ///
 /// 只有带 id 的消息才有可判定的身份——正文 / 注入条内容相同是合法的，**不能**按内容去重。
-fn tool_identity_ids(message: &Message) -> Vec<String> {
-    let mut ids = Vec::new();
-    if message.role == "tool"
-        && let Some(id) = message.tool_call_id.as_deref()
-        && !id.is_empty()
-    {
-        ids.push(id.to_string());
-    }
-    if let Some(calls) = message.tool_calls.as_ref() {
-        ids.extend(
+/// **必须与 [`tool_response_id`] 分开**：一个 assistant 的 `tool_calls[].id` 与它那条 `tool` 响应的
+/// `tool_call_id` 本来就相同（成对），混进同一个集合会把「刚写进去的 assistant + 它自己的响应」
+/// 误判成重复（实测：tool 响应被丢，落盘变成「本轮已被用户中断」占位符）。
+fn assistant_tool_call_ids(message: &Message) -> Vec<String> {
+    message
+        .tool_calls
+        .as_ref()
+        .map(|calls| {
             calls
                 .iter()
                 .filter(|call| !call.id.is_empty())
-                .map(|call| call.id.clone()),
-        );
+                .map(|call| call.id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `tool` 响应的身份：`tool_call_id`。
+fn tool_response_id(message: &Message) -> Option<String> {
+    if message.role != "tool" {
+        return None;
     }
-    ids
+    message
+        .tool_call_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
 }
 
 /// 写回 canonical 前的**幂等守卫**（LangGraph `add_messages`「同 id 的消息是更新而不是再追加」
-/// 的同款精神，这里只丢弃、不改写）：`additions` 中工具身份已出现在 `canonical`（或本批已保留者）
-/// 的 assistant / `tool` 消息直接丢弃。
+/// 的同款精神，这里只丢弃、不改写）：
 ///
+/// - `additions` 里的 assistant：其任一 `tool_calls[].id` 已在 `canonical`（或本批已保留的 assistant）
+///   出现过 → 丢弃；
+/// - `additions` 里的 `tool` 响应：其 `tool_call_id` 已在 `canonical`（或本批已保留的 `tool` 响应）
+///   出现过 → 丢弃。
+///
+/// 两类 id 各用**自己的**集合（见 [`assistant_tool_call_ids`] 的注释：同一 id 跨角色是配对，不是重复）。
 /// 这是 `turn_added_start` 之外的第二道保险：边界一旦算错（如将来又出现「无新真实 user 发言」
 /// 的新回合类型），同一条工具调用不会再被写第二遍。
 fn drop_already_committed_tool_messages(
     canonical: &[Message],
     additions: Vec<Message>,
 ) -> Vec<Message> {
-    let mut seen: std::collections::HashSet<String> =
-        canonical.iter().flat_map(tool_identity_ids).collect();
+    let mut seen_calls: std::collections::HashSet<String> =
+        canonical.iter().flat_map(assistant_tool_call_ids).collect();
+    let mut seen_responses: std::collections::HashSet<String> =
+        canonical.iter().filter_map(tool_response_id).collect();
     let mut kept = Vec::with_capacity(additions.len());
     for message in additions {
-        let ids = tool_identity_ids(&message);
-        if ids.iter().any(|id| seen.contains(id)) {
-            continue;
+        if message.role == "tool" {
+            if let Some(id) = tool_response_id(&message) {
+                if seen_responses.contains(&id) {
+                    continue;
+                }
+                seen_responses.insert(id);
+            }
+        } else {
+            let ids = assistant_tool_call_ids(&message);
+            if ids.iter().any(|id| seen_calls.contains(id)) {
+                continue;
+            }
+            seen_calls.extend(ids);
         }
-        seen.extend(ids);
         kept.push(message);
     }
     kept
