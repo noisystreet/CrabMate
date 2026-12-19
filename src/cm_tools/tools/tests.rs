@@ -399,17 +399,13 @@ fn test_summarize_read_file_range_normalizes_inverted_order() {
 }
 
 #[test]
-fn test_summarize_search_in_files_truncates_long_pattern() {
+fn test_summarize_search_in_files_keeps_full_pattern() {
+    // 不再按 40 字符截 pattern：按宽度的截断归 Client 显示层，server 只封顶
+    // `TOOL_SUMMARY_MAX_CHARS`（1024），所以 80 字符的 pattern 原样保留。
     let pat = "x".repeat(80);
     let s = summarize_tool_call("search_in_files", &format!(r#"{{"pattern":"{pat}"}}"#))
         .expect("summary");
-    assert!(s.starts_with("search in files: "));
-    assert!(s.ends_with("…"), "expected ellipsis for long pattern: {s}");
-    assert!(
-        s.chars().count() <= 64,
-        "summary should stay short, got {} chars: {s}",
-        s.chars().count()
-    );
+    assert_eq!(s, format!("search in files: {pat}"));
 }
 
 #[test]

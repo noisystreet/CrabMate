@@ -55,6 +55,13 @@
     },
     {
       "args": {
+        "script": "cd /repo && grep -rn x src | head -20"
+      },
+      "summary": "cd /repo && grep -rn x src | head -20",
+      "tool": "run_command"
+    },
+    {
+      "args": {
         "max_depth": 2,
         "path": "src"
       },

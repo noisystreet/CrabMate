@@ -186,6 +186,14 @@
 「信号缺失」与「真实值恰好是这句」）。消费方按「缺键 ⇒ 没有摘要」处理并从 `arguments` / `argsPreview` 自行重建展示行。
 新增可选展示字段同样遵守此条（`Option` + 缺省省略，或显式状态位）。属字段语义收窄、**不**提升 `SSE_PROTOCOL_VERSION`。
 
+**摘要的粒度（server 给完整一行，截断归 Client）**：`summary` 是**语义完整的一行**——server 只做
+「折叠空白为单行 + 启发式脱敏（`redact_secrets_in_line`）+ `TOOL_SUMMARY_MAX_CHARS`（1024）安全上限」，
+**不按界面宽度截断**（不再有 40/48 这类按工具的字符数截断）。按宽度的截断与省略号属 Client 显示层
+（`crabmate-client-api::tool_display::LINE_MAX_CHARS` / `crabmate-tool-card::COMPACT_MAX_CHARS`）。
+`Dynamic` 摘要推不出来时退回**通用参数摘要**（按语义槽 `shell → path → query → url → ident → 前两组 key=value`
+取真实参数，与 Client `tool_display` 同一优先级）；`ToolSummaryKind::None` 的工具不兜底。
+`run_command` 的 `script` 形态（与 `command`/`args` 互斥）同样出摘要。
+
 **后台任务软字段说明**：发起 `async:true` 时 `output` 仅为发起确认文案（**不是**执行结果），
   本帧**省略** `exit_code` / `stdout` / `stderr` / `error_code`；`tool_job_*` 字段**不注入**模型上下文（仅 Web/TUI 展示）。
   任务状态与终态输出通过轮询 **`GET /tools/jobs/{id}`** 获取，

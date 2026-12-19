@@ -2,6 +2,7 @@
 //!
 //! `#1530`：从 `tools/mod.rs` 拆出。
 
+use crate::cm_tool_registry::summary_args;
 use crate::cm_types::{FunctionDef, Tool};
 
 use super::dev_tag;
@@ -119,15 +120,20 @@ pub fn builtin_tool_descriptors() -> Vec<BuiltinToolDescriptor> {
         .collect()
 }
 
-/// 为前端生成简短的工具调用摘要，便于在 Chat 面板中展示
+/// 为前端生成简短的工具调用摘要，便于在 Chat 面板中展示。
+///
+/// 返回的是**语义完整的一行**：折叠单行 + 启发式脱敏 + `TOOL_SUMMARY_MAX_CHARS` 安全上限
+/// （见 [`finalize_summary_line`]）。按界面宽度的截断与省略号属 Client 显示层
+/// （`crabmate-client-api::tool_display::LINE_MAX_CHARS` / `crabmate-tool-card::COMPACT_MAX_CHARS`），
+/// server 不做。
 pub fn summarize_tool_call(name: &str, args_json: &str) -> Option<String> {
     let spec = find_spec(name)?;
     match &spec.summary {
         ToolSummaryKind::None => None,
-        ToolSummaryKind::Static(s) => Some((*s).to_string()),
+        ToolSummaryKind::Static(s) => finalize_summary_line((*s).to_string()),
         ToolSummaryKind::Dynamic(f) => {
             let v: serde_json::Value = serde_json::from_str(args_json).ok()?;
-            f(&v)
+            dynamic_summary_line(*f, &v)
         }
     }
 }
@@ -137,7 +143,31 @@ pub fn summarize_tool_call_parsed(name: &str, args_parsed: &serde_json::Value) -
     let spec = find_spec(name)?;
     match &spec.summary {
         ToolSummaryKind::None => None,
-        ToolSummaryKind::Static(s) => Some((*s).to_string()),
-        ToolSummaryKind::Dynamic(f) => f(args_parsed),
+        ToolSummaryKind::Static(s) => finalize_summary_line((*s).to_string()),
+        ToolSummaryKind::Dynamic(f) => dynamic_summary_line(*f, args_parsed),
     }
+}
+
+/// `Dynamic` 摘要：工具自己的 `summary_line` 优先，推不出来就退回**通用参数摘要**，最后统一收尾。
+///
+/// 兜底的意义：手写 `summary_line` 少读一个字段就返回 `None`、整行消失
+/// （`run_command` 漏 `script` 曾让本仓会话里 112/165 次调用没有摘要，卡片上只剩前缀）。
+/// `ToolSummaryKind::None` 的工具**不**走这里——那是显式的「没有摘要」。
+///
+/// 兜底产出的是真实参数（`path=src/lib.rs`），不是 `tool: <name>` 占位文案（#1604 禁）。
+fn dynamic_summary_line(
+    f: fn(&serde_json::Value) -> Option<String>,
+    args: &serde_json::Value,
+) -> Option<String> {
+    let line = f(args).or_else(|| summary_args::generic_arg_line(args))?;
+    finalize_summary_line(line)
+}
+
+/// 摘要出口收尾：**先脱敏**（`redact_secrets_in_line`，启发式）**再折叠单行 + 截尾**
+/// （`summary_args::fold_and_cap_summary_line`）。
+///
+/// 顺序不能反：先截断可能把 `Bearer <8+ 字符>` 这类模式截断，脱敏正则就认不出来了。
+fn finalize_summary_line(line: String) -> Option<String> {
+    let redacted = crate::redact::redact_secrets_in_line(&line);
+    summary_args::fold_and_cap_summary_line(redacted)
 }
