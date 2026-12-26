@@ -16,8 +16,9 @@ const META_TABLE: &str = "crabmate_long_term_memory_meta";
 /// 取值一变更，历史行里的向量就与新查询向量不同分布（相似度失真），必须在 `migrate` 时作废。
 /// 当前 `AllMiniLML6V2` 是普通 sentence-transformer，**不**需要 E5 式 `query:` / `passage:` 前缀。
 ///
-/// **降级不安全**：旧二进制（不认识本版本）读到新库时不会作废旧向量，而旧代码对
-/// `embedding IS NULL` 的行按 `0.0` 打分，会被 `MIN_RECALL_BASE_SCORE` 整批过滤——表现为静默零召回。
+/// **降级不安全**：旧二进制（不认识本版本）读到新库时不会作废旧向量，历史行会以旧分布被
+/// 当作可比余弦——表现为静默召回错乱。（`embedding` 列与 `migrate` 的迁移保留：旧库仍要能打开，
+/// 只是 #1634 之后不再写入新向量。）
 pub const EMBEDDING_RECIPE_VERSION: &str = "minilm-noprefix-v1";
 
 /// 一行记忆（检索结果用；部分字段供未来扩展/调试保留）。
@@ -380,9 +381,10 @@ pub fn list_recent_for_scope(
 /// 配方迁移会把历史向量整列置 NULL；若不回填，这些行将永远只能走关键词召回。
 ///
 /// 纯读：过期行由 `expires_at_unix` 条件排除，不触发物理回收。
-// 调用方只有 `backfill_missing_embeddings` 的 `#[cfg(feature = "fastembed")]` 版本与单测，
-// 默认 feature 构建视为死代码：按 feature 对齐，不为打包方便去删生产语义。
-#[cfg_attr(not(feature = "fastembed"), allow(dead_code))]
+///
+/// #1634 之后生产侧已无调用方（嵌入回填随 `fastembed` 移除），只由单测覆盖；保留是因为
+/// 它是 `embedding` 列仍存在时的查询面，旧库排查要用。
+#[cfg(test)]
 pub fn list_missing_embedding_for_scope(
     conn: &Connection,
     scope_id: &str,
@@ -402,9 +404,10 @@ pub fn list_missing_embedding_for_scope(
     collect_query_rows(rows)
 }
 
-/// 按主键写回向量（供配方迁移后的回填使用）。
-// 同上：只有 fastembed 回填路径与单测调用。
-#[cfg_attr(not(feature = "fastembed"), allow(dead_code))]
+/// 按主键写回向量（原文：供配方迁移后的回填使用）。
+///
+/// 同 [`list_missing_embedding_for_scope`]：`#1634` 之后只被单测调用。
+#[cfg(test)]
 pub fn update_embedding(
     conn: &Connection,
     id: i64,

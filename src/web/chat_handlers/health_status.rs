@@ -148,7 +148,7 @@ struct StatusResponse {
     conversation_store_sqlite_active: bool,
     /// 长期记忆是否启用（配置）。
     long_term_memory_enabled: bool,
-    /// 向量后端：`disabled` / `fastembed` 等。
+    /// 向量后端：`disabled` / `qdrant` / `pgvector`。
     long_term_memory_vector_backend: String,
     /// 本进程是否已挂载记忆运行时（含与会话库共用 SQLite 或独立库路径）。
     long_term_memory_store_ready: bool,

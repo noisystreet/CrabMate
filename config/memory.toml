@@ -5,8 +5,9 @@
 
 long_term_memory_enabled = true
 # 作用域固定为 conversation_id；long_term_memory_scope_mode 与 CM_LONG_TERM_MEMORY_SCOPE_MODE 已移除。
-# 向量后端：需编译时启用 Cargo feature `fastembed`（`cargo build --features fastembed`）；默认构建未链接时 finalize 降为 disabled。
-long_term_memory_vector_backend = "fastembed"
+# 向量后端：`disabled`（默认）| `qdrant` | `pgvector`（后两者尚未接入，启用即 finalize 报错）。
+# #1634 起本地向量嵌入（原 `fastembed` 取值）已移除；召回走关键词 / 标签 / 经验优先。
+long_term_memory_vector_backend = "disabled"
 long_term_memory_max_entries = 256
 long_term_memory_inject_max_chars = 8000
 long_term_memory_store_sqlite_path = ".crabmate/long_term_memory.db"

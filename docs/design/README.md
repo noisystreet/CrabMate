@@ -128,7 +128,7 @@
 | [分层多智能体架构.md](archive/分层多智能体架构.md) | 分层多 Agent 协作架构：Manager + Operator + 多 Agent 群体 | **已废弃**：`src/agent/hierarchy/` 已整棵移除，现行恒为 ReAct 外循环 |
 | [orchestration_decision_engine.md](archive/orchestration_decision_engine.md) | 编排决策引擎：从二元门控到多因子评分 | **已废弃**：`staged_planning_gate` 未作为现行路径保留 |
 | [Web界面美化设计.md](archive/Web界面美化设计.md) | Web 界面美化（Leptos 前端） | **已被取代**：UI 源码在 Client 仓 `frontend/`；样式契约见 [web_theme_presets.md](web_theme_presets.md) |
-| [代码库索引方案.md](archive/代码库索引方案.md) | 工作区统一代码索引与增量缓存 | **已采纳**：已实现，权威见 [工具说明](../工具说明.md) 的 `codebase_semantic_search` 与 [配置说明](../配置说明.md) 的 `codebase_semantic_*` |
+| [代码库索引方案.md](archive/代码库索引方案.md) | 工作区统一代码索引与增量缓存 | **已采纳后移除**：曾实现为 `codebase_semantic_search` 与 `codebase_semantic_*`，**已于 #1634 随 `fastembed` 特性整体删除**（现仅存归档设计稿） |
 | [web_ui_todo.md](archive/web_ui_todo.md) | Web UI 未来功能规划（设置页路由化、移动端适配等） | **已被取代**：Web UI 源码与实现计划在 Client 仓 `frontend/`；未落地条目（消息编辑重发 · 会话分支 · Reactions · Toast 等）随 UI 归 Client 仓跟踪 |
 | [subprocess_session_tokio_migration_todo.md](archive/subprocess_session_tokio_migration_todo.md) | 子进程会话 tokio 化迁移：实施计划 | **已采纳**：PR0–PR4 已实施完成，权威是代码与该文「仍开放」 |
 | [background_tool_jobs_todo.md](archive/background_tool_jobs_todo.md) | 后台工具任务：实施计划 | **已采纳**：核心链路 + `tool_job_finished` 补发已落地，权威是 ADR 与字段级契约 |

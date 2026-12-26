@@ -12,7 +12,7 @@ Default settings are merged from seven embedded TOML fragments under **`config/`
     **`GET /workspace/profile`**);
   **`tools`** **`[agent]`** covers **`run_command`** allowlist/timeouts/working dir, **`tool_message_*`**,
     **`read_file_turn_cache_*`**, **`test_result_cache_*`**, **`session_workspace_changelist_*`**,
-    **`codebase_semantic_*`** (the **`codebase_semantic_search`** tool), search/**`http_fetch_*`**, **`tool_call_explain_*`**, **`mcp_*`**, etc.;
+    search/**`http_fetch_*`**, **`tool_call_explain_*`**, **`mcp_*`**, etc.;
   **`sandbox`** is **SyncDefault Docker** **`sync_default_tool_sandbox_*`**; **`planning`** is planning/reflection/orchestration;
     **`memory`** is **`long_term_memory_*`**. A separate embedded catalog **`config/llm_vendors.toml`** (not merged into **`[agent]`**)
     lists OpenAI-compatible vendor matchers, common **`models`**, and outbound capabilities (`fold_system_into_user`, `image_url_content_parts`,
@@ -239,17 +239,6 @@ The shell **does not** spawn **`crabmate serve`**. Start the backend yourself (l
 | `CM_COMMAND_TIMEOUT_SECS` | Overrides **`command_exec.command_timeout_secs`** (seconds, min 1): host **`run_command`** wall clock. On expiry the **process group** is SIGTERM then SIGKILL and truncated output is returned; the host path also emits SSE **`tool_output_chunk`** (not model context). Do not “fix” long builds by raising the default 600s. Workflow reaps this way only for **`run_command`** nodes (no chunks). |
 | `CM_MCP_ENABLED` | Enable MCP. Requires **`cargo build --features mcp`**; without that feature, `mcp list` and in-process MCP tool proxy are unavailable. Multi-server source of truth: **`~/.local/share/crabmate/mcp_servers.json`**. |
 | `CM_MCP_TOOL_TIMEOUT_SECS` | MCP tool timeout; stdio reused by fingerprint (`command`/`args`/`env`/`cwd`); **`crabmate mcp list`** needs no `API_KEY`; **`mcp list --probe`** spawns subprocess. MCP JSON import stores structured fields (no forced `sh -c`); connect failures surface as status **`last_error`** and turn `timeline_log` / terminal notice. |
-| `CM_CODEBASE_SEMANTIC_SEARCH_ENABLED` | Register **`codebase_semantic_search`** (`false` removes from tool list). |
-| `CM_CODEBASE_SEMANTIC_INDEX_SQLITE_PATH` | Relative semantic index SQLite path; default **`.crabmate/codebase_semantic.sqlite`**. |
-| `CM_CODEBASE_SEMANTIC_MAX_FILE_BYTES` | Max bytes per indexed file. |
-| `CM_CODEBASE_SEMANTIC_CHUNK_MAX_CHARS` | Max chars per chunk. |
-| `CM_CODEBASE_SEMANTIC_TOP_K` | Default Top-K. |
-| `CM_CODEBASE_SEMANTIC_REBUILD_MAX_FILES` | Max files **re-embedded** per **`rebuild_index`** (large-repo guard; unchanged files are skipped in incremental mode). |
-| `CM_CODEBASE_SEMANTIC_REBUILD_INCREMENTAL` | Workspace-wide **`rebuild_index`** defaults to **incremental** (**`mtime` + `size` + SHA256**); **`false`** clears chunk + file-catalog rows then full re-embed. Subtree **`path`** still replaces that prefix only. |
-| `CM_CODEBASE_SEMANTIC_QUERY_MAX_CHUNKS` | Max vector chunks scanned per **`query`** (default **50000**; **0** = unlimited). |
-| `CM_CODEBASE_SEMANTIC_HYBRID_ALPHA` | Default **`retrieve_mode: hybrid`** vector weight **α** (0–1): **α×cosine + (1-α)×fts_norm** (SQLite **FTS5** BM25 normalized). |
-| `CM_CODEBASE_SEMANTIC_FTS_TOP_N` | Max FTS rows for hybrid / **`fts_only`** (BM25); **1–10000**, default **400**. |
-| `CM_CODEBASE_SEMANTIC_HYBRID_SEMANTIC_POOL` | Hybrid: vector candidate pool size (≥ **`top_k`**); **1–10000**, default **256**. |
 | `CM_CONVERSATION_STORE_SQLITE_PATH` | Conversation SQLite path. Embedded default **`.crabmate/conversations.db`** (relative to the active workspace); set to empty to disable server-side transcript persistence (in-memory mode). |
 
 ### First-turn injection
@@ -282,7 +271,7 @@ The shell **does not** spawn **`crabmate serve`**. Start the backend yourself (l
 | --- | --- |
 | `CM_LONG_TERM_MEMORY_ENABLED` | Enable long-term memory. |
 | `CM_LONG_TERM_MEMORY_SCOPE_MODE` | **Removed**: scope is fixed to `conversation_id`; writing TOML `long_term_memory_scope_mode` under `[agent]` fails load via **`deny_unknown_fields`**. |
-| `CM_LONG_TERM_MEMORY_VECTOR_BACKEND` | TOML default `fastembed` or `disabled`. Requires **`cargo build --features fastembed`** for runtime embeddings; without that feature, **`finalize`** downgrades `fastembed` to `disabled` (SQLite long-term memory still works). |
+| `CM_LONG_TERM_MEMORY_VECTOR_BACKEND` | TOML default **`disabled`**; also `qdrant` / `pgvector` (both unwired — enabling them fails `finalize`). **The `fastembed` value was removed in #1634**: an old config setting it now fails to load with `unknown long_term_memory_vector_backend`; recall uses keywords / tags / experience-first ranking. |
 | `CM_LONG_TERM_MEMORY_STORE_SQLITE_PATH` | SQLite for vectors/metadata. |
 | `CM_LONG_TERM_MEMORY_TOP_K` | Retrieval Top-K. |
 | `CM_LONG_TERM_MEMORY_MAX_CHARS_PER_CHUNK` | Max chars per chunk. |

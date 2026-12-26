@@ -417,26 +417,6 @@
     },
     {
       "args": {
-        "extensions": [
-          "x"
-        ],
-        "file_glob": "x",
-        "fts_top_n": 1,
-        "hybrid_alpha": 1.0,
-        "hybrid_semantic_pool": 1,
-        "incremental": false,
-        "path": "x",
-        "query": "x",
-        "query_max_chunks": 1,
-        "rebuild_index": false,
-        "retrieve_mode": "x",
-        "top_k": 1
-      },
-      "summary": "code search [x]: x",
-      "tool": "codebase_semantic_search"
-    },
-    {
-      "args": {
         "allowed_external_prefixes": [
           "x"
         ],
@@ -627,7 +607,6 @@
     "read_binary_meta",
     "apply_patch",
     "search_in_files",
-    "codebase_semantic_search",
     "markdown_check_links",
     "structured",
     "text_diff",
@@ -1083,7 +1062,7 @@
           },
           "features": {
             "default": null,
-            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"fastembed,archive-tools\"`），不是数组。",
+            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"archive-tools,project_metrics\"`），不是数组。",
             "type": [
               "string",
               "null"
@@ -1150,7 +1129,7 @@
           },
           "features": {
             "default": null,
-            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"fastembed,archive-tools\"`），不是数组。",
+            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"archive-tools,project_metrics\"`），不是数组。",
             "type": [
               "string",
               "null"
@@ -1220,7 +1199,7 @@
           },
           "features": {
             "default": null,
-            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"fastembed,archive-tools\"`），不是数组。",
+            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"archive-tools,project_metrics\"`），不是数组。",
             "type": [
               "string",
               "null"
@@ -1278,7 +1257,7 @@
           },
           "features": {
             "default": null,
-            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"fastembed,archive-tools\"`），不是数组。",
+            "description": "追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `\"archive-tools,project_metrics\"`），不是数组。",
             "type": [
               "string",
               "null"
@@ -1532,121 +1511,6 @@
           }
         },
         "title": "CodeStatsArgs",
-        "type": "object"
-      },
-      "summary": "dynamic",
-      "tags": [
-        "general"
-      ]
-    },
-    "codebase_semantic_search": {
-      "category": "development",
-      "description": "工作区内**混合**代码检索（SQLite **FTS5** 全文 + **fastembed** 向量，与长期记忆分库）。默认 `retrieve_mode: hybrid`：BM25 与余弦相似度按 `hybrid_alpha` 加权；可改 `semantic_only` / `fts_only`。首次或大改后请先 `rebuild_index: true`（schema v4 起自动维护 FTS）。整库重建默认**增量**（mtime+size+SHA256；`incremental:false` 强制全量）；子目录 `path` 仍为子树全量替换。`.rs` 块嵌入前有符号提示行。精确正则仍优先 `search_in_files`。",
-      "parameters": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "extensions": {
-            "default": null,
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "file_glob": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "fts_top_n": {
-            "default": null,
-            "format": "uint32",
-            "maximum": 10000,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "hybrid_alpha": {
-            "default": null,
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "hybrid_semantic_pool": {
-            "default": null,
-            "format": "uint32",
-            "maximum": 10000,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "incremental": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "path": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "query": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "query_max_chunks": {
-            "default": null,
-            "format": "uint32",
-            "maximum": 2000000,
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "rebuild_index": {
-            "default": null,
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "retrieve_mode": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "top_k": {
-            "default": null,
-            "format": "uint32",
-            "maximum": 64,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "title": "CodebaseSemanticSearchArgs",
         "type": "object"
       },
       "summary": "dynamic",
@@ -4313,7 +4177,7 @@
     },
     "read_file": {
       "category": "development",
-      "description": "按行流式读取文件（不把整文件载入内存）。代码分析：先用 `search_in_files`、`codebase_semantic_search`（需索引）、`glob_files`/`list_tree` 收窄路径；命中行号后可用 **`anchor_line` + `context_lines`** 对称取上下文（勿与 start_line/end_line 同传），亦可用传统 start_line/end_line。默认单次最多 max_lines=500（可调 8000）。可选 count_total_lines（大文件慎用）。成功输出的 `crabmate_tool_output` 头含 **`revision`**（文件内容 SHA-256 快照票据）；同一轮内服务端会按路径自动绑定最近一次读取的 revision，`modify_file` 的行号类模式默认据此校验，也可显式传入 **`base_revision`**。",
+      "description": "按行流式读取文件（不把整文件载入内存）。代码分析：先用 `search_in_files`、`glob_files`/`list_tree` 收窄路径；命中行号后可用 **`anchor_line` + `context_lines`** 对称取上下文（勿与 start_line/end_line 同传），亦可用传统 start_line/end_line。默认单次最多 max_lines=500（可调 8000）。可选 count_total_lines（大文件慎用）。成功输出的 `crabmate_tool_output` 头含 **`revision`**（文件内容 SHA-256 快照票据）；同一轮内服务端会按路径自动绑定最近一次读取的 revision，`modify_file` 的行号类模式默认据此校验，也可显式传入 **`base_revision`**。",
       "parameters": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,

@@ -58,6 +58,26 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   **不**提升 `SSE_PROTOCOL_VERSION`。契约不变式见 `docs/SSE协议.md`「工具摘要不变量」；
   内部面（`crabmate_tool.summary`、统计与归一化信封）仍保留兜底，模型上下文与统计口径不变。
 
+### Removed
+
+- **移除 `fastembed` 可选特性：删掉 `codebase_semantic_search` 工具与长期记忆的本地向量嵌入（#1634）。**
+  `fastembed` 是唯一要外部 C++ 工具链（`g++` / libstdc++）且带上百个可选依赖的特性，而**默认构建（`server`）
+  里它一直关着**：无该 feature 时 `finalize` 早已把 `codebase_semantic_search_enabled` 强制为 `false`、
+  工具从工具表剔除，只留下永远编不到的 ~2.5k 行索引代码与 12 个 `codebase_semantic_*` 配置键。
+  本次一并删除：`Cargo.toml` 的 `fastembed` feature 与依赖（启用时 +119 crate）；
+  `src/cm_memory/memory/codebase_semantic_index/`（6 文件）、`codebase_semantic_invalidation.rs`、
+  `fastembed_init.rs`、`vector_math.rs`；`codebase_semantic_search` 的工具 spec / runner /
+  `CodebaseSemanticToolHost` / `tool_spec_requires_fastembed` 门 / `cm_names::CODEBASE_SEMANTIC_SEARCH`；
+  `CodebaseSemanticConfig` 整段（12 键）与全部 `CM_CODEBASE_SEMANTIC_*` 环境变量、
+  `cm_workflow::WorkflowSemanticParams`、`tool_sandbox` 的注入点；长期记忆里的嵌入器
+  （`LongTermMemoryRuntime.embedder`）与向量召回 / 回填路径——召回只走关键词 / 标签 / 经验优先
+  （`long_term_memory_recall::keyword_rank_rows`）。
+  **破坏性**：`long_term_memory_vector_backend = "fastembed"` 不再是合法取值（加载期报
+  「未知的 long_term_memory_vector_backend」，`config/memory.toml` 默认同步改为 `disabled`）；
+  全部 `codebase_semantic_*` 键写进 `[agent]` 会因 `deny_unknown_fields` 加载失败；
+  `codebase_semantic_search` 从工具表与 `fixtures/tool_registry_golden.json` 消失。
+  **默认构建的依赖图不受影响**（该 feature 本就没启用；`cargo tree` 仍是 407 crate）。
+
 ### Fixed
 
 - **通用参数摘要的语义槽序与 Client `tool_display` 对齐：Query 槽排到 Path 槽之前（#1619）。**

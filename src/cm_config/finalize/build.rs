@@ -59,7 +59,6 @@ fn assemble_agent_config_from_finalize(
         tool_call_explain: finalize_section_tool_call_explain(tail),
         long_term_memory: finalize_section_long_term_memory(mid),
         mcp_client: finalize_section_mcp_client(tail),
-        codebase_semantic: finalize_section_codebase_semantic(mid),
         tool_registry_policy: finalize_section_tool_registry_policy(mid),
         turn_budget: finalize_section_turn_budget(),
         chat_uploads_dir: None,
@@ -372,25 +371,6 @@ fn finalize_section_mcp_client(tail: &FinalizeTailScalars) -> types::McpClientCo
     types::McpClientConfig {
         mcp_enabled: tail.mcp_enabled,
         mcp_tool_timeout_secs: tail.mcp_tool_timeout_secs,
-    }
-}
-
-fn finalize_section_codebase_semantic(mid: &FinalizeAfterRoles) -> types::CodebaseSemanticConfig {
-    let sem = &mid.sem;
-    types::CodebaseSemanticConfig {
-        codebase_semantic_search_enabled: sem.codebase_semantic_search_enabled,
-        codebase_semantic_invalidate_on_workspace_change: sem
-            .codebase_semantic_invalidate_on_workspace_change,
-        codebase_semantic_index_sqlite_path: sem.codebase_semantic_index_sqlite_path.clone(),
-        codebase_semantic_max_file_bytes: sem.codebase_semantic_max_file_bytes,
-        codebase_semantic_chunk_max_chars: sem.codebase_semantic_chunk_max_chars,
-        codebase_semantic_top_k: sem.codebase_semantic_top_k,
-        codebase_semantic_query_max_chunks: sem.codebase_semantic_query_max_chunks,
-        codebase_semantic_rebuild_max_files: sem.codebase_semantic_rebuild_max_files,
-        codebase_semantic_rebuild_incremental: sem.codebase_semantic_rebuild_incremental,
-        codebase_semantic_hybrid_alpha: sem.codebase_semantic_hybrid_alpha,
-        codebase_semantic_fts_top_n: sem.codebase_semantic_fts_top_n,
-        codebase_semantic_hybrid_semantic_pool: sem.codebase_semantic_hybrid_semantic_pool,
     }
 }
 

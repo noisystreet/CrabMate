@@ -22,7 +22,7 @@ pub struct CargoCommonCliArgs {
     pub package: Option<String>,
     /// 追加 `--bin <名字>`：只检查指定的二进制目标。
     pub bin: Option<String>,
-    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"fastembed,archive-tools"`），不是数组。
+    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"archive-tools,project_metrics"`），不是数组。
     pub features: Option<String>,
     /// `true` 时后台执行（默认 `false`）：创建后台任务并立即返回启动 `tool_result`
     /// （含 `tool_job_id` / `tool_job_poll_url` / `tool_job_status`），轮询/取消走后台任务端点。
@@ -41,7 +41,7 @@ pub struct CargoTestArgs {
     pub package: Option<String>,
     /// 追加 `--bin <名字>`：只测该二进制目标里的用例。
     pub bin: Option<String>,
-    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"fastembed,archive-tools"`），不是数组。
+    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"archive-tools,project_metrics"`），不是数组。
     pub features: Option<String>,
     /// 测试名过滤器，作为**位置参数**传给 `cargo test`：只跑名字匹配的用例（等价 `cargo test <filter>`）。
     pub test_filter: Option<String>,
@@ -64,7 +64,7 @@ pub struct CargoRunArgs {
     pub package: Option<String>,
     /// 追加 `--bin <名字>`：指定要运行的二进制目标。
     pub bin: Option<String>,
-    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"fastembed,archive-tools"`），不是数组。
+    /// 追加 `--features <列表>`：**单个字符串**，多个特性用逗号分隔（如 `"archive-tools,project_metrics"`），不是数组。
     pub features: Option<String>,
     /// 透传给程序自身的参数：以 `--` 分隔追加到 `cargo run` 之后（如 `["--port","9000"]`）。
     pub args: Option<Vec<String>>,

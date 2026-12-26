@@ -4,17 +4,10 @@
 //! - **安全**：索引前截断正文；日志不输出全文。无 Web 鉴权时勿依赖其隔离性（见 README）。
 //! - 回合结束后索引见 `long_term_memory_index`。
 
-#![cfg_attr(not(feature = "fastembed"), allow(dead_code))]
-
-use crate::cm_memory::memory::vector_math::bytes_to_f32_slice;
-#[cfg(feature = "fastembed")]
-use crate::cm_memory::memory::vector_math::f32_slice_to_bytes;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-#[cfg(feature = "fastembed")]
-use fastembed::TextEmbedding;
 use log::{debug, info, warn};
 use rusqlite::Connection;
 
@@ -23,7 +16,6 @@ use crate::cm_memory::memory::long_term_memory_recall as recall;
 use crate::cm_memory::memory::long_term_memory_store::{
     self, MemoryListFilter, MemoryProjectionRow, MemoryRow,
 };
-use crate::cm_memory::memory::vector_math::cosine_sim;
 use crate::cm_types::text_utils::preview_chars;
 use crate::cm_types::{
     CRABMATE_LONG_TERM_MEMORY_NAME, Message, is_chat_ui_separator, is_long_term_memory_injection,
@@ -99,13 +91,11 @@ fn validate_explicit_remember_scope_and_text<'a>(
     Ok((scope, text))
 }
 
-/// 进程内共享：SQLite 连接 + 可选 fastembed（首次 embed 时初始化；未编译 **`fastembed`** feature 时无嵌入器）。
+/// 进程内共享：SQLite 连接与索引错误计数。
+///
+/// 本地向量嵌入（原 `fastembed` 后端）已随 #1634 移除，故不再持有嵌入器。
 pub struct LongTermMemoryRuntime {
     pub(super) conn: Arc<Mutex<Connection>>,
-    #[cfg(feature = "fastembed")]
-    pub(super) embedder: Mutex<Option<TextEmbedding>>,
-    #[cfg(not(feature = "fastembed"))]
-    _no_fastembed: (),
     pub index_errors: AtomicU64,
 }
 
@@ -114,10 +104,6 @@ impl LongTermMemoryRuntime {
         let conn = long_term_memory_store::open_file(path)?;
         Ok(Arc::new(Self {
             conn: Arc::new(Mutex::new(conn)),
-            #[cfg(feature = "fastembed")]
-            embedder: Mutex::new(None),
-            #[cfg(not(feature = "fastembed"))]
-            _no_fastembed: (),
             index_errors: AtomicU64::new(0),
         }))
     }
@@ -126,10 +112,6 @@ impl LongTermMemoryRuntime {
     pub fn new_shared_sqlite(conn: Arc<Mutex<Connection>>) -> Arc<Self> {
         Arc::new(Self {
             conn,
-            #[cfg(feature = "fastembed")]
-            embedder: Mutex::new(None),
-            #[cfg(not(feature = "fastembed"))]
-            _no_fastembed: (),
             index_errors: AtomicU64::new(0),
         })
     }
@@ -137,60 +119,6 @@ impl LongTermMemoryRuntime {
     /// 与会话库共用同一文件时，仅迁移表（连接已由 `open_conversation_sqlite` 打开）。
     pub fn migrate_on_connection(conn: &Connection) -> Result<(), rusqlite::Error> {
         long_term_memory_store::migrate(conn)
-    }
-
-    #[cfg(feature = "fastembed")]
-    pub(super) fn ensure_embedder(
-        embedder: &Mutex<Option<TextEmbedding>>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut g = embedder
-            .lock()
-            .map_err(|e| format!("长期记忆 embedder 锁失败: {e}"))?;
-        if g.is_none() {
-            let model = crate::cm_memory::memory::fastembed_init::try_new_text_embedding()
-                .map_err(|e| format!("长期记忆 {e}"))?;
-            *g = Some(model);
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "fastembed")]
-    fn explicit_chunk_embedding_bytes(
-        &self,
-        cfg: &AgentConfig,
-        passage: &str,
-    ) -> Result<Option<Vec<u8>>, String> {
-        let need_embed = matches!(
-            cfg.long_term_memory.long_term_memory_vector_backend,
-            LongTermMemoryVectorBackend::Fastembed
-        );
-        if !need_embed {
-            return Ok(None);
-        }
-        Self::ensure_embedder(&self.embedder).map_err(|e| e.to_string())?;
-        let mut g = self
-            .embedder
-            .lock()
-            .map_err(|e| format!("embedder 锁失败: {e}"))?;
-        let model = g.as_mut().ok_or_else(|| "embedder 未初始化".to_string())?;
-        // AllMiniLML6V2 是普通 sentence-transformer，不加 E5 式前缀（前缀只会引入噪声）。
-        let v = model
-            .embed(vec![passage], None)
-            .map_err(|e| format!("嵌入失败: {e}"))?;
-        let vec = v
-            .into_iter()
-            .next()
-            .ok_or_else(|| "嵌入结果为空".to_string())?;
-        Ok(Some(f32_slice_to_bytes(&vec)))
-    }
-
-    #[cfg(not(feature = "fastembed"))]
-    fn explicit_chunk_embedding_bytes(
-        &self,
-        _cfg: &AgentConfig,
-        _passage: &str,
-    ) -> Result<Option<Vec<u8>>, String> {
-        Ok(None)
     }
 
     /// 在 `prepare_messages_for_model` 之前调用：按配置注入一条 `user`（或跳过）。
@@ -278,94 +206,6 @@ impl LongTermMemoryRuntime {
         }
     }
 
-    /// 对候选行打「base + boost」排序分，返回 `(候选, 是否出现关键词回退 base)`。
-    ///
-    /// 第二个返回值供调用方决定能否做乘性相对衰减：一旦集合里混入关键词 base
-    /// （量纲是 `命中词数 / 查询词总数`，与连续余弦不可比），乘性阈值就不可靠，
-    /// 只能整体放弃裁剪——保守不裁优于误裁，见 [`recall::apply_relative_cutoff`]。
-    fn score_memory_rows_against_query(
-        rows: &[MemoryRow],
-        qv: &[f32],
-        query: &str,
-        prioritize: bool,
-    ) -> (Vec<recall::ScoredRow>, bool) {
-        let mut scored = Vec::with_capacity(rows.len());
-        let mut keyword_fallback = false;
-        for row in rows {
-            let (base, from_keywords) =
-                match row.embedding.as_ref().and_then(|b| bytes_to_f32_slice(b)) {
-                    Some(ev) => {
-                        let b = cosine_sim(qv, &ev);
-                        // 阈值须判 base：boost 是加性的，用总分判定会让无关经验条靠 boost 越过门槛。
-                        if b < recall::MIN_RECALL_BASE_SCORE {
-                            continue;
-                        }
-                        (b, false)
-                    }
-                    // 无向量（旧数据被配方迁移作废 / 嵌入失败）的行回退关键词打分；
-                    // 否则这些行在向量路径下会被整体丢弃，关键词路径才是它们唯一的召回机会。
-                    None => {
-                        let kw = recall::keyword_overlap_score(query, &row.chunk_text);
-                        if kw <= 0.0 && !recall::tag_hit_in_query(row, query) {
-                            continue;
-                        }
-                        (kw, true)
-                    }
-                };
-            keyword_fallback |= from_keywords;
-            let score = recall::score_row(base, row, query, prioritize, from_keywords);
-            scored.push((score, base, row.clone()));
-        }
-        (scored, keyword_fallback)
-    }
-
-    #[cfg(feature = "fastembed")]
-    fn embed_memory_query_vector(&self, query: &str) -> Option<Vec<f32>> {
-        if let Err(e) = Self::ensure_embedder(&self.embedder) {
-            warn!(target: "crabmate", "长期记忆嵌入不可用，回退关键词检索: {}", e);
-            return None;
-        }
-        let mut g = self.embedder.lock().ok()?;
-        let model = (*g).as_mut()?;
-        let docs = vec![query];
-        match model.embed(docs, None) {
-            Ok(v) => v.into_iter().next(),
-            Err(e) => {
-                warn!(target: "crabmate", "长期记忆 query 嵌入失败: {}", e);
-                None
-            }
-        }
-    }
-
-    fn try_vector_pick_fastembed(
-        &self,
-        rows: &[MemoryRow],
-        query: &str,
-        top_k: usize,
-        prioritize: bool,
-    ) -> Option<Vec<recall::RecallPick>> {
-        #[cfg(feature = "fastembed")]
-        {
-            let qv = self.embed_memory_query_vector(query)?;
-            let (scored, keyword_fallback) =
-                Self::score_memory_rows_against_query(rows, &qv, query, prioritize);
-            // 纯余弦集（量纲稳定）才做乘性相对衰减剪长尾；混入关键词回退 base 就整体不裁。
-            let cutoff = (!keyword_fallback).then_some(recall::RELATIVE_SCORE_RATIO);
-            Some(recall::pick_recall_chunks(
-                top_k, query, scored, prioritize, cutoff,
-            ))
-        }
-        #[cfg(not(feature = "fastembed"))]
-        {
-            let _ = (self, rows, query, top_k, prioritize);
-            warn!(
-                target: "crabmate",
-                "长期记忆向量后端为 fastembed 但本构建未启用 `fastembed` feature，回退关键词检索"
-            );
-            None
-        }
-    }
-
     fn pick_ranked_memory_chunks(
         &self,
         cfg: &AgentConfig,
@@ -378,30 +218,18 @@ impl LongTermMemoryRuntime {
             .long_term_memory_prioritize_experience_recall;
         let backend = cfg.long_term_memory.long_term_memory_vector_backend;
         let total_rows = rows.len();
-        let vector_picked = match backend {
-            LongTermMemoryVectorBackend::Fastembed => {
-                self.try_vector_pick_fastembed(&rows, query, top_k, prioritize)
-            }
-            LongTermMemoryVectorBackend::Disabled
-            | LongTermMemoryVectorBackend::Qdrant
-            | LongTermMemoryVectorBackend::Pgvector => {
-                Self::warn_unwired_vector_backend(backend);
-                None
-            }
-        };
-
-        let used_vector = vector_picked.is_some();
-        let picked = vector_picked
-            .unwrap_or_else(|| recall::keyword_rank_rows(top_k, rows, query, prioritize));
-        // 供实测校准 MIN_RECALL_BASE_SCORE / RELATIVE_SCORE_RATIO：观察真实会话的分数分布。
+        // #1634：本地向量嵌入已移除 —— 召回只有「关键词 + 标签 + 经验优先」这一条路径。
+        // 未接入的外部后端（qdrant / pgvector）在 `finalize` 就被拒，这里只是留痕。
+        Self::warn_unwired_vector_backend(backend);
+        let picked = recall::keyword_rank_rows(top_k, rows, query, prioritize);
+        // 供实测校准关键词打分（`keyword_overlap_score` 的命中率分布）：观察真实会话的分数。
         debug!(
             target: "crabmate",
-            "长期记忆召回：候选 {} 条，命中 {} 条（top_k={}，top1={:.3}，路径={}）",
+            "长期记忆召回：候选 {} 条，命中 {} 条（top_k={}，top1={:.3}，路径=keyword）",
             total_rows,
             picked.len(),
             top_k,
             picked.first().map(|p| p.0).unwrap_or(0.0),
-            if used_vector { "vector" } else { "keyword" },
         );
         if picked.is_empty() {
             None
@@ -552,8 +380,6 @@ impl LongTermMemoryRuntime {
             .unwrap_or_default()
             .as_secs() as i64;
         let expires_at = ttl_secs.map(|s| now + s as i64);
-        let emb = self.explicit_chunk_embedding_bytes(cfg, text.as_str())?;
-
         let conn = self
             .conn
             .lock()
@@ -571,7 +397,7 @@ impl LongTermMemoryRuntime {
             source_role,
             &tags_json,
             expires_at,
-            emb.as_deref(),
+            None,
         )
         .map_err(|e| format!("写入长期记忆失败: {e}"))?;
         long_term_memory_store::delete_oldest_beyond(

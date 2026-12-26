@@ -180,7 +180,7 @@ impl ProcessHandles {
                         "crabmate: 警告：配置中已启用长期记忆 (long_term_memory_enabled)，但本进程无法打开 SQLite；长期记忆在本进程中已禁用。\n\
                          路径: {}\n\
                          错误: {}{}\n\
-                         请检查目录权限、磁盘空间或向量后端依赖（如 fastembed / ONNX）；若暂不需要可设 long_term_memory_enabled = false。详情见日志 (target=crabmate)。",
+                         请检查目录权限、磁盘空间；若暂不需要可设 long_term_memory_enabled = false。详情见日志 (target=crabmate)。",
                         path.display(),
                         head,
                         tail

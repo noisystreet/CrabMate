@@ -214,26 +214,6 @@ http_fetch_allowed_prefixes = ["*"]
 # tool_call_explain_min_chars = 8
 # tool_call_explain_max_chars = 400
 
-# --- 代码语义检索（codebase_semantic_search 工具；本地 fastembed + SQLite，索引默认 .crabmate/codebase_semantic.sqlite）---
-codebase_semantic_search_enabled = true
-# 写工具成功或本轮已标记 workspace_changed 后删除索引中相关块（run_command 等无法解析路径时整表清空）
-codebase_semantic_invalidate_on_workspace_change = true
-# codebase_semantic_index_sqlite_path = ".crabmate/codebase_semantic.sqlite"
-codebase_semantic_max_file_bytes = 524288
-codebase_semantic_chunk_max_chars = 1200
-codebase_semantic_top_k = 8
-# 单次 query 最多扫描的向量块数；0=不限制（大索引慎用）
-codebase_semantic_query_max_chunks = 50000
-codebase_semantic_rebuild_max_files = 2000
-# 整库 rebuild_index 默认按文件指纹跳过未改文件（加速大仓）；单次强制全量可在工具参数传 incremental:false
-codebase_semantic_rebuild_incremental = true
-# hybrid 检索：向量权重 α（0=纯全文，1=纯向量）
-codebase_semantic_hybrid_alpha = 0.55
-# FTS 分支最多取多少条（BM25）
-codebase_semantic_fts_top_n = 400
-# hybrid 时向量侧候选池大小（≥ top_k）
-codebase_semantic_hybrid_semantic_pool = 256
-
 # --- MCP（stdio 客户端，可选）---
 # MCP（需编译时启用 Cargo feature `mcp`：`cargo build --features mcp`）
 # mcp_enabled = false

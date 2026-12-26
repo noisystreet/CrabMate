@@ -346,7 +346,7 @@ pub(super) struct AgentSection {
     pub(super) tool_call_explain_enabled: Option<bool>,
     pub(super) tool_call_explain_min_chars: Option<u64>,
     pub(super) tool_call_explain_max_chars: Option<u64>,
-    /// `disabled` | `fastembed`（缺省与长期记忆默认一致）| `qdrant` | `pgvector`（后两者未接入时 `finalize` 报错）
+    /// `disabled` | `qdrant` | `pgvector`（后两者未接入时 `finalize` 报错）
     pub(super) long_term_memory_vector_backend: Option<String>,
     pub(super) long_term_memory_enabled: Option<bool>,
     pub(super) long_term_memory_max_entries: Option<u64>,
@@ -362,18 +362,6 @@ pub(super) struct AgentSection {
     pub(super) long_term_memory_default_ttl_secs: Option<u64>,
     pub(super) mcp_enabled: Option<bool>,
     pub(super) mcp_tool_timeout_secs: Option<u64>,
-    pub(super) codebase_semantic_search_enabled: Option<bool>,
-    pub(super) codebase_semantic_invalidate_on_workspace_change: Option<bool>,
-    pub(super) codebase_semantic_index_sqlite_path: Option<String>,
-    pub(super) codebase_semantic_max_file_bytes: Option<u64>,
-    pub(super) codebase_semantic_chunk_max_chars: Option<u64>,
-    pub(super) codebase_semantic_top_k: Option<u64>,
-    pub(super) codebase_semantic_query_max_chunks: Option<u64>,
-    pub(super) codebase_semantic_rebuild_max_files: Option<u64>,
-    pub(super) codebase_semantic_rebuild_incremental: Option<bool>,
-    pub(super) codebase_semantic_hybrid_alpha: Option<f64>,
-    pub(super) codebase_semantic_fts_top_n: Option<u64>,
-    pub(super) codebase_semantic_hybrid_semantic_pool: Option<u64>,
 }
 
 /// 配置 TOML 的解析失败。

@@ -120,24 +120,6 @@ pub(crate) fn audit_workflow_node_gate(
     );
 }
 
-/// 语义检索参数（从 `WorkflowConfig` 构造，再写入 [`WorkflowToolExecCtx`]；字段由工具侧读取）。
-#[derive(Debug, Clone)]
-#[allow(dead_code)] // 整包经 `ToolContext` 透传；本 crate 内不直接读字段
-pub(crate) struct WorkflowSemanticParams {
-    pub(crate) enabled: bool,
-    pub(crate) invalidate_on_workspace_change: bool,
-    pub(crate) index_sqlite_path: String,
-    pub(crate) max_file_bytes: usize,
-    pub(crate) chunk_max_chars: usize,
-    pub(crate) top_k: usize,
-    pub(crate) query_max_chunks: usize,
-    pub(crate) rebuild_max_files: usize,
-    pub(crate) rebuild_incremental: bool,
-    pub(crate) hybrid_alpha: f32,
-    pub(crate) fts_top_n: usize,
-    pub(crate) hybrid_semantic_pool: usize,
-}
-
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub(crate) struct WorkflowToolExecCtx {
@@ -163,8 +145,6 @@ pub(crate) struct WorkflowToolExecCtx {
     pub(crate) command_max_output_len: usize,
     pub(crate) test_result_cache_enabled: bool,
     pub(crate) test_result_cache_max_entries: usize,
-    /// 与主 Agent 同源，供 `codebase_semantic_search` 等工具在节点内使用。
-    pub(crate) codebase_semantic: WorkflowSemanticParams,
     pub(crate) workflow_run_id: u64,
     /// 与本次 DAG 执行共享的轨迹缓冲（`execute_workflow_dag` 内创建）。
     pub(crate) trace_events: Option<Arc<StdMutex<Vec<WorkflowTraceEvent>>>>,

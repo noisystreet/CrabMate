@@ -9,10 +9,10 @@ pub(super) fn validate_ltm_backend_when_enabled(
     }
     match backend {
         LongTermMemoryVectorBackend::Qdrant | LongTermMemoryVectorBackend::Pgvector => Err(
-            "配置错误：长期记忆向量后端 qdrant / pgvector 尚未接入；请使用 disabled 或 fastembed，或关闭 long_term_memory_enabled"
+            "配置错误：长期记忆向量后端 qdrant / pgvector 尚未接入；请使用 disabled，或关闭 long_term_memory_enabled"
                 .to_string(),
         ),
-        LongTermMemoryVectorBackend::Disabled | LongTermMemoryVectorBackend::Fastembed => Ok(()),
+        LongTermMemoryVectorBackend::Disabled => Ok(()),
     }
 }
 

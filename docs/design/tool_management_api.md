@@ -184,8 +184,8 @@
 
 | 值 | 触发条件 | 现状来源 |
 |----|----------|----------|
-| `feature_not_built` | 编译期未启用 `fastembed` | [runners.rs](../../src/cm_tools/tools/runners.rs#L42-L44) |
-| `config_disabled` | `codebase_semantic_search_enabled=false` / `long_term_memory_enabled=false` | [agent_turn_prep.rs](../../src/context/agent_turn_prep.rs#L77-L87) |
+| `feature_not_built` | 编译期未启用 `fastembed` | **现无来源**：`fastembed` 与 `codebase_semantic_search` 已于 #1634 移除（值保留在契约里） |
+| `config_disabled` | `long_term_memory_enabled=false` | [agent_turn_prep.rs](../../src/context/agent_turn_prep.rs) 的 LTM `retain`（原 `codebase_semantic_search_enabled` 那半已随 #1634 删除） |
 | `disabled_by_policy` | 命中 `[tool_registry] disabled_tools` / `disabled_tool_prefixes` | **D3 落地后才会出现** |
 
 **实现要点（两条硬约束）**：
@@ -257,8 +257,9 @@ if let Some(disabled) = cfg.tool_registry_policy.tool_registry_disabled_tools { 
 else if !prefixes.is_empty() { … retain … }
 ```
 
-**不合并既有特判**：`codebase_semantic_search` 与 `long_term_memory_*` 两处 `retain` 保持原样（行为等价性优先，避免把「配置开关」与「本机策略」
-  混成一条链）；D1/D2 的 `absent_reason` 对两者分别识别即可。
+**不合并既有特判**：`long_term_memory_*` 那处 `retain` 保持原样（#1634 已把 `codebase_semantic_search`
+  那处连同工具一起删掉；行为等价性优先，避免把「配置开关」与「本机策略」混成一条链）；
+  D1/D2 的 `absent_reason` 照旧识别即可。
 
 **语义边界**：禁用只影响**本会话后续回合的工具在场性**，不追溯已产生的历史工具调用；
   被禁用工具的既有 `tool_job` 轮询/取消端点仍可正常访问（`/tools/jobs/*` 与在场性无关）。
@@ -324,7 +325,7 @@ else if !prefixes.is_empty() { … retain … }
 
 - **handler（D1）**：三源合并计数与 `counts` 自洽；`source` / `category` / `dev_tag` / `q` 过滤各自命中与叠加；
   分页切片（`limit` / `offset` / `has_more` / `total`）；超 `limit` 被 clamp；
-  **`absent_reason` 三值各自命中**（`feature_not_built` 需在未启用 `fastembed` 的构建下断言）；
+  **`absent_reason` 两值各自命中**（`config_disabled` / `disabled_by_policy`；`feature_not_built` 已随 #1634 无可触发来源，断言随之删除）；
   **无工作区 → 200 且 `dynamic` 为空**（反向断言：不得返回 `WORKSPACE_NOT_SET`）；**`GET /tools` 不建立 MCP 会话**（断言无副作用，可用 mock/计数桩）；
     Bearer 开启未带密钥 → 401。
 - **handler（D2）**：`run_command` 的 `policy` 全字段与 `registry_policy` 判定一致（写类/可并行/内联/后台/重试各一条断言）；

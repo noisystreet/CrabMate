@@ -116,8 +116,6 @@ pub const READ_BINARY_META: &str = "read_binary_meta";
 pub const APPLY_PATCH: &str = "apply_patch";
 /// `search_in_files`
 pub const SEARCH_IN_FILES: &str = "search_in_files";
-/// `codebase_semantic_search`
-pub const CODEBASE_SEMANTIC_SEARCH: &str = "codebase_semantic_search";
 
 // --- `specs/file_extra.inc.rs` ---
 /// `delete_files`
@@ -262,7 +260,6 @@ pub static ALL: &[&str] = &[
     READ_BINARY_META,
     APPLY_PATCH,
     SEARCH_IN_FILES,
-    CODEBASE_SEMANTIC_SEARCH,
     DELETE_FILES,
     DELETE_DIR,
     APPEND_FILE,

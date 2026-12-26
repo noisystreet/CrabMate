@@ -7,7 +7,7 @@ use crate::cm_types::{FunctionDef, Tool};
 
 use super::dev_tag;
 use super::specs_index::{find_spec, tool_specs};
-use super::{ToolCategory, ToolSpec, ToolSummaryKind, tool_spec_requires_fastembed};
+use super::{ToolCategory, ToolSpec, ToolSummaryKind};
 
 /// 构建工具列表时的分类与开发子域标签过滤。
 #[derive(Clone, Copy, Default)]
@@ -20,9 +20,6 @@ pub struct ToolsBuildOptions<'a> {
 }
 
 fn tool_passes_filters(spec: &ToolSpec, opts: ToolsBuildOptions<'_>) -> bool {
-    if !cfg!(feature = "fastembed") && tool_spec_requires_fastembed(spec.name) {
-        return false;
-    }
     let cats = opts.categories.unwrap_or(&[]);
     if !cats.is_empty() && !cats.contains(&spec.category) {
         return false;
@@ -91,16 +88,14 @@ pub fn cached_params_for_tool_name(name: &str) -> Option<serde_json::Value> {
 
 /// 编译期注册表项的只读投影（`GET /tools` 内置源）。
 ///
-/// 暴露**全部**注册项（含 `fastembed` 特性门剔除者），是否「在场」由调用方按
-/// `tool_passes_filters` 语义自行判定，便于报告 `absent_reason`。
+/// 暴露**全部**注册项，是否「在场」由调用方按 `tool_passes_filters` 语义自行判定，
+/// 便于报告 `absent_reason`。
 pub struct BuiltinToolDescriptor {
     pub name: &'static str,
     pub description: &'static str,
     pub category: ToolCategory,
     /// `Development` 类工具的子域标签；`Basic` 类为空。
     pub dev_tags: &'static [&'static str],
-    /// 是否需要 `fastembed` Cargo feature（当前构建未启用则不在场）。
-    pub requires_fastembed: bool,
 }
 
 /// 枚举内置工具注册表（进程级 `&'static` 表，一次构建）。
@@ -115,7 +110,6 @@ pub fn builtin_tool_descriptors() -> Vec<BuiltinToolDescriptor> {
                 ToolCategory::Development => dev_tag::tags_for_tool_name(s.name),
                 ToolCategory::Basic => &[],
             },
-            requires_fastembed: tool_spec_requires_fastembed(s.name),
         })
         .collect()
 }

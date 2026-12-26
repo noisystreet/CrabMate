@@ -286,7 +286,7 @@ fn read_file_pipeline_body(
 /// - `max_lines`：单次最多返回行数（默认 500，上限 8000）。若未指定 `end_line`，则读到 `start_line + max_lines - 1` 或 EOF。
 /// - 若同时指定 `end_line` 与 `max_lines`，实际返回行数不超过 `max_lines`；若区间更宽会截断并提示 `has_more`。
 /// - `count_total_lines=true` 时会再扫描一遍文件统计总行数（大文件较慢）；超过 32MiB 会拒绝（见 `read_file_count_total_too_large`）。
-/// - `anchor_line` + `context_lines`（可选，默认每侧 120 行）：以锚点行为中心对称取上下文，仍受 `max_lines` 封顶；适合 `search_in_files` / `codebase_semantic_search` 命中行号后直接精读。**不要**与 `start_line`/`end_line` 同传。
+/// - `anchor_line` + `context_lines`（可选，默认每侧 120 行）：以锚点行为中心对称取上下文，仍受 `max_lines` 封顶；适合 `search_in_files` 命中行号后直接精读。**不要**与 `start_line`/`end_line` 同传。
 /// - 若同时指定 `end_line` 与 `start_line` 且 **end_line 小于 start_line**（模型偶发起止写反），**自动交换**后再读，与单轮缓存键一致。
 #[allow(clippy::result_large_err)]
 pub fn read_file_try(

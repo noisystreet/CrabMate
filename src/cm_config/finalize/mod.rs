@@ -95,28 +95,12 @@ struct LtmDerived {
     long_term_memory_default_ttl_secs: u64,
 }
 
-struct CodebaseSemanticDerived {
-    codebase_semantic_search_enabled: bool,
-    codebase_semantic_invalidate_on_workspace_change: bool,
-    codebase_semantic_index_sqlite_path: String,
-    codebase_semantic_max_file_bytes: usize,
-    codebase_semantic_chunk_max_chars: usize,
-    codebase_semantic_top_k: usize,
-    codebase_semantic_query_max_chunks: usize,
-    codebase_semantic_rebuild_max_files: usize,
-    codebase_semantic_rebuild_incremental: bool,
-    codebase_semantic_hybrid_alpha: f32,
-    codebase_semantic_fts_top_n: usize,
-    codebase_semantic_hybrid_semantic_pool: usize,
-}
-
 /// `finalize_agent_config` 在角色目录就绪后的后半段（降低单函数 CCN）。
 struct FinalizeAfterRoles {
     b: ConfigBuilder,
     tr: ToolRegistryDerived,
     intent: IntentDerived,
     ltm: LtmDerived,
-    sem: CodebaseSemanticDerived,
     max_message_history: usize,
     command_timeout_secs: u64,
     command_max_output_len: usize,
@@ -154,7 +138,6 @@ fn finalize_agent_config(
     let tr = derived::derive_tool_registry_fields(&b);
     let intent = derived::derive_intent_fields(&b)?;
     let ltm = derived::derive_ltm(&b)?;
-    let sem = derived::derive_codebase_semantic(&b);
     let mid = agent_layers::clamp_finalize_mid_layer_scalars(&b);
     let allowed_commands = agent_layers::allowed_commands_arc_from_builder(&b);
 
@@ -197,7 +180,6 @@ fn finalize_agent_config(
         tr,
         intent,
         ltm,
-        sem,
         max_message_history: mid.max_message_history,
         command_timeout_secs: mid.command_timeout_secs,
         command_max_output_len: mid.command_max_output_len,

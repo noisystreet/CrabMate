@@ -1,7 +1,9 @@
 # `ToolRunner` Legacy → Typed 迁移：现状与清单
 
 **状态**：**已清零（2026-10-28）** —— 清单条目全部完成，`Legacy` 变体已整个删除（「不新增 Legacy」改由编译期保证）。
-  本文件保留作**历史清单 + 孪生宏对照**，不是现行实现索引；逐条内容反映 2026-10-27 代码快照。**受众**：维护
+  本文件保留作**历史清单 + 孪生宏对照**，不是现行实现索引；逐条内容反映 2026-10-27 代码快照。
+  **2026-12-26 补注（#1634）**：本文件多处提到的 `codebase_semantic_search` 工具（及其 runner / host 契约 / 错误码）
+  已随 `fastembed` 可选特性**整体移除**，文中相关条目只作历史记录。**受众**：维护
   `src/cm_tools/tools/runners.rs`、`tool_specs_registry` 及各工具实现的开发者。**语言**：中文。
 
 **关联**：
@@ -646,3 +648,4 @@ Web SSE 控制面事件静默失效。由 `present_runner_keeps_exit_zero_header
 | 2026-10-28 | **D 档收尾：`codebase_semantic_search` 迁 Typed ⇒ Legacy 清零**（1 → **0**，见 §4.22）。`CodebaseSemanticToolHost::run_search` 契约改 `Result<String, ToolError>`，`run_tool_try` / `rebuild_index` / `search_index` 一并换类型；深层 `Result<_, String>` helper 用 `index_failed` 在两个入口统一包装（不重写几十处 SQLite / 扫描分支，也不回到关键词判定）。修掉「参数 JSON 无效: …」与「`index_path_for_workspace` 错误串」两处静默成功。新增码：`codebase_semantic_workspace_resolve_failed` / `_requires_fastembed`（`Workspace`）、`_index_failed`（`External`）、`_internal`（`Internal`）。`LEGACY_BASELINE = 0`，`LEGACY_AUDIT` 表清空但守卫保留（从此只防「新增 Legacy」）。`cargo clippy --all-targets --all-features` 与 `cargo check --features fastembed` 均单验。 |
 | 2026-10-28 | **删除 `ToolRunner::Legacy` 变体（迁移收尾）**。清零后变体零实例，枚举注释里那句「全部工具迁完后删除」执行：`runners.rs` 删变体、`mod.rs` 删 `run_tool` 与 `run_tool_dispatch_fallback` 两处 match 臂、删整个 `tests_legacy_audit.rs`（`CASES` 空、`KNOWN_BUG_BUDGET = 0`，只剩注释与一个 `#[ignore]` 探针）、`builtin_legacy_runner_count_matches_baseline` 换成 `async_only_specs_are_exactly_the_async_tools`。**「不会再有 Legacy 工具」从运行时断言升级为编译期保证**（再写不出那个构造器）。**刻意不动**：`finish_dispatch_legacy`（异步 `run_command` 收尾仍复用，仅改文档措辞）、`parse_legacy_output` / `ParsedLegacyOutput` / `ToolError.legacy_parsed`（服务 `AsyncOnly` 与 Typed 下游回读，是否改名见 issue #1142）。§1 表、§2 计数注记、§2.1 两行（`diagnostics_docs` 实际已全迁）同步校正。 |
 | 2026-10-28 | **工具结果解析函数去 legacy 命名**（issue #1142，选「现在改名」而非 wontfix）。`parse_legacy_output` → `parse_tool_output`、`ParsedLegacyOutput` → `ParsedToolOutput`、`ToolError.legacy_parsed` → `parsed`、`ToolResult::from_legacy_output` → `from_output`、`ToolError::from_parsed_legacy` → `from_parsed`、`finish_dispatch_legacy` → `finish_dispatch_text`、`infer_args_json_from_legacy_run_output` → `infer_args_json_from_run_output`，测试名 `run_command_timeout_legacy_parsed_keeps_stdout` 同步改名。**纯改名、零行为变化**：43 个文件对称 +179/−179，成功正文、错误码、失败分类一律不动。动机：这批符号在 `Legacy` 变体删除后**仍在服役**（服务 `AsyncOnly` 的退出码与正文，以及所有 Typed 输出的下游回读），旧名会让人以为可以连根删掉。本文 §4.x 与 §7 早前条目里的旧名**保留不改**——它们记录的是当时的符号名，阅读时按本行做映射。 |
+| 2026-12-26 | **整特性删除：`fastembed`（#1634）** —— 删除 `codebase_semantic_search` 工具（spec / `runner_codebase_semantic_search_try` / `CodebaseSemanticToolHost` / `tool_spec_requires_fastembed` 特性门）、`codebase_semantic_*` 12 个配置键与 `CM_CODEBASE_SEMANTIC_*` 覆盖、`src/cm_memory/memory/codebase_semantic_index/`（6 文件）、`codebase_semantic_invalidation.rs`、`fastembed_init.rs`、`vector_math.rs`，以及长期记忆的嵌入器与向量召回/回填路径；`fixtures/tool_registry_golden.json` / `tool_args_field_doc_baseline.txt` / `unwrap_baseline.txt` / `env_override_keys.txt` 与文档同步。本文件因涉及的 Typed 迁移条目（§4.22）而整段失效为历史记录。 |

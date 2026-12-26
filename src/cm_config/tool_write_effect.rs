@@ -3,7 +3,6 @@
 //! 这份名单原来有两个各自维护的副本：
 //!
 //! - `cm_tools::registry_policy`：只读判定（并行只读批、只读 TTL / 同轮去重、L1 只读正列表）；
-//! - `cm_memory::memory::codebase_semantic_invalidation`：写工作区之后让语义索引失效。
 //!
 //! 两份长期漂移：`cm_memory` 那份还停在不存在的 `apply_diff` / `write_file` / `mkdir` 上，
 //! 同时漏掉 `structured` / `reminder` / `event` / `archive_*`；`cm_tools` 那份漏掉

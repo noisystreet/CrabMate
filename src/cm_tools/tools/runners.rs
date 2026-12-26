@@ -57,11 +57,6 @@ pub struct ToolSpec {
     pub args_coercion: &'static crate::cm_tool_registry::args_coerce::ArgsCoercionPolicy,
 }
 
-#[inline]
-pub fn tool_spec_requires_fastembed(name: &str) -> bool {
-    name == tool_names::CODEBASE_SEMANTIC_SEARCH
-}
-
 // ── 同构薄封装宏 ────────────────────────────────────────────
 //
 // 绝大多数 `runner_*` 只是把 `(args, ctx)` 转发给对应实现模块，转发参数由形态决定。
@@ -386,24 +381,6 @@ pub fn runner_read_skill_resource_try(
 #[allow(clippy::result_large_err)]
 pub fn runner_apply_patch_try(args: &str, ctx: &ToolContext<'_>) -> Result<String, ToolError> {
     patch::run_with_changelist_try(args, ctx)
-}
-
-/// `codebase_semantic_search`：缺 host 属执行环境未注入（`tool_context_incomplete`），
-/// 其余错误由 host 显式返回（`invalid_args` / `codebase_semantic_*`）。
-///
-/// 迁 `Typed`（2026-10-28）顺带修掉「参数 JSON 无效」与「索引路径不可解析」两处静默成功。
-#[allow(clippy::result_large_err)]
-pub fn runner_codebase_semantic_search_try(
-    args: &str,
-    ctx: &ToolContext<'_>,
-) -> Result<String, ToolError> {
-    let Some(host) = ctx.codebase_semantic_host else {
-        return Err(ToolError::workspace(
-            "tool_context_incomplete",
-            "错误：当前执行环境未注入代码语义检索配置，无法使用 codebase_semantic_search（如部分工作流节点路径）".to_string(),
-        ));
-    };
-    host.run_search(args, ctx.working_dir, ctx.command_max_output_len)
 }
 
 /// `long_term_*` / `summarize_experience` 共用入口。

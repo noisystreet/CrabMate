@@ -11,8 +11,7 @@ use super::author_load::resolve_workflow_execute_args;
 use super::config::WorkflowConfig;
 use super::dag::validate_dag;
 use super::execute::{
-    WorkflowApprovalMode, WorkflowSemanticParams, WorkflowToolExecCtx, execute_workflow_dag,
-    truncate_for_summary,
+    WorkflowApprovalMode, WorkflowToolExecCtx, execute_workflow_dag, truncate_for_summary,
 };
 use super::model::WorkflowSpec;
 use super::parse::parse_workflow_spec;
@@ -284,20 +283,6 @@ async fn workflow_execute_dag_body(p: WorkflowExecuteDagParams<'_>) -> (String, 
         command_max_output_len,
         test_result_cache_enabled: cfg.test_result_cache_enabled,
         test_result_cache_max_entries: cfg.test_result_cache_max_entries,
-        codebase_semantic: WorkflowSemanticParams {
-            enabled: cfg.codebase_semantic_enabled,
-            invalidate_on_workspace_change: cfg.codebase_semantic_invalidate_on_workspace_change,
-            index_sqlite_path: cfg.codebase_semantic_index_sqlite_path.clone(),
-            max_file_bytes: cfg.codebase_semantic_max_file_bytes,
-            chunk_max_chars: cfg.codebase_semantic_chunk_max_chars,
-            top_k: cfg.codebase_semantic_top_k,
-            query_max_chunks: cfg.codebase_semantic_query_max_chunks,
-            rebuild_max_files: cfg.codebase_semantic_rebuild_max_files,
-            rebuild_incremental: cfg.codebase_semantic_rebuild_incremental,
-            hybrid_alpha: cfg.codebase_semantic_hybrid_alpha,
-            fts_top_n: cfg.codebase_semantic_fts_top_n,
-            hybrid_semantic_pool: cfg.codebase_semantic_hybrid_semantic_pool,
-        },
         workflow_run_id,
         trace_events: None,
         request_chrome_merge,

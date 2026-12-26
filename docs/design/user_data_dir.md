@@ -14,7 +14,8 @@
     用户级 skills 默认目录为 **`$XDG_CONFIG_HOME/crabmate/skills`**（与工作区 **`.crabmate/skills`**、系统 **`/etc/crabmate/skills`** 合并；
     与是否自动加载 XDG `config.toml` 无关，见 **`docs/配置说明.md`**）。
 
-**可清理缓存**：默认 **`$XDG_CACHE_HOME/crabmate/`**（**`CM_CRABMATE_CACHE_DIR`**）；含 **`fastembed/`** ONNX 模型。**不要**把会话/密钥放进 cache。
+**可清理缓存**：默认 **`$XDG_CACHE_HOME/crabmate/`**（**`CM_CRABMATE_CACHE_DIR`**）；放可丢弃的下载物
+（原 `fastembed/` ONNX 模型目录已随 #1634 移除）。**不要**把会话/密钥放进 cache。
 
 **状态**：**已实现（P0–P4）**；Web 经 **`/user-data/*`** 读写 **`$XDG_DATA_HOME/crabmate`**（默认 **`~/.local/share/crabmate`**）。
 
@@ -47,7 +48,7 @@
 | 用途 | 默认 | 覆盖 |
 |------|------|------|
 | 配置 | `$XDG_CONFIG_HOME/crabmate` | `CM_CRABMATE_CONFIG_DIR` |
-| 缓存 | `$XDG_CACHE_HOME/crabmate`（含 `fastembed/`） | `CM_CRABMATE_CACHE_DIR` |
+| 缓存 | `$XDG_CACHE_HOME/crabmate` | `CM_CRABMATE_CACHE_DIR` |
 | 数据 | `$XDG_DATA_HOME/crabmate` | `CM_CRABMATE_DATA_DIR`（旧名 `…_USER_DATA_DIR` 仍认） |
 | 状态 | `$XDG_STATE_HOME/crabmate`（ctl 实例目录与日志） | `CM_CRABMATE_STATE_DIR` |
 | 运行时 | `$XDG_RUNTIME_DIR/crabmate`（ctl socket） | `CM_CRABMATE_RUNTIME_DIR` |

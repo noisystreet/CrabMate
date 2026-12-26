@@ -221,14 +221,6 @@ pub(super) fn derive_ltm(b: &ConfigBuilder) -> Result<LtmDerived, String> {
         Some(s) => LongTermMemoryVectorBackend::parse(s)?,
         None => LongTermMemoryVectorBackend::default(),
     };
-    #[cfg(not(feature = "fastembed"))]
-    let long_term_memory_vector_backend = if long_term_memory_enabled
-        && long_term_memory_vector_backend == LongTermMemoryVectorBackend::Fastembed
-    {
-        LongTermMemoryVectorBackend::Disabled
-    } else {
-        long_term_memory_vector_backend
-    };
     super::checks::validate_ltm_backend_when_enabled(
         long_term_memory_enabled,
         long_term_memory_vector_backend,
@@ -290,74 +282,4 @@ pub(super) fn derive_ltm(b: &ConfigBuilder) -> Result<LtmDerived, String> {
             .unwrap_or(0)
             .clamp(0, 365 * 86400 * 10),
     })
-}
-
-pub(super) fn derive_codebase_semantic(b: &ConfigBuilder) -> CodebaseSemanticDerived {
-    #[cfg(feature = "fastembed")]
-    let codebase_semantic_search_enabled = b
-        .codebase_semantic
-        .codebase_semantic_search_enabled
-        .unwrap_or(true);
-    #[cfg(not(feature = "fastembed"))]
-    let codebase_semantic_search_enabled = false;
-    let mut codebase_semantic_hybrid_alpha = b
-        .codebase_semantic
-        .codebase_semantic_hybrid_alpha
-        .unwrap_or(0.55_f64) as f32;
-    if !codebase_semantic_hybrid_alpha.is_finite() {
-        codebase_semantic_hybrid_alpha = 0.55;
-    }
-    codebase_semantic_hybrid_alpha = codebase_semantic_hybrid_alpha.clamp(0.0, 1.0);
-    CodebaseSemanticDerived {
-        codebase_semantic_search_enabled,
-        codebase_semantic_invalidate_on_workspace_change: b
-            .codebase_semantic
-            .codebase_semantic_invalidate_on_workspace_change
-            .unwrap_or(true),
-        codebase_semantic_index_sqlite_path: b
-            .codebase_semantic
-            .codebase_semantic_index_sqlite_path
-            .clone()
-            .unwrap_or_default(),
-        codebase_semantic_max_file_bytes: b
-            .codebase_semantic
-            .codebase_semantic_max_file_bytes
-            .unwrap_or(512 * 1024)
-            .clamp(4096, 4 * 1024 * 1024) as usize,
-        codebase_semantic_chunk_max_chars: b
-            .codebase_semantic
-            .codebase_semantic_chunk_max_chars
-            .unwrap_or(1200)
-            .clamp(256, 16_000) as usize,
-        codebase_semantic_top_k: b
-            .codebase_semantic
-            .codebase_semantic_top_k
-            .unwrap_or(8)
-            .clamp(1, 64) as usize,
-        codebase_semantic_query_max_chunks: b
-            .codebase_semantic
-            .codebase_semantic_query_max_chunks
-            .unwrap_or(50_000)
-            .clamp(0, 2_000_000) as usize,
-        codebase_semantic_rebuild_max_files: b
-            .codebase_semantic
-            .codebase_semantic_rebuild_max_files
-            .unwrap_or(2000)
-            .clamp(1, 100_000) as usize,
-        codebase_semantic_rebuild_incremental: b
-            .codebase_semantic
-            .codebase_semantic_rebuild_incremental
-            .unwrap_or(true),
-        codebase_semantic_hybrid_alpha,
-        codebase_semantic_fts_top_n: b
-            .codebase_semantic
-            .codebase_semantic_fts_top_n
-            .unwrap_or(400)
-            .clamp(1, 10_000) as usize,
-        codebase_semantic_hybrid_semantic_pool: b
-            .codebase_semantic
-            .codebase_semantic_hybrid_semantic_pool
-            .unwrap_or(256)
-            .clamp(1, 10_000) as usize,
-    }
 }

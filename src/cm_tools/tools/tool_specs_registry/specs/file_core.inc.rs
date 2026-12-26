@@ -47,7 +47,7 @@
             tags: [dev_tag::GENERAL],
             runner: read_file_try_dispatch,
             summary: dynamic,
-            description: "按行流式读取文件（不把整文件载入内存）。代码分析：先用 `search_in_files`、`codebase_semantic_search`（需索引）、`glob_files`/`list_tree` 收窄路径；命中行号后可用 **`anchor_line` + `context_lines`** 对称取上下文（勿与 start_line/end_line 同传），亦可用传统 start_line/end_line。默认单次最多 max_lines=500（可调 8000）。可选 count_total_lines（大文件慎用）。成功输出的 `crabmate_tool_output` 头含 **`revision`**（文件内容 SHA-256 快照票据）；同一轮内服务端会按路径自动绑定最近一次读取的 revision，`modify_file` 的行号类模式默认据此校验，也可显式传入 **`base_revision`**。",
+            description: "按行流式读取文件（不把整文件载入内存）。代码分析：先用 `search_in_files`、`glob_files`/`list_tree` 收窄路径；命中行号后可用 **`anchor_line` + `context_lines`** 对称取上下文（勿与 start_line/end_line 同传），亦可用传统 start_line/end_line。默认单次最多 max_lines=500（可调 8000）。可选 count_total_lines（大文件慎用）。成功输出的 `crabmate_tool_output` 头含 **`revision`**（文件内容 SHA-256 快照票据）；同一轮内服务端会按路径自动绑定最近一次读取的 revision，`modify_file` 的行号类模式默认据此校验，也可显式传入 **`base_revision`**。",
         },
         builtin_tool! {
             name: tool_names::READ_DIR,
@@ -107,15 +107,5 @@
             runner: runner_search_in_files_try,
             summary: dynamic,
             description: "在当前工作区内搜索文件内容。支持正则或关键词搜索，返回匹配的文件路径、行号和行片段。支持 context_before/context_after 上下文行、file_glob 文件名过滤、exclude_glob 排除。",
-        },
-        builtin_tool! {
-            name: tool_names::CODEBASE_SEMANTIC_SEARCH,
-            args: args::CodebaseSemanticSearchArgs,
-            coerce: auto,
-            category: Development,
-            tags: [dev_tag::GENERAL],
-            runner: runner_codebase_semantic_search_try,
-            summary: dynamic,
-            description: "工作区内**混合**代码检索（SQLite **FTS5** 全文 + **fastembed** 向量，与长期记忆分库）。默认 `retrieve_mode: hybrid`：BM25 与余弦相似度按 `hybrid_alpha` 加权；可改 `semantic_only` / `fts_only`。首次或大改后请先 `rebuild_index: true`（schema v4 起自动维护 FTS）。整库重建默认**增量**（mtime+size+SHA256；`incremental:false` 强制全量）；子目录 `path` 仍为子树全量替换。`.rs` 块嵌入前有符号提示行。精确正则仍优先 `search_in_files`。",
         },
 ]

@@ -138,7 +138,6 @@ fn builtin_parallel_sync_denied_exact() -> &'static HashSet<String> {
         [
             tool_names::REPO_OVERVIEW_SWEEP,
             tool_names::CRATE_CONTRACT_MAP,
-            tool_names::CODEBASE_SEMANTIC_SEARCH,
             tool_names::DOCS_HEALTH_SWEEP,
             tool_names::BACKGROUND_JOB_WAIT,
         ]

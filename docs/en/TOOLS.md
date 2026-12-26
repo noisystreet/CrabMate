@@ -39,7 +39,7 @@ This document describes built-in tools, common function-calling JSON examples, a
   still not a full-fidelity guarantee). See **`docs/en/DEVELOPMENT.md`**, **`docs/en/SSE_PROTOCOL.md`**,
     **`docs/en/CONFIGURATION.md`**. **Transparent tool-failure retry** (**`[tool_registry] tool_retry_*`**, off by default): when enabled,
     read-only approval-free tools (`http_fetch` requires a URL matching `http_fetch_allowed_prefixes`, `read_dir` requires a non-external path;
-  `codebase_semantic_search` and other tools whose params can write side effects are hard-excluded)
+  tools whose params can write side effects are hard-excluded)
     transparently retry transient errors (default `timeout` / `http_timeout` / `rate_limited` / `http_network_error`)
     at the dispatch layer with backoff `min(backoff*2^(n-1), 5000)`; intermediate failures are **not** written to model context, only the final result is;
   user cancel stops retrying. See **`docs/en/CONFIGURATION.md`**.
@@ -132,9 +132,10 @@ This document describes built-in tools, common function-calling JSON examples, a
   - `web_search`: **Web search**. Default **`web_search_provider = worbrow`** ([worbrow](https://crates.io/crates/worbrow)
     **≥0.2.0** drives local **Firefox / Chrome/Edge** headless; engine chain **bing→duckduckgo**; **no API key**; alias `browser`;
     results may include quality flags such as ads/dictionary). Optional **`brave`** ([Brave Search API](https://brave.com/search/api/))
-      or **`tavily`** ([Tavily](https://tavily.com/)) with `web_search_api_key` / `CM_WEB_SEARCH_API_KEY`. Prefer `search_in_files` for exact string/regex;
-    use `codebase_semantic_search` for **hybrid FTS + vector** retrieval (default `retrieve_mode: hybrid`; needs `rebuild_index`;
-      see below and **`docs/en/CONFIGURATION.md`**).
+      or **`tavily`** ([Tavily](https://tavily.com/)) with `web_search_api_key` / `CM_WEB_SEARCH_API_KEY`.
+      Prefer `search_in_files` for exact string/regex.
+    (`codebase_semantic_search` and local vector embeddings were removed together with the
+      `fastembed` feature — see `CHANGELOG.md`.)
   - `http_fetch`: **GET** (default) or **HEAD**. GET returns status, Content-Type, **redirect chain**, body (timeouts/size caps);
     **HEAD** skips body. Body decoding: **`Content-Type` charset**, HTML **`<meta charset>`** / **http-equiv=Content-Type**, `<?xml encoding=…?>`,
     else **`chardetng`** sniffing; `application/json` prefers UTF-8; binary types (`image/*`, etc.)
@@ -246,7 +247,7 @@ This document describes built-in tools, common function-calling JSON examples, a
       so you do not get a misleading missing-`path` Schema error. `read_file` supports ranges, line caps,
       **`anchor_line`/`context_lines`** (symmetric window around a search hit;
     mutually exclusive with `start_line`/`end_line`), **`encoding`** (`utf-8` strict, `utf-8-sig`, `gb18030`/`gbk`/`big5`, `utf-16le`/`be`, `auto`, …;
-      malformed → error). For broad code analysis, prefer shrinking the candidate set with `search_in_files` / `codebase_semantic_search` (index required)
+      malformed → error). For broad code analysis, prefer shrinking the candidate set with `search_in_files` / `glob_files` / `list_tree`
     before segmented reads. `modify_file` can replace line ranges or insert after a line. **Per-turn** `read_file` cache (mtime+size;
       cleared on writes / workspace change), key includes **encoding**,
       cap **`read_file_turn_cache_max_entries`**. Web `GET /workspace/file` caps **1 MiB**, same decoding,
@@ -266,14 +267,6 @@ This document describes built-in tools, common function-calling JSON examples, a
       a missing checker (e.g. no `python3`)
       or timeout skips silently without blocking the write. `modify_file` `replace_lines` / `insert_after_line` (streaming local edits) are not prechecked.
   - `read_dir` / `glob_files` / `list_tree`: List dir; glob recurse; tree with `max_depth` / `max_entries` caps, stay inside workspace.
-  - `codebase_semantic_search`: **Hybrid** code search (SQLite **FTS5** + **fastembed** vectors, separate from long-term memory;
-    **`crabmate_codebase_chunks_fts`** external-content table + triggers;
-    **`crabmate_codebase_files`** fingerprints). **`rebuild_index: true`** → **`.crabmate/codebase_semantic.sqlite`** (schema **v4**+). **Incremental**
-    workspace-wide rebuild by default;
-    subtree **`path`** replaces that prefix only. **Rust** symbol hint lines before embed. **`query`** default **`retrieve_mode: hybrid`** (BM25 +
-      cosine via **`hybrid_alpha`**); **`semantic_only`** / **`fts_only`**. **`fts_top_n`**, **`hybrid_semantic_pool`**,
-      **`query_max_chunks`** tune cost. **`codebase_semantic_rebuild_max_files`** caps re-embeds. Not read-only. Disable:
-    `codebase_semantic_search_enabled = false`. Invalidation: chunk deletes sync FTS via triggers; broad tools may full-clear.
   - `markdown_check_links`: Scan Markdown (default `README.md`, `docs/`) for relative links and `#fragment` anchors;
     `output_format=text|json|sarif`. External `http(s)://` default offline; optional `allowed_external_prefixes` enables HEAD probes (deduped cache).
   - **Spell / AST search**: `typos`, `codespell`,
@@ -969,30 +962,6 @@ Typical `run_command` invocations of `cargo audit` / `cargo deny check` issues:
   ```
   On success, line 1 is **`crabmate_tool_output` v1** (`pattern`, workspace-relative `root`, `match_count`, `files_visited`, `truncated`,
     …). Invalid regex → `search_in_files_invalid_regex`; bad glob → `search_in_files_invalid_glob`.
-- `codebase_semantic_search` (fastembed/ONNX; same stack as long-term memory):
-  - Workspace-wide incremental rebuild (query optional):
-  ```json
-  {"rebuild_index": true}
-  ```
-  - Force full rebuild:
-  ```json
-  {"rebuild_index": true, "incremental": false}
-  ```
-  - Rebuild subtree only:
-  ```json
-  {"rebuild_index": true, "path": "src"}
-  ```
-  - Default **hybrid** query:
-  ```json
-  {"query": "chat job queue concurrency", "top_k": 6, "query_max_chunks": 20000}
-  ```
-  - Vector-only / FTS-only:
-  ```json
-  {"query": "How does SSE approval work?", "retrieve_mode": "semantic_only", "top_k": 8}
-  ```
-  ```json
-  {"query": "hybrid_alpha", "retrieve_mode": "fts_only", "top_k": 10, "fts_top_n": 200}
-  ```
 - `apply_patch` (**unified diff**; dry-run then apply—small steps, rollback-friendly, context-rich):
   - Same format as `git diff`: `---`/`+++` headers, `@@` hunks, `-`/`+` lines, **context lines start with a single space**.
   - Keep **2–3** context lines around edits; avoid zero-context one-line hunks.

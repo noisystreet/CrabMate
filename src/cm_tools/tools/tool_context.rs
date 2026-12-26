@@ -6,9 +6,7 @@
 use std::sync::Arc;
 
 use crate::cm_config::{AgentConfig, ExposeSecret};
-use crate::cm_tools::memory_tool_host::{
-    CodebaseSemanticToolHost, LongTermMemoryToolHost, ToolJobsToolHost,
-};
+use crate::cm_tools::memory_tool_host::{LongTermMemoryToolHost, ToolJobsToolHost};
 use crate::cm_tools::workspace::changelist::WorkspaceChangelist;
 
 /// 工具顶层分类（用于 `build_tools_filtered`、文档与后续按场景裁剪工具列表）。
@@ -33,8 +31,6 @@ impl ToolCategory {
 pub struct ToolContext<'a> {
     /// 主 Agent / `tool_context_for*` 路径填充；工作流节点等自建上下文可为 `None`（部分工具将报错）。
     pub cfg: Option<&'a AgentConfig>,
-    /// 代码语义检索；主 Agent 路径由 `cm_internal` 注入。
-    pub codebase_semantic_host: Option<&'a dyn CodebaseSemanticToolHost>,
     pub command_max_output_len: usize,
     pub allowed_commands: &'a [String],
     pub working_dir: &'a std::path::Path,
@@ -96,7 +92,6 @@ impl<'a> ToolContext<'a> {
     pub fn stub(working_dir: &'a std::path::Path, command_max_output_len: usize) -> Self {
         Self {
             cfg: None,
-            codebase_semantic_host: None,
             command_max_output_len,
             allowed_commands: &[],
             working_dir,
@@ -129,7 +124,6 @@ pub fn tool_context_for<'a>(
 ) -> ToolContext<'a> {
     ToolContext {
         cfg: Some(cfg),
-        codebase_semantic_host: None,
         command_max_output_len: cfg.command_exec.command_max_output_len,
         allowed_commands,
         working_dir,
@@ -155,21 +149,19 @@ pub fn tool_context_for<'a>(
 }
 
 /// 在 [`tool_context_for`] 基础上挂载单轮 `read_file` 缓存、会话变更集与可选记忆/后台任务宿主。
-#[allow(clippy::too_many_arguments)] // 逐项注入可选宿主（语义索引 / 长期记忆 / 后台任务），展开为结构体反而更绕
+#[allow(clippy::too_many_arguments)] // 逐项注入可选宿主（长期记忆 / 后台任务），展开为结构体反而更绕
 pub fn tool_context_for_with_read_cache_and_memory<'a>(
     cfg: &'a AgentConfig,
     allowed_commands: &'a [String],
     working_dir: &'a std::path::Path,
     read_file_turn_cache: Option<&'a crate::cm_tools::read_file_turn_cache::ReadFileTurnCache>,
     workspace_changelist: Option<&'a Arc<WorkspaceChangelist>>,
-    codebase_semantic_host: Option<&'a dyn CodebaseSemanticToolHost>,
     long_term_memory_host: Option<&'a dyn LongTermMemoryToolHost>,
     tool_jobs_host: Option<&'a dyn ToolJobsToolHost>,
 ) -> ToolContext<'a> {
     ToolContext {
         read_file_turn_cache,
         workspace_changelist,
-        codebase_semantic_host,
         long_term_memory_host,
         tool_jobs_host,
         ..tool_context_for(cfg, allowed_commands, working_dir)

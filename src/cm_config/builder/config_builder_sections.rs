@@ -300,22 +300,6 @@ pub(crate) struct ConfigBuilderMcpClient {
 }
 
 #[derive(Default)]
-pub(crate) struct ConfigBuilderCodebaseSemantic {
-    pub(crate) codebase_semantic_search_enabled: Option<bool>,
-    pub(crate) codebase_semantic_invalidate_on_workspace_change: Option<bool>,
-    pub(crate) codebase_semantic_index_sqlite_path: Option<String>,
-    pub(crate) codebase_semantic_max_file_bytes: Option<u64>,
-    pub(crate) codebase_semantic_chunk_max_chars: Option<u64>,
-    pub(crate) codebase_semantic_top_k: Option<u64>,
-    pub(crate) codebase_semantic_query_max_chunks: Option<u64>,
-    pub(crate) codebase_semantic_rebuild_max_files: Option<u64>,
-    pub(crate) codebase_semantic_rebuild_incremental: Option<bool>,
-    pub(crate) codebase_semantic_hybrid_alpha: Option<f64>,
-    pub(crate) codebase_semantic_fts_top_n: Option<u64>,
-    pub(crate) codebase_semantic_hybrid_semantic_pool: Option<u64>,
-}
-
-#[derive(Default)]
 pub(crate) struct ConfigBuilderToolRegistryPolicy {
     pub(crate) tool_registry_http_fetch_wall_timeout_secs: Option<u64>,
     pub(crate) tool_registry_http_request_wall_timeout_secs: Option<u64>,
@@ -377,7 +361,6 @@ pub(crate) struct ConfigBuilder {
     pub(crate) tool_call_explain: ConfigBuilderToolCallExplain,
     pub(crate) long_term_memory: ConfigBuilderLongTermMemory,
     pub(crate) mcp_client: ConfigBuilderMcpClient,
-    pub(crate) codebase_semantic: ConfigBuilderCodebaseSemantic,
     pub(crate) tool_registry_policy: ConfigBuilderToolRegistryPolicy,
     /// `id -> 未合并条目`；在 [`crate::cm_config::config::finalize`] 中与全局 cursor rules 设置一并落成 `AgentConfig.roles_prompts.agent_roles`。
     pub(crate) agent_role_entries: HashMap<String, agent_roles::AgentRoleEntryBuilder>,

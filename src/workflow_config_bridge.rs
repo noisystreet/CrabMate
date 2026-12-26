@@ -34,31 +34,6 @@ pub fn workflow_config_from(cfg: &AgentConfig) -> WorkflowConfig {
         command_max_output_len: cfg.command_exec.command_max_output_len,
         test_result_cache_enabled: cfg.chat_queues_cache.test_result_cache_enabled,
         test_result_cache_max_entries: cfg.chat_queues_cache.test_result_cache_max_entries,
-        codebase_semantic_enabled: cfg.codebase_semantic.codebase_semantic_search_enabled,
-        codebase_semantic_invalidate_on_workspace_change: cfg
-            .codebase_semantic
-            .codebase_semantic_invalidate_on_workspace_change,
-        codebase_semantic_index_sqlite_path: cfg
-            .codebase_semantic
-            .codebase_semantic_index_sqlite_path
-            .clone(),
-        codebase_semantic_max_file_bytes: cfg.codebase_semantic.codebase_semantic_max_file_bytes,
-        codebase_semantic_chunk_max_chars: cfg.codebase_semantic.codebase_semantic_chunk_max_chars,
-        codebase_semantic_top_k: cfg.codebase_semantic.codebase_semantic_top_k,
-        codebase_semantic_query_max_chunks: cfg
-            .codebase_semantic
-            .codebase_semantic_query_max_chunks,
-        codebase_semantic_rebuild_max_files: cfg
-            .codebase_semantic
-            .codebase_semantic_rebuild_max_files,
-        codebase_semantic_rebuild_incremental: cfg
-            .codebase_semantic
-            .codebase_semantic_rebuild_incremental,
-        codebase_semantic_hybrid_alpha: cfg.codebase_semantic.codebase_semantic_hybrid_alpha,
-        codebase_semantic_fts_top_n: cfg.codebase_semantic.codebase_semantic_fts_top_n,
-        codebase_semantic_hybrid_semantic_pool: cfg
-            .codebase_semantic
-            .codebase_semantic_hybrid_semantic_pool,
     }
 }
 
@@ -79,7 +54,6 @@ mod tests {
         cfg.web_search.web_search_timeout_secs = 11;
         cfg.web_search.web_search_max_results = 5;
         cfg.chat_queues_cache.test_result_cache_enabled = true;
-        cfg.codebase_semantic.codebase_semantic_top_k = 9;
         // S7：多根集合也必须搬过去——漏搬的表现是「节点内读同级仓仍被拒」，
         // 不会报错，所以必须落在这条「关键字段一一对上」的断言里。
         cfg.workspace_roots.workspace_allowed_roots = vec![std::path::PathBuf::from("/tmp/roots")];
@@ -99,6 +73,5 @@ mod tests {
         assert_eq!(wf.web_search_timeout_secs, 11);
         assert_eq!(wf.web_search_max_results, 5);
         assert!(wf.test_result_cache_enabled);
-        assert_eq!(wf.codebase_semantic_top_k, 9);
     }
 }

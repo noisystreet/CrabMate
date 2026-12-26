@@ -16,12 +16,12 @@
 use serde_json::{Map, Value};
 
 use super::param_types::{
-    AppendFileArgs, CodeNavArgs, CodeStatsArgs, CodebaseSemanticSearchArgs, CoverageReportArgs,
-    CreateDirArgs, DeleteDirArgs, FileFromToOverwriteArgs, FileWriteArgs, GhApiArgs, GitArgs,
-    GlobFilesArgs, ListTreeArgs, ModifyFileArgs, ReadBinaryMetaArgs, ReadDirEnhancedArgs,
-    ReadFileArgs, RustAnalyzerArgs, SEARCH_REPLACE_NEW_TEXT_ALIASES, SEARCH_REPLACE_NEW_TEXT_KEY,
-    SEARCH_REPLACE_OLD_TEXT_ALIASES, SEARCH_REPLACE_OLD_TEXT_KEY, SearchInFilesEnhancedArgs,
-    SearchReplaceArgs, StructuredArgs, TableTextArgs,
+    AppendFileArgs, CodeNavArgs, CodeStatsArgs, CoverageReportArgs, CreateDirArgs, DeleteDirArgs,
+    FileFromToOverwriteArgs, FileWriteArgs, GhApiArgs, GitArgs, GlobFilesArgs, ListTreeArgs,
+    ModifyFileArgs, ReadBinaryMetaArgs, ReadDirEnhancedArgs, ReadFileArgs, RustAnalyzerArgs,
+    SEARCH_REPLACE_NEW_TEXT_ALIASES, SEARCH_REPLACE_NEW_TEXT_KEY, SEARCH_REPLACE_OLD_TEXT_ALIASES,
+    SEARCH_REPLACE_OLD_TEXT_KEY, SearchInFilesEnhancedArgs, SearchReplaceArgs, StructuredArgs,
+    TableTextArgs,
 };
 
 /// 别名键与目标键的匹配方式。
@@ -642,7 +642,6 @@ macro_rules! path_only_args {
 path_only_args!(
     CodeNavArgs,
     CodeStatsArgs,
-    CodebaseSemanticSearchArgs,
     CoverageReportArgs,
     CreateDirArgs,
     DeleteDirArgs,

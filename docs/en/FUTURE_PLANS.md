@@ -116,7 +116,7 @@ Compared with mainstream open-source agents (CrewAI, AutoGen, Mastra, LangChain 
 | Multi-agent collaboration | CrewAI, AutoGen | Single agent only (`logical_dual_agent` is logical role separation, not independent collaboration) |
 | Visual orchestration | Mastra, Flowise, LangFlow | No UI orchestrator |
 | Benchmark evaluation | SWE-bench, GAIA, HumanEval | Harness ready, not adopted |
-| External vector stores | Qdrant, pgvector, Pinecone | Local fastembed only |
+| External vector stores | Qdrant, pgvector, Pinecone | Local SQLite keyword recall only (local `fastembed` embeddings removed in #1634) |
 | Bidirectional MCP | MCP ecosystem | client side + server stdio (`mcp serve`) work; streamable HTTP egress pending |
 | Token / cost estimation | LangChain Usage Tracking | token budget / context chip shipped; cost estimation not implemented |
 | Proactive autonomous agent | AutoGPT, BabyAGI | Reactive; tools called on demand |

@@ -576,42 +576,6 @@ impl ConfigBuilder {
         let mcp = &mut self.mcp_client;
         mcp.mcp_enabled = agent.mcp_enabled.or(mcp.mcp_enabled);
         mcp.mcp_tool_timeout_secs = agent.mcp_tool_timeout_secs.or(mcp.mcp_tool_timeout_secs);
-        let cs = &mut self.codebase_semantic;
-        cs.codebase_semantic_search_enabled = agent
-            .codebase_semantic_search_enabled
-            .or(cs.codebase_semantic_search_enabled);
-        cs.codebase_semantic_invalidate_on_workspace_change = agent
-            .codebase_semantic_invalidate_on_workspace_change
-            .or(cs.codebase_semantic_invalidate_on_workspace_change);
-        override_opt_string_non_empty(
-            &mut cs.codebase_semantic_index_sqlite_path,
-            agent.codebase_semantic_index_sqlite_path.clone(),
-        );
-        cs.codebase_semantic_max_file_bytes = agent
-            .codebase_semantic_max_file_bytes
-            .or(cs.codebase_semantic_max_file_bytes);
-        cs.codebase_semantic_chunk_max_chars = agent
-            .codebase_semantic_chunk_max_chars
-            .or(cs.codebase_semantic_chunk_max_chars);
-        cs.codebase_semantic_top_k = agent.codebase_semantic_top_k.or(cs.codebase_semantic_top_k);
-        cs.codebase_semantic_query_max_chunks = agent
-            .codebase_semantic_query_max_chunks
-            .or(cs.codebase_semantic_query_max_chunks);
-        cs.codebase_semantic_rebuild_max_files = agent
-            .codebase_semantic_rebuild_max_files
-            .or(cs.codebase_semantic_rebuild_max_files);
-        cs.codebase_semantic_rebuild_incremental = agent
-            .codebase_semantic_rebuild_incremental
-            .or(cs.codebase_semantic_rebuild_incremental);
-        cs.codebase_semantic_hybrid_alpha = agent
-            .codebase_semantic_hybrid_alpha
-            .or(cs.codebase_semantic_hybrid_alpha);
-        cs.codebase_semantic_fts_top_n = agent
-            .codebase_semantic_fts_top_n
-            .or(cs.codebase_semantic_fts_top_n);
-        cs.codebase_semantic_hybrid_semantic_pool = agent
-            .codebase_semantic_hybrid_semantic_pool
-            .or(cs.codebase_semantic_hybrid_semantic_pool);
     }
 
     pub(super) fn merge_agent_role_rows(&mut self, rows: &[AgentRoleRow]) {

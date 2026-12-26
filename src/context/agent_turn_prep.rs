@@ -75,9 +75,6 @@ pub async fn prepare_tools_for_turn(
         }
         (None, _) => None,
     };
-    if !cfg.codebase_semantic.codebase_semantic_search_enabled {
-        tools_for_turn.retain(|t| t.function.name != tool_names::CODEBASE_SEMANTIC_SEARCH);
-    }
     if !cfg.long_term_memory.long_term_memory_enabled {
         tools_for_turn.retain(|t| {
             !matches!(

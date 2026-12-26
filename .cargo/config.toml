@@ -1,3 +1,4 @@
-# fastembed/ort 经 rust-lld 链接时可能找不到 libstdc++；用 gcc 作为链接器（Linux x86_64）。
+# 用 gcc 作为链接器（Linux x86_64）：历史原因是有依赖（fastembed/ort，已于 #1634 移除）经
+# rust-lld 链接时找不到 libstdc++。保持原样，避免换链接器引入新的行为差异。
 [target.x86_64-unknown-linux-gnu]
 linker = "gcc"

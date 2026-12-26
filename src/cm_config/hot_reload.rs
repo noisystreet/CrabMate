@@ -77,7 +77,6 @@ pub fn apply_hot_reload_config_subset(dst: &mut AgentConfig, src: &AgentConfig) 
     dst.tool_call_explain.clone_from(&src.tool_call_explain);
     dst.long_term_memory.clone_from(&src.long_term_memory);
     dst.mcp_client.clone_from(&src.mcp_client);
-    dst.codebase_semantic.clone_from(&src.codebase_semantic);
     dst.tool_registry_policy
         .clone_from(&src.tool_registry_policy);
     dst.turn_budget.clone_from(&src.turn_budget);

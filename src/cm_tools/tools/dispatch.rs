@@ -4,7 +4,7 @@
 
 use super::command;
 use super::specs_index::find_spec;
-use super::{ToolContext, ToolRunner, ToolSpec, tool_spec_requires_fastembed};
+use super::{ToolContext, ToolRunner, ToolSpec};
 use crate::cm_names as tool_names;
 use crate::cm_tool_result::{ToolError, ToolResult};
 use crate::cm_tools::tools::command::RunCommandError;
@@ -75,7 +75,7 @@ fn render_string_face_error(e: &ToolError) -> String {
     }
 }
 
-/// 执行前置：`fastembed` 特性门 → 注册表查找 → 入参宽容化 → schema 校验。
+/// 执行前置：注册表查找 → 入参宽容化 → schema 校验。
 ///
 /// [`run_tool`]（String 面）与 [`run_tool_dispatch`]（`Result` 面）**共用本函数**，
 /// 两者只在「错误如何渲染」上不同 —— 否则前置判定会有两份，漏改一处只表现为
@@ -85,11 +85,6 @@ fn prepare_builtin_dispatch<'a>(
     name: &str,
     args_json: &'a str,
 ) -> Result<(&'static ToolSpec, std::borrow::Cow<'a, str>), ToolError> {
-    if !cfg!(feature = "fastembed") && tool_spec_requires_fastembed(name) {
-        return Err(ToolError::invalid_args(
-            "codebase_semantic_search 需要 `fastembed` Cargo feature；当前构建未启用。".to_string(),
-        ));
-    }
     let spec = find_spec(name).ok_or_else(|| ToolError::unknown_tool(name))?;
     let args_eff = tool_args_validate::effective_builtin_tool_args_json(name, args_json)
         .map_err(ToolError::invalid_args)?;

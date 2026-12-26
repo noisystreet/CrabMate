@@ -325,7 +325,6 @@ async fn dispatch_sync_default_tool(p: SyncDefaultToolDispatchArgs<'_>) -> ToolR
             effective_working_dir,
             read_file_turn_cache.as_ref().map(|a| a.as_ref()),
             workspace_changelist.as_ref(),
-            Some(hosts.codebase_ref()),
             hosts.long_term_ref(),
             jobs_host
                 .as_ref()
@@ -368,7 +367,6 @@ async fn dispatch_sync_default_tool(p: SyncDefaultToolDispatchArgs<'_>) -> ToolR
                 work_dir.as_path(),
                 rfc.as_ref().map(|a| a.as_ref()),
                 wcl.as_ref(),
-                Some(hosts.codebase_ref()),
                 hosts.long_term_ref(),
                 jobs_host
                     .as_ref()

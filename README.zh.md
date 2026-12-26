@@ -145,6 +145,6 @@ cd "$CRABMATE_CLIENT_DIR" && make frontend   # 再指向 http://127.0.0.1:8080/ 
 
 中英文全量对照：[docs/中英文文档对照.md](docs/中英文文档对照.md)。设计文档索引：[docs/design/README.md](docs/design/README.md)。
 
-开发：默认 Cargo feature 为 **`server`**；按需开启 **`fastembed`**、**`project_metrics`**、**`docker_sandbox`**、
+开发：默认 Cargo feature 为 **`server`**；按需开启 **`project_metrics`**、**`docker_sandbox`**、
   **`gen-man`**（见根目录 **`Cargo.toml`** **`[features]`** 与 [AGENTS.md](AGENTS.md)）。
   fmt / clippy / test / pre-commit / SSE / E2E 见 [docs/测试指南.md](docs/测试指南.md)。

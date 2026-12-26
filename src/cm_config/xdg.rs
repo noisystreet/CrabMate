@@ -22,13 +22,13 @@ pub fn user_config_dir() -> PathBuf {
 
 /// `$XDG_CACHE_HOME/crabmate`，或 `~/.cache/crabmate`；可由 **`CM_CRABMATE_CACHE_DIR`** 覆盖。
 ///
-/// 用于可清理的下载物（如 **fastembed** ONNX）；勿把会话/密钥放此处。
+/// 用于可清理的下载物；勿把会话/密钥放此处。
 #[must_use]
 pub fn user_cache_dir() -> PathBuf {
     crate::cm_xdg::cache_dir()
 }
 
-/// 确保 `user_cache_dir()/name` 存在并返回该路径（`name` 为单段子目录名，如 `fastembed`）。
+/// 确保 `user_cache_dir()/name` 存在并返回该路径（`name` 为单段子目录名）。
 pub fn ensure_user_cache_subdir(name: &str) -> Result<PathBuf, String> {
     let name = name.trim().trim_matches('/');
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." {
@@ -38,11 +38,6 @@ pub fn ensure_user_cache_subdir(name: &str) -> Result<PathBuf, String> {
     crate::cm_xdg::ensure_dir_0700(&dir)
         .map_err(|e| format!("无法创建缓存目录 \"{}\": {e}", dir.display()))?;
     Ok(dir)
-}
-
-/// fastembed / ONNX 模型缓存目录（`$XDG_CACHE_HOME/crabmate/fastembed`）。
-pub fn ensure_fastembed_cache_dir() -> Result<PathBuf, String> {
-    ensure_user_cache_subdir("fastembed")
 }
 
 #[cfg(test)]
@@ -93,7 +88,7 @@ mod tests {
         unsafe {
             std::env::set_var(ENV_CACHE_DIR, tmp.path().join("cache-root"));
         }
-        let dir = ensure_user_cache_subdir("fastembed").expect("mkdir");
+        let dir = ensure_user_cache_subdir("cache-test").expect("mkdir");
         unsafe {
             std::env::remove_var(ENV_CACHE_DIR);
         }

@@ -12,6 +12,9 @@
 > 检索质量（FTS5 混合检索、query 构造）；语义分块与近重复合并；
 > 前端 `MemoryModal`（官方 UI 在 [`crabmate-client`](https://github.com/noisystreet/crabmate-client) 仓，本仓只负责契约）；
 > `long_term_remember` / `long_term_forget` 等模型侧工具的行为变更。
+>
+> **2026-12-26 补注（#1634）**：本地向量嵌入（`fastembed`）与 `long_term_memory_vector_backend = "fastembed"` 取值已整体移除；
+> 下文凡写「fastembed 开/关两条路径」「embedding 重算」的，现只剩「无向量」这一条路径（老库的 `embedding` 列保留、不再写入、也不参与召回）。
 
 ---
 
