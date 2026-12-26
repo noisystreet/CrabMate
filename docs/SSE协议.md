@@ -46,6 +46,12 @@
   吞掉导致单词粘连（见 `sendChatStream` 与 `join_sse_data_lines`）。
 - **正文 delta**：拼接后的字符串若 **不是** 控制面 JSON（解析失败），或解析后判定为 **`plain`**，则作为助手正文片段交给 `onDelta`。
 - **流结束**：可能收到字面量 **`[DONE]`**（与 OpenAI 兼容习惯一致），前端忽略，不当作正文。另见控制面 **`stream_ended`**。
+- **空闲心跳**：流**空闲满 15 s** 时，服务端补发一帧
+  **`data: {"type":"CUSTOM","customType":"stream_heartbeat","data":{}}`**（`SSE_HEARTBEAT_FRAME`，间隔 `SSE_HEARTBEAT_INTERVAL`）。
+  **不是注释帧**（`: \n\n` 这类注释不算 `data:` 负载，消费者的「多久没收到 data 负载」判据看不到它，#1620）。
+  该帧**不带 `id:`**，不占重连环形缓冲、不参与 `stream_resume` 回放；有业务帧时计时重置，故只在静默期出现。
+  两端都按**忽略**处理：本仓 `classify_ag_ui_sse_data` 判 `handled`（只认 `type == "CUSTOM"`），
+  Client `ag_ui_parser::dispatch_custom` 的 `_ => {}`（未知 `customType`）。
 
 ## 信封形状
 
@@ -449,6 +455,7 @@ CrabMate 专有事件通过 `{"type":"CUSTOM","customType":"…","data":{…}}` 
 | `stream_draining` | `stream_draining` | `on_stream_draining` → Draining 文案（不清 abort/resume；不置 `saw_stream_ended`） |
 | `chat_ui_separator` | `chat_ui_separator` | 忽略 |
 | `sse_capabilities` | `sse_capabilities` | 忽略 |
+| `stream_heartbeat` | —（无 v1 对应） | 忽略（空闲心跳，`data:{}`；**无 `id:`**、不进 `stream_resume` 回放，#1620） |
 
 **`command_approval` 的 `data` 字段**（camelCase 键；语义与 v1 `command_approval_request` 一致。
   公开解析类型 **`cm_sse_protocol::CommandApprovalData`**——由 snake 面 `CommandApprovalBody` 经 `From` 转换生成；缺省键出站为 `null`，**不省略**）：

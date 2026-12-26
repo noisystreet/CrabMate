@@ -10,6 +10,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **`/chat/stream` 的空闲心跳改成带 `data:` 的 `CUSTOM` 帧（#1620）。**
+  此前用的是 axum `Sse::keep_alive(KeepAlive::default())`，发的只是**注释帧**（`: \n\n`，每 15 s）——
+  注释不算 `data:` 负载，Client 的「多久没收到 `data:` 负载」上限（`SSE_NO_TERMINAL_PAYLOAD_CEILING_MS`，1 h，见 #780）
+  看不到它，长工具静默时仍会攒到上限、被当成断流。现改发常量
+  **`SSE_HEARTBEAT_FRAME = {"type":"CUSTOM","customType":"stream_heartbeat","data":{}}`**
+  （`KeepAlive::new().interval(15s).event(Event::default().data(…))`；**不能用 `KeepAlive::text(..)`**，
+  axum 0.8 的 `text()` 发的仍是 `comment`）。三个 `/chat/stream` 响应点（主路径 / 重连路径 / 内建命令单帧）共用 `sse_keep_alive()`。
+  **不带 `id:`**、不经 `SseStreamHub`：不占 `id` / 重连环形缓冲槽位，也不参与 `stream_resume` 回放。
+  两端都按忽略处理：本仓 `classify_ag_ui_sse_data` 认 `type == "CUSTOM"` 即 `handled`，
+  Client `ag_ui_parser::dispatch_custom` 的 `_ => {}`（未知 `customType`）。**不动 `SSE_PROTOCOL_VERSION`**，
+  金样 `fixtures/sse_ag_ui_golden.jsonl` 加一行；协议文档 `docs/SSE协议.md` / `docs/en/SSE_PROTOCOL.md` 同步。
+
 ### Changed
 
 - **`crabmatectl start <name>` 省略 `--workspace` 时改用 `instances.toml` 的声明值，并回显 workspace 来源（#1629）。**

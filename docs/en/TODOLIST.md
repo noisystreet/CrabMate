@@ -167,6 +167,9 @@ Directional backlog distilled from comparisons with ecosystems such as AutoGen, 
   / [`api/`](https://github.com/noisystreet/crabmate-client/tree/main/frontend/src/api)).
 
 - [ ] Optional debug payloads (dev-only).
+- [ ] **Idle heartbeat for the other SSE**: `/chat/stream` now keeps alive with an ignorable `CUSTOM`
+  heartbeat frame (`SSE_HEARTBEAT_FRAME` / `sse_keep_alive()`, #1620); `src/web/workspace/clone_stream.rs`
+  still uses `KeepAlive::default()` (comment frames) — do the same there if needed.
 
 ---
 
