@@ -349,30 +349,141 @@ fn start_without_workspace_accepts_pending_declaration() {
     let mut c = cmd(Some("pending"));
     c.instances_file = Some(decl.display().to_string());
 
-    let args = start_args(&ctx, &c, None).expect("待绑定实例应允许省略 --workspace");
+    let (args, notes) = start_args(&ctx, &c, None).expect("待绑定实例应允许省略 --workspace");
     assert!(
         args.workspace.is_none(),
         "省略 workspace 的声明必须以待绑定态启动，不得代填任何占位目录"
+    );
+    assert!(
+        notes.is_empty(),
+        "待绑定没有「来源」可言，别多打噪音：{notes:?}"
     );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 对照：声明**写了** workspace 时，人工 `start` 仍要显式 `--workspace`
-/// —— 声明不是人工启动的 workspace 来源，改了声明值不该悄悄换掉目录。
+/// 声明**写了** workspace ⇒ 人工 `start` 直接用声明值（#1629）。
+///
+/// 与 `restart` / `supervise` / `start --all` 同源：声明是「实例应该是什么」的事实来源。
+/// 旧口径（报 `missing_workspace`、逼用户把声明值再抄一遍）是孤例。
 #[test]
-fn start_without_workspace_still_requires_flag_when_declaration_has_one() {
+fn start_without_workspace_uses_declared_workspace() {
     let (ctx, dir) = temp_ctx("bound_start");
     let decl = write_decl(&dir, "[instances.bound]\nworkspace = \"/tmp/nope-bound\"\n");
     let mut c = cmd(Some("bound"));
     c.instances_file = Some(decl.display().to_string());
 
-    let e = start_args(&ctx, &c, None).expect_err("声明写了 workspace 时仍应要求 --workspace");
-    assert_eq!(e.error_code, "missing_workspace");
+    let (args, notes) = start_args(&ctx, &c, None).expect("声明写了 workspace 时应直接采用");
+    assert_eq!(
+        args.workspace.as_deref(),
+        Some("/tmp/nope-bound"),
+        "应与 restart/supervise 消费同一个声明值"
+    );
     assert!(
-        e.message.contains("--workspace"),
-        "提示必须说清该给什么：{}",
-        e.message
+        notes.iter().any(|n| n.contains("instances.toml 声明")),
+        "来源必须回显（状态记录只存路径值，事后无从反查）：{notes:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明里的相对路径要**先归一**再进启动规格（`workspace_path`：`~` 展开 + 绝对化）——
+/// 拿裸串会与 `supervise` 解析出不同目录。
+#[test]
+fn start_without_workspace_absolutizes_declared_relative_path() {
+    let (ctx, dir) = temp_ctx("bound_rel");
+    let decl = write_decl(&dir, "[instances.rel]\nworkspace = \"proj-a\"\n");
+    let mut c = cmd(Some("rel"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let (args, _) = start_args(&ctx, &c, None).expect("相对路径的声明值也应可用");
+    let ws = args.workspace.expect("必须给出声明值");
+    assert!(ws.starts_with('/'), "必须已绝对化：{ws}");
+    assert!(ws.ends_with("proj-a"), "末段应保留：{ws}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明值作来源时，与**上次启动值**不同要把差异说破（否则就是「悄悄换目录」）。
+#[test]
+fn start_declared_workspace_reports_difference_from_last_start() {
+    let (ctx, dir) = temp_ctx("bound_changed");
+    let decl = write_decl(
+        &dir,
+        "[instances.bound]\nworkspace = \"/tmp/declared-new\"\n",
+    );
+    let mut c = cmd(Some("bound"));
+    c.instances_file = Some(decl.display().to_string());
+
+    // 上次启动值是 /tmp/old-ws（记录只存值、不存来源）
+    let path = ctx.record_path("bound").expect("记录路径");
+    std::fs::create_dir_all(path.parent().expect("父目录")).expect("建状态目录");
+    let mut rec = InstanceRecord::new("bound");
+    rec.workspace = Some("/tmp/old-ws".to_string());
+    record::write_atomic(&path, &rec).expect("写记录");
+
+    let (args, notes) = start_args(&ctx, &c, None).expect("应使用声明值");
+    assert_eq!(args.workspace.as_deref(), Some("/tmp/declared-new"));
+    assert!(
+        notes.iter().any(|n| n.contains("与上次启动值不同")),
+        "值变了必须提示：{notes:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 显式 `--workspace` 仍覆盖声明值，并把「本次一次性、下次 restart 回声明值」说破。
+#[test]
+fn start_explicit_workspace_overrides_declaration_with_note() {
+    let (ctx, dir) = temp_ctx("override_declared");
+    let decl = write_decl(&dir, "[instances.bound]\nworkspace = \"/tmp/nope-bound\"\n");
+    let mut c = cmd(Some("bound"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let (args, notes) =
+        start_args(&ctx, &c, Some("/tmp/chosen")).expect("显式 --workspace 应直接采用");
+    assert_eq!(args.workspace.as_deref(), Some("/tmp/chosen"));
+    assert!(
+        notes.iter().any(|n| n.contains("覆盖了声明值")),
+        "覆盖本身必须可见（旧实现是静默的）：{notes:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `--workspace` 与声明值**同一个目录**时不啰嗦（否则每次正常启动都多一条噪音）。
+#[test]
+fn start_explicit_workspace_equal_to_declaration_is_quiet() {
+    let (ctx, dir) = temp_ctx("override_same");
+    let decl = write_decl(&dir, "[instances.bound]\nworkspace = \"/tmp/same-ws\"\n");
+    let mut c = cmd(Some("bound"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let (args, notes) =
+        start_args(&ctx, &c, Some("/tmp/same-ws")).expect("显式 --workspace 应直接采用");
+    assert_eq!(args.workspace.as_deref(), Some("/tmp/same-ws"));
+    assert!(notes.is_empty(), "值相同就不该有覆盖提示：{notes:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 比较之前要**归一**：声明写绝对路径、`--workspace` 给相对路径（同一目录）不算「覆盖」。
+#[test]
+fn start_relative_cli_workspace_equal_to_declaration_is_quiet() {
+    let cwd = paths::absolutize(".").expect("当前目录");
+    let (ctx, dir) = temp_ctx("override_rel_same");
+    let decl = write_decl(
+        &dir,
+        &format!("[instances.bound]\nworkspace = \"{}\"\n", cwd.display()),
+    );
+    let mut c = cmd(Some("bound"));
+    c.instances_file = Some(decl.display().to_string());
+
+    let (args, notes) = start_args(&ctx, &c, Some(".")).expect("显式 --workspace 应直接采用");
+    assert_eq!(args.workspace.as_deref(), Some("."));
+    assert!(
+        notes.is_empty(),
+        "同一目录不该报「覆盖」（比较前要归一）：{notes:?}"
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -399,7 +510,7 @@ fn start_explicit_workspace_wins_over_pending_declaration() {
     let mut c = cmd(Some("pending"));
     c.instances_file = Some(decl.display().to_string());
 
-    let args = start_args(&ctx, &c, Some("/tmp/chosen")).expect("显式 workspace 应直接采用");
+    let (args, _) = start_args(&ctx, &c, Some("/tmp/chosen")).expect("显式 workspace 应直接采用");
     assert_eq!(args.workspace.as_deref(), Some("/tmp/chosen"));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -427,7 +538,7 @@ fn start_pending_declaration_reuses_runtime_binding() {
     )
     .expect("写绑定文件");
 
-    let args = start_args(&ctx, &c, None).expect("应沿用运行期绑定");
+    let (args, _) = start_args(&ctx, &c, None).expect("应沿用运行期绑定");
     assert_eq!(
         args.workspace.as_deref(),
         Some("/tmp/bound-ws"),
@@ -457,7 +568,7 @@ fn start_pending_declaration_passes_empty_binding_through() {
     )
     .expect("写绑定文件");
 
-    let args = start_args(&ctx, &c, None).expect("空串绑定应可带出");
+    let (args, _) = start_args(&ctx, &c, None).expect("空串绑定应可带出");
     assert_eq!(
         args.workspace.as_deref(),
         Some(""),

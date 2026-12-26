@@ -196,6 +196,16 @@ pub fn warn(items: &[String]) {
     }
 }
 
+/// `up` 的**说明**（如 `start` 的 workspace 取自哪个来源，#1629），**不是告警**。
+///
+/// 与 [`warn`] 分开是刻意的：`warn` 走 stderr 且带 `WARN:` 前缀，而一句「这次用了哪个目录」
+/// 不该看着像出了问题 —— 说明走 stdout、原样打。
+pub fn notes(items: &[String]) {
+    for n in items {
+        println!("{n}");
+    }
+}
+
 /// `up` 输出。
 pub fn up(out: &UpOutcome) {
     warn(&out.warnings);

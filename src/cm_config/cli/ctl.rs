@@ -141,8 +141,8 @@ pub struct StartCmd {
 
     /// 声明文件路径（默认 `$XDG_CONFIG_HOME/crabmate/instances.toml`）
     ///
-    /// `--all` 用它批量启动；单实例 `start` 也用它判断「该实例是否省略了 workspace」，
-    /// 省略时允许以待绑定态启动（#1577）。
+    /// `--all` 用它批量启动；单实例 `start` 也读它解析该实例的工作区来源（声明值 /
+    /// 是否待绑定，#1629）。
     #[arg(long = "instances-file", value_name = "FILE")]
     pub instances_file: Option<String>,
 
@@ -389,7 +389,7 @@ pub const SUBCOMMAND_NAMES: &[&str] = &[
     long_about = None
 )]
 pub struct CtlCli {
-    /// 实例 workspace 路径（`run` 必填；`start` 在声明里省略 workspace 时可省；其余子命令忽略）
+    /// 实例 workspace 路径（`run` 必填；`start` 省略时按「声明值 → 运行期绑定 → 待绑定」解析；其余子命令忽略）
     #[arg(long, global = true, value_name = "PATH")]
     pub workspace: Option<String>,
 

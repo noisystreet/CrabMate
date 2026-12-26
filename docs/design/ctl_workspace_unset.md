@@ -84,6 +84,36 @@
 
 该标志属对外 CLI 面变更，实现时须同步 `README.md` 与[命令行与路由](../命令行与路由.md)。
 
+### ⑤ 启动期 workspace 来源优先级（#1629）
+
+**本节补在三条核心语义（①–③）之外，不改它们。** 单实例人工 `crabmatectl start <name>` 的
+workspace 来源从「只有 `--workspace`」改为一条贯通的优先级（与 `restart` / `supervise` /
+`start --all` 同源，实现落点 `cm_ctl::run` 的 `manual_start_workspace`）：
+
+1. `--workspace`（CLI）—— **一次性**覆盖；
+2. `instances.toml` 的 `workspace` —— 实例配置的事实来源（经 `Declaration::workspace_path()`
+   归一：`~` 展开 + 绝对化，与 `supervise` / `restart` 取同一个值）；
+3. 运行期绑定 `.workspace-bound`（client `POST /workspace` 选过）—— 仅声明**省略** workspace 时；
+4. 都没有 ⇒ 待绑定，且**仅限**「声明里存在且省略 workspace」这一种。
+
+**不变的两支**：声明里**没有该实例**、声明**不可读** —— 仍报 `missing_workspace`（那时无从判断
+「是否待绑定」）。`crabmatectl run` 仍**必填** `--workspace`。
+
+**为什么改**：旧口径（「声明里写了 workspace 也不代读，人工 `start` 的唯一真源是命令行」）是孤例
+（`restart` / `supervise` / `start --all` 全都直接消费声明值），而且方向反了 —— 真正「悄悄换目录」
+的是 `restart`（CLI 覆盖一次性、无提示地回声明值）。那条原则要达成的目的（别让人不知道目录换了）
+改由**可观测性**承担：
+
+- 来源回显：`workspace 取自 instances.toml 声明：<path>`（`render::notes` 原样打到 stdout、**不带** `WARN:`
+  前缀 —— `warn` 那条走 stderr 且带前缀，是**告警**通道；一句「这次用了哪个目录」不该看着像出了问题）；
+- 实例**已在运行**时不下发（`ops::up` 直接复用健康实例，这次根本没选过目录）；
+- `--workspace` 覆盖且与声明值不同：`--workspace X 覆盖了声明值 Y：本次一次性生效，下次 restart / supervise 会回到声明值`；
+- 声明值与**上次启动值**（`InstanceRecord.workspace`）不同：直接打出 `旧 → 新`；
+- 与声明值相同的 `--workspace` 不出提示（否则每次正常启动都是噪音）。
+
+**非目标**：不引入 clap flag（`--workspace` / `--instances-file` 的 help 文本随之更新，故 `man/crabmatectl.1`
+需重生成）；不把 CLI 覆盖做成「粘住」（实例长期偏离声明会让收敛语义复杂化）；不碰 §2 ①–③。
+
 ## 3. 状态机
 
 ### 3.1 工作区三态（服务端）
@@ -206,8 +236,9 @@ Some(x) ──POST /workspace {path:""}─► Some("")          显式复位
 2. ~~socket 控制面的 `add` **仍必填 `workspace`**~~（`cm_ctl/control.rs` 的 `AddRequest.workspace: String`）——
   **已改判（#1577）**：`add`（CLI 与 socket）的 `workspace` 改为**可选**，省略即待绑定，与手写 `instances.toml`
   省略该键同形。原理由「client 知道目录才 `add`」把「先建实例、连上后再绑定」这条流程挡在门外（只能手写 TOML），
-  而 §2 ④ 的担心不需要靠必填来解决：`crabmatectl run` 与「声明里**已写** workspace 时的 `start`」仍要求显式
-  `--workspace`，只有**声明省略** workspace 的实例才允许待绑定启动，且 `add` 输出会明说「工作区待绑定」。
+  而 §2 ④ 的担心不需要靠必填来解决：`crabmatectl run` 仍要求显式 `--workspace`；单实例 `start` 的
+  workspace 来源按 §2 ⑤（#1629）的优先级解析 —— 只有**声明省略** workspace 的实例才允许待绑定启动，
+  且 `add` 输出会明说「工作区待绑定」。
 3. 错误码定为 **`WORKSPACE_NOT_SET`**（`cm_api_contract/error_codes.rs`），SSE 侧沿用既有的小写 `workspace_not_set`（[SSE 协议](../SSE协议.md)）。
 
 实现时确认的一条边界（本设计原未写明）：gate **只拦 `SyncDefault` 类工具**，出网类（`http_fetch` / `web_search` 等）

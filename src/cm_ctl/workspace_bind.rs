@@ -73,7 +73,11 @@ pub(crate) enum DeclaredWorkspace {
     /// 省略 workspace ⇒ 待绑定（可沿用运行期绑定）。
     Pending,
     /// 声明里写了 workspace —— 启动规格由声明决定。
-    Bound,
+    ///
+    /// 携带**归一化后**的路径（[`instances::Declaration::workspace_path`]：`~` 展开 +
+    /// 绝对化）。调用方不得改拿裸 `Declaration.workspace`——`workspace = "~/proj"` 那样
+    /// 的声明值不展开会解析成 `<cwd>/~/proj`，与 `supervise` / `restart` 分叉（#1629）。
+    Bound(String),
     /// 声明里没有这个实例（人工起的），运行期绑定仍是唯一线索。
     Absent,
     /// 声明文件当前不可用（权限 / 语法 / 路径），附原因。
@@ -83,7 +87,7 @@ pub(crate) enum DeclaredWorkspace {
 impl DeclaredWorkspace {
     /// 声明是否**钉住**了工作区（显式写了 `workspace`）。
     pub(crate) fn pins_workspace(&self) -> bool {
-        matches!(self, Self::Bound)
+        matches!(self, Self::Bound(_))
     }
 }
 
@@ -97,10 +101,20 @@ pub(crate) fn declared_workspace(path: &Path, name: &str) -> DeclaredWorkspace {
         Ok(f) => f,
         Err(e) => return DeclaredWorkspace::Unreadable(e.message),
     };
-    match file.instances.get(name) {
-        None => DeclaredWorkspace::Absent,
-        Some(d) if d.workspace.is_none() => DeclaredWorkspace::Pending,
-        Some(_) => DeclaredWorkspace::Bound,
+    let Some(decl) = file.instances.get(name) else {
+        return DeclaredWorkspace::Absent;
+    };
+    if decl.workspace.is_none() {
+        return DeclaredWorkspace::Pending;
+    }
+    // 归一化走 `workspace_path`（`~` 展开 + 绝对化），与 `supervise::step_for_decl` /
+    // `relaunch::plan_restart` 同一个函数：同一条声明不能在不同入口解析出不同目录。
+    match decl.workspace_path() {
+        Ok(Some(p)) => DeclaredWorkspace::Bound(p.display().to_string()),
+        // `workspace.is_some()` 时 `workspace_path()` 只会回 `Some(_)` 或报错；这里兜底按
+        // 待绑定处理，而不是把「没有可用路径」说成「声明给了值」。
+        Ok(None) => DeclaredWorkspace::Pending,
+        Err(e) => DeclaredWorkspace::Unreadable(e.message),
     }
 }
 
