@@ -153,10 +153,13 @@ pub(crate) fn fold_and_cap_summary_line(line: String) -> Option<String> {
 /// 语义槽：**与 Client `crabmate-client-api::tool_display` 同一套、同一优先级**。
 ///
 /// 两边不一致会让同一次调用在实时（SSE）与水合（历史回放）两条路上给出不同的一行。
+/// 组序照 Client 的 `VALUE_SLOTS = [Query, Path, Url, Ident]`——**Query 在 Path 之前**：
+/// `search_in_files` / `glob_files` 同时带 `pattern` 与 `path`（`root`）时，前者才是
+/// 「这次在找什么」，`root=.` 几乎没有信息量（#1619）。
 const SHELL_SLOT_KEYS: [&str; 3] = ["command", "cmd", "script"];
 const VALUE_SLOT_KEYS: [&[&str]; 4] = [
-    &["path", "paths", "file", "target", "root"],
     &["pattern", "query", "regex", "symbol"],
+    &["path", "paths", "file", "target", "root"],
     &["url", "endpoint"],
     &["id", "name", "session_id", "action"],
 ];
@@ -254,3 +257,57 @@ mod file_ops;
 mod gh_archive;
 mod git_files_diff;
 mod web_search;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// #1619：Query 槽排在 Path 槽之前——与 Client `tool_display` 的
+    /// `VALUE_SLOTS = [Query, Path, Url, Ident]` 同序（`root=.` 几乎没有信息量）。
+    #[test]
+    fn generic_arg_line_prefers_query_slot_over_path_slot() {
+        assert_eq!(
+            generic_arg_line(&json!({ "pattern": "x", "root": "." })).as_deref(),
+            Some("pattern=x")
+        );
+        assert_eq!(
+            generic_arg_line(&json!({ "path": "src/lib.rs", "query": "/a/b" })).as_deref(),
+            Some("query=/a/b")
+        );
+    }
+
+    /// 组序 query → path → url → ident；shell 槽仍最先（且不带 `key=` 前缀）。
+    #[test]
+    fn generic_arg_line_slot_group_order() {
+        assert_eq!(
+            generic_arg_line(&json!({ "command": "ls", "pattern": "x" })).as_deref(),
+            Some("ls")
+        );
+        assert_eq!(
+            generic_arg_line(&json!({ "path": "src/lib.rs", "url": "https://example.test/x" }))
+                .as_deref(),
+            Some("path=src/lib.rs")
+        );
+        assert_eq!(
+            generic_arg_line(&json!({ "url": "https://example.test/x", "id": "abc" })).as_deref(),
+            Some("url=https://example.test/x")
+        );
+    }
+
+    /// 组内按**键序**取第一个命中的键（`pattern` 先于 `query`）。
+    #[test]
+    fn generic_arg_line_first_key_wins_within_group() {
+        assert_eq!(
+            generic_arg_line(&json!({ "query": "q", "pattern": "p" })).as_deref(),
+            Some("pattern=p")
+        );
+    }
+
+    /// 没有可展示的参数时不出兜底行（`tool: <name>` 占位文案被 #1604 禁）。
+    #[test]
+    fn generic_arg_line_is_none_without_displayable_value() {
+        assert!(generic_arg_line(&json!({})).is_none());
+        assert!(generic_arg_line(&json!({ "pattern": "   ", "path": null })).is_none());
+    }
+}

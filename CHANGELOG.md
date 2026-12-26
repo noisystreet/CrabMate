@@ -60,6 +60,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **通用参数摘要的语义槽序与 Client `tool_display` 对齐：Query 槽排到 Path 槽之前（#1619）。**
+  `summary_args::VALUE_SLOT_KEYS` 的组序原是 path → query → url → ident，与它自己的注释
+  （「与 Client `crabmate-client-api::tool_display` 同一套、同一优先级」）和 Client 的
+  `VALUE_SLOTS = [Query, Path, Url, Ident]` 相反：同时带两槽的 args（`{"pattern":"x","root":"."}`）
+  在兜底路径给出 `root=.`，而 summary 缺失时 Client 从 args 重建会给出 `pattern=x`
+  ⇒ 同一次调用在实时（SSE）与水合两条路上可能不同一行。现只交换两组顺序，**不改 Client**
+  （Query 优先是它刻意的设计，反过来只会退化成 `root=.`）。`summary_args` 补 4 条单测钉住
+  组序 / 组内键序 / shell 槽优先 / 无值不出行；`tests_summarize` 那条钉旧槽序的兜底断言改为
+  `pattern=x`，并补一条 `glob_files` + 数组成员 `pattern`（`summary_line` 落空 ⇒ 走兜底）的样本。
+  不动 `SSE_PROTOCOL_VERSION`。
+
 - **自动续跑在 JSON 队列收尾也会触发（`#1386` L2 / `#1455` C 步）。**
   `WebTurnEndpoint::Json` 此前刻意不带暂停回传口（理由写的是「自动续跑对非流式没有语义」），
   `worker/json_job.rs` 收尾也不调 `maybe_auto_resume_next_turn`。但续跑回合本身就走 JSON 队列
