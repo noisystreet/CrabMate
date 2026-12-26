@@ -373,11 +373,14 @@ pub(super) struct AgentSection {
 pub(super) enum ConfigSourceError {
     /// 某个表里出现了结构体未声明的键。
     ///
-    /// `serde_detail` 是 serde 原始文案（含 `expected one of …` 候选键列表）：键名拼错时
-    /// 那是用户最需要的信息，不能因为换成结构化判定就丢掉。
+    /// `suggestion` 是同表内最近似的已知键，用来给拼写提示（**不**影响接受 / 拒绝判定）。
+    ///
+    /// `serde_detail` 是 serde 原始文案（含 `expected one of …` 全量候选键列表）：它有一屏长，
+    /// 只在 `CM_VERBOSE` 为真时展示（#1637）；默认输出只给最近似候选。
     UnknownKey {
         table: &'static str,
         key: String,
+        suggestion: Option<String>,
         serde_detail: String,
     },
     /// 其它 TOML / 类型错误。
@@ -397,20 +400,87 @@ impl ConfigSourceError {
     }
 }
 
-impl std::fmt::Display for ConfigSourceError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl ConfigSourceError {
+    /// 人读消息（#1637）。
+    ///
+    /// `verbose` 为真时才追加 serde 原文——它含 `expected one of …` 的全量候选键表，
+    /// 对「拼错一个字母」的用户是整屏噪音；默认只给最近似候选 + 去哪儿看全表。
+    ///
+    /// 独立成带参数的函数（而不是只靠 `Display`）是为了让用例能在**不改进程环境变量**的前提下
+    /// 断言两种形态：edition 2024 的 `std::env::set_var` 是 `unsafe`，本仓不写 `unsafe`。
+    fn message(&self, verbose: bool) -> String {
         match self {
             Self::UnknownKey {
                 table,
                 key,
+                suggestion,
                 serde_detail,
-            } => write!(
-                f,
-                "未知配置键 `{key}`（{table} 段拒绝未知字段，见 docs/配置说明.md）：{serde_detail}"
-            ),
-            Self::Toml(e) => f.write_str(&e.to_string()),
+            } => {
+                let mut msg = format!("未知配置键 `{key}`（{table} 段拒绝未知字段）");
+                if let Some(hint) = suggestion {
+                    msg.push_str(&format!("——你是不是想写 `{hint}`？"));
+                }
+                if verbose {
+                    msg.push_str(&format!("：{serde_detail}"));
+                } else {
+                    msg.push_str(&format!(
+                        "（完整候选键表见 docs/配置说明.md；或设 {ENV_VERBOSE_CONFIG_ERRORS}=1 后重跑）"
+                    ));
+                }
+                msg
+            }
+            Self::Toml(e) => e.to_string(),
         }
     }
+}
+
+impl std::fmt::Display for ConfigSourceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message(verbose_config_errors()))
+    }
+}
+
+/// 展开「未知配置键」报错里 serde 原文（含全量候选键表）的环境变量开关（#1637）。
+pub(crate) const ENV_VERBOSE_CONFIG_ERRORS: &str = "CM_VERBOSE";
+
+/// 是否展开完整候选键表（`CM_VERBOSE=1|true|yes|on`）。
+fn verbose_config_errors() -> bool {
+    std::env::var(ENV_VERBOSE_CONFIG_ERRORS)
+        .ok()
+        .and_then(|v| parse_bool_like(&v))
+        .unwrap_or(false)
+}
+
+/// 最近似键的接受上限（编辑距离）：超过就不猜，避免给出误导性建议。
+const NEAREST_KEY_MAX_DISTANCE: usize = 3;
+
+/// `key` 在同表已知键里的最近似候选（编辑距离 ≤ [`NEAREST_KEY_MAX_DISTANCE`]；同分取字典序最小）。
+///
+/// 只做**提示**：未知键仍然被 `deny_unknown_fields` 拒绝。
+fn nearest_known_key(key: &str, known: &BTreeSet<String>) -> Option<String> {
+    known
+        .iter()
+        .map(|cand| (edit_distance(key, cand), cand))
+        .filter(|(dist, _)| *dist <= NEAREST_KEY_MAX_DISTANCE)
+        .min()
+        .map(|(_, cand)| cand.clone())
+}
+
+/// Levenshtein 距离（插入 / 删除 / 替换各计 1 步）。
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = Vec::with_capacity(b.len() + 1);
+        cur.push(i + 1);
+        for (j, cb) in b.iter().enumerate() {
+            let replace = prev[j] + usize::from(ca != cb);
+            cur.push(replace.min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 /// 某类型接受的键名集合：由**默认值序列化**得到，因此不会与结构体字段漂移。
@@ -429,40 +499,44 @@ fn first_unknown<'a>(
     keys.find(|k| !known.contains(*k)).cloned()
 }
 
-/// 表段（`[agent]` / `[tool_registry]`）里的第一个未知键。
+/// 表段（`[agent]` / `[tool_registry]`）里的第一个未知键，及其最近似已知键。
 fn unknown_in_section(
     root: &toml::map::Map<String, toml::Value>,
     table: &'static str,
     known: &BTreeSet<String>,
-) -> Option<(&'static str, String)> {
+) -> Option<(&'static str, String, Option<String>)> {
     let section = root.get(table)?.as_table()?;
     let key = first_unknown(section.keys(), known)?;
-    Some((table, key))
+    let hint = nearest_known_key(&key, known);
+    Some((table, key, hint))
 }
 
-/// 表数组（`[[agent_roles]]` / `[[scheduled_agent_task]]`）任一行的第一个未知键。
+/// 表数组（`[[agent_roles]]` / `[[scheduled_agent_task]]`）任一行的第一个未知键，及其最近似已知键。
 fn unknown_in_rows(
     root: &toml::map::Map<String, toml::Value>,
     table: &'static str,
     known: &BTreeSet<String>,
-) -> Option<(&'static str, String)> {
+) -> Option<(&'static str, String, Option<String>)> {
     for row in root.get(table)?.as_array()? {
         let Some(row) = row.as_table() else {
             continue;
         };
         if let Some(key) = first_unknown(row.keys(), known) {
-            return Some((table, key));
+            let hint = nearest_known_key(&key, known);
+            return Some((table, key, hint));
         }
     }
     None
 }
 
-/// 在 `toml::Value` 上定位第一个未知键（`(表名, 键名)`）。
-fn find_unknown_key(s: &str) -> Option<(&'static str, String)> {
+/// 在 `toml::Value` 上定位第一个未知键（`(表名, 键名, 最近似已知键)`）。
+fn find_unknown_key(s: &str) -> Option<(&'static str, String, Option<String>)> {
     let value: toml::Value = toml::from_str(s).ok()?;
     let root = value.as_table()?;
-    if let Some(key) = first_unknown(root.keys(), &known_keys::<ConfigFile>()) {
-        return Some(("顶层", key));
+    let top_known = known_keys::<ConfigFile>();
+    if let Some(key) = first_unknown(root.keys(), &top_known) {
+        let hint = nearest_known_key(&key, &top_known);
+        return Some(("顶层", key, hint));
     }
     unknown_in_section(root, "agent", &known_keys::<AgentSection>())
         .or_else(|| unknown_in_section(root, "tool_registry", &known_keys::<ToolRegistrySection>()))
@@ -483,10 +557,11 @@ fn parse_strict<T: serde::de::DeserializeOwned + Default + Serialize>(
     match toml::from_str::<T>(s) {
         Ok(v) => Ok(v),
         Err(e) => match find_unknown_key(s) {
-            // 未知键：类别结构化，但**保留** serde 原文（含候选键列表）。
-            Some((table, key)) => Err(ConfigSourceError::UnknownKey {
+            // 未知键：类别结构化，但**保留** serde 原文（含候选键列表，仅在 verbose 时展示）。
+            Some((table, key, suggestion)) => Err(ConfigSourceError::UnknownKey {
                 table,
                 key,
+                suggestion,
                 serde_detail: e.to_string(),
             }),
             None => Err(ConfigSourceError::Toml(e)),
@@ -680,5 +755,46 @@ model = "m"
     fn parse_bool_like_invalid() {
         assert_eq!(parse_bool_like("maybe"), None);
         assert_eq!(parse_bool_like(""), None);
+    }
+
+    #[test]
+    fn edit_distance_counts_a_typo() {
+        assert_eq!(edit_distance("modl", "model"), 1);
+        assert_eq!(edit_distance("model", "model"), 0);
+        assert_eq!(edit_distance("", "abc"), 3);
+    }
+
+    /// #1637：未知键默认只给最近似候选，**不**甩 `expected one of …` 的全量键表。
+    #[test]
+    fn unknown_key_message_suggests_nearest_key_without_candidate_wall() {
+        let toml = r#"
+[agent]
+api_base = "https://api.example.com"
+modl = "m"
+"#;
+        let err = parse_agent_section(toml).expect_err("unknown key should fail");
+        let terse = err.message(false);
+        assert!(terse.contains("你是不是想写 `model`"), "got: {terse}");
+        assert!(!terse.contains("expected one of"), "got: {terse}");
+        assert!(terse.contains(ENV_VERBOSE_CONFIG_ERRORS), "got: {terse}");
+        // `CM_VERBOSE` 形态仍保留 serde 原文（含候选键表），否则排查靠猜。
+        let verbose = err.message(true);
+        assert!(verbose.contains("expected one of"), "got: {verbose}");
+    }
+
+    /// 距离太远就不猜：宁可不给建议，也不给误导性建议。
+    #[test]
+    fn unknown_key_message_omits_suggestion_when_nothing_is_close() {
+        let toml = r#"
+[agent]
+zzzzzzzzzzzzzzzz = 1
+"#;
+        let err = parse_agent_section(toml).expect_err("unknown key should fail");
+        let terse = err.message(false);
+        assert!(
+            terse.contains("未知配置键 `zzzzzzzzzzzzzzzz`"),
+            "got: {terse}"
+        );
+        assert!(!terse.contains("你是不是想写"), "got: {terse}");
     }
 }

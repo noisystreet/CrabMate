@@ -80,6 +80,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **CLI 错误信息降噪：一条错误只打印一次、未知配置键给最近似候选、绑定失败带下一步（#1637）。**
+  `cm_cli/config_load` 与 `main.rs` 各 `eprintln!` 一次 ⇒ 任何配置错误都在 stderr 出现两条相同消息；现删掉前者
+  （`require_api_key_for_cli_models_probe` 同病，一并改成把「该敲什么」写进返回的错误本身）。
+  `未知配置键` 报错此前把 serde 的 `expected one of …` 整段（约 250 个键）拼进 `Display`；现在 `UnknownKey` 带
+  `suggestion`（同表内编辑距离 ≤ 3 的最近似已知键，同分取字典序最小），文案收成
+  `未知配置键 modl（agent 段拒绝未知字段）——你是不是想写 model？`；全量候选表只在 **`CM_VERBOSE`**
+  （新环境变量，仅影响报错排版）下展开。`serve` 绑定失败由裸 `Address already in use (os error 98)` 改为
+  `监听 <addr> 失败：<err> → <下一步>`（端口占用建议 `--port <port+1>` 或 `crabmatectl list`；
+  `EACCES` 提示 1024 以下需特权），错误 `kind` 原样保留。单测钉住最近似键与两种文案形态；
+  新增 `tests/cli_error_messages.rs` 真进程断言 stderr 只出现一次。
+
 - **通用参数摘要的语义槽序与 Client `tool_display` 对齐：Query 槽排到 Path 槽之前（#1619）。**
   `summary_args::VALUE_SLOT_KEYS` 的组序原是 path → query → url → ident，与它自己的注释
   （「与 Client `crabmate-client-api::tool_display` 同一套、同一优先级」）和 Client 的

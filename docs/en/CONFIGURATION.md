@@ -141,6 +141,7 @@ Common keys below; **full names and defaults** live in **`config/default_config.
 | `CM_DESKTOP_SUGGESTED_URL` | **Desktop shell**: connect-page suggested URL (default **`http://127.0.0.1:8080/`**). **No** TOML key. |
 | `CM_DESKTOP_SERVE_URL` | **Desktop shell**: required when skipping the connect page; URL of an already-running **`serve`**. **No** TOML key. |
 | `CM_DESKTOP_SKIP_CONNECT` | **Desktop shell**: skip connect page when set (must also set **`CM_DESKTOP_SERVE_URL`**). |
+| `CM_VERBOSE` | Set to **`1`** / **`true`** / **`yes`** / **`on`** to append the raw serde text (the full `expected one of …` candidate key list plus line/column) to an "unknown config key" error. Default: only the nearest known-key hint. Affects error formatting only (#1637). |
 
 ### Desktop Tauri (thin client)
 
