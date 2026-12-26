@@ -66,10 +66,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `VALUE_SLOTS = [Query, Path, Url, Ident]` 相反：同时带两槽的 args（`{"pattern":"x","root":"."}`）
   在兜底路径给出 `root=.`，而 summary 缺失时 Client 从 args 重建会给出 `pattern=x`
   ⇒ 同一次调用在实时（SSE）与水合两条路上可能不同一行。现只交换两组顺序，**不改 Client**
-  （Query 优先是它刻意的设计，反过来只会退化成 `root=.`）。`summary_args` 补 4 条单测钉住
-  组序 / 组内键序 / shell 槽优先 / 无值不出行；`tests_summarize` 那条钉旧槽序的兜底断言改为
-  `pattern=x`，并补一条 `glob_files` + 数组成员 `pattern`（`summary_line` 落空 ⇒ 走兜底）的样本。
-  不动 `SSE_PROTOCOL_VERSION`。
+  （Query 优先是它刻意的设计，反过来只会退化成 `root=.`）。`summary_args` 补 5 条单测钉住
+  组序 / 组内键序 / shell 槽优先 / 无值不出行 / 槽全空退回字典序；`tests_summarize` 那条钉旧槽序
+  的兜底断言改为 `pattern=x`，并补一条 `glob_files` + 数组成员 `pattern`（`summary_line` 落空 ⇒
+  走兜底）的样本。顺带删掉 `generic_pair_line` 里恒不命中的槽序循环（死代码，行为不变）——
+  槽序只剩 `SHELL_SLOT_KEYS` / `VALUE_SLOT_KEYS` 一处定义。不动 `SSE_PROTOCOL_VERSION`。
 
 - **自动续跑在 JSON 队列收尾也会触发（`#1386` L2 / `#1455` C 步）。**
   `WebTurnEndpoint::Json` 此前刻意不带暂停回传口（理由写的是「自动续跑对非流式没有语义」），

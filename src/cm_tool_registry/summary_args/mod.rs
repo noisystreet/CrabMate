@@ -195,32 +195,17 @@ fn value_slot_line(args: &serde_json::Value) -> Option<String> {
 
 /// 未知参数（如 MCP 工具）：取前两组 `key=value`，让新工具也有可读的一行。
 ///
-/// 顺序按**槽位优先级**（`SHELL_SLOT_KEYS` → `VALUE_SLOT_KEYS` 的键序）取前两个命中的键，
-/// 而不是 `serde_json::Map` 的字典序——后者会让 `{"path":…,"pattern":…}` 先出 `path`，
-/// 与「槽位优先级」这套兜底的设计意图相反。
+/// 走到这里说明 shell 槽与全部 value 槽都没有可展示的值（`generic_arg_line` 的前两步已把
+/// 「任一槽命中」的情况带走），所以顺序只能是 `serde_json::Map` 的**字典序**。原实现还先按
+/// 槽位键序扫一遍再回落，那段循环恒不命中（死代码），#1619 一并删掉——槽序仍只有
+/// `SHELL_SLOT_KEYS` / `VALUE_SLOT_KEYS` 一处定义。
 fn generic_pair_line(args: &serde_json::Value) -> Option<String> {
     let obj = args.as_object()?;
-    let mut parts: Vec<String> = Vec::new();
-    for key in SHELL_SLOT_KEYS
+    let parts: Vec<String> = obj
         .iter()
-        .copied()
-        .chain(VALUE_SLOT_KEYS.iter().flat_map(|keys| keys.iter().copied()))
-    {
-        if parts.len() >= 2 {
-            break;
-        }
-        if let Some(v) = obj.get(key).and_then(|v| slot_value_text(Some(v))) {
-            parts.push(format!("{key}={v}"));
-        }
-    }
-    // 槽位都没命中时退回字典序前两组（MCP 这类未知参数）。
-    if parts.is_empty() {
-        parts = obj
-            .iter()
-            .filter_map(|(k, v)| slot_value_text(Some(v)).map(|t| format!("{k}={t}")))
-            .take(2)
-            .collect();
-    }
+        .filter_map(|(k, v)| slot_value_text(Some(v)).map(|t| format!("{k}={t}")))
+        .take(2)
+        .collect();
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
@@ -309,5 +294,19 @@ mod tests {
     fn generic_arg_line_is_none_without_displayable_value() {
         assert!(generic_arg_line(&json!({})).is_none());
         assert!(generic_arg_line(&json!({ "pattern": "   ", "path": null })).is_none());
+    }
+
+    /// 槽全空时退回 `serde_json::Map` 的**字典序**前两组（槽序在别处已无第二份拷贝）。
+    #[test]
+    fn generic_arg_line_without_any_slot_uses_map_order_pairs() {
+        assert_eq!(
+            generic_arg_line(&json!({ "zeta": 1, "alpha": "a" })).as_deref(),
+            Some("alpha=a zeta=1")
+        );
+        // 对象值不展开（`slot_value_text` 给 `None`），也不因为「槽键有值」而被算成命中。
+        assert_eq!(
+            generic_arg_line(&json!({ "path": {}, "beta": "b" })).as_deref(),
+            Some("beta=b")
+        );
     }
 }
