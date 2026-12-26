@@ -2,13 +2,12 @@ mod agent_config_sections;
 
 pub use agent_config_sections::{
     AgentThinkingTraceConfig, AgentToolStatsConfig, AgentsMdConfigSection, AutonomyConfig,
-    ChatQueuesCacheConfig, CodebaseSemanticConfig, CommandExecConfig, ContextBootstrapInjectConfig,
-    ContextPipelineConfig, ConversationPersistenceConfig, HttpFetchConfigSection,
-    LongTermMemoryConfig, McpClientConfig, PerPlanPolicyConfig, PermissionConfig,
-    RolesPromptsConfig, SessionUiConfig, SessionWorkspaceChangelistConfig, SkillsConfigSection,
-    SubagentConfig, SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig,
-    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig,
-    WebSearchConfigSection, WorkspaceRootsConfig,
+    ChatQueuesCacheConfig, CommandExecConfig, ContextBootstrapInjectConfig, ContextPipelineConfig,
+    ConversationPersistenceConfig, HttpFetchConfigSection, LongTermMemoryConfig, McpClientConfig,
+    PerPlanPolicyConfig, PermissionConfig, RolesPromptsConfig, SessionUiConfig,
+    SessionWorkspaceChangelistConfig, SkillsConfigSection, SubagentConfig, SyncToolSandboxConfig,
+    ThinkingEchoConfig, ToolCallExplainConfig, ToolRegistryPolicyConfig, ToolTranscriptConfig,
+    TurnBudgetConfig, WebApiConfig, WebSearchConfigSection, WorkspaceRootsConfig,
 };
 
 pub use crate::cm_types::llm_config::{
@@ -195,40 +194,26 @@ mod sandbox_docker_user_tests {
 }
 
 /// 长期记忆向量检索后端（`qdrant` / `pgvector` 在 `finalize` 仍会报错直至接入外部服务）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// 本地向量嵌入（原 `fastembed` 后端）随 `fastembed` 可选特性一并移除（#1634）：
+/// 现在只剩「不用向量」与两个尚未接入的后端占位值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LongTermMemoryVectorBackend {
-    /// 不使用向量索引（按时间取最近片段；检索侧与 `fastembed` 失败时的降级路径一致）。
+    /// 不使用向量索引（按关键词 / 标签 / 经验优先召回）。
+    #[default]
     Disabled,
-    /// 本地 CPU 嵌入（fastembed-rs / ONNX）；**配置缺省向量后端时**与长期记忆默认启用一致（需 **`fastembed`** Cargo feature）。
-    Fastembed,
     Qdrant,
     Pgvector,
-}
-
-// 缺省后端随 `fastembed` feature 变化；不能仅用 `#[derive(Default)]` + 单变体 `#[default]`。
-#[allow(clippy::derivable_impls)]
-impl Default for LongTermMemoryVectorBackend {
-    fn default() -> Self {
-        #[cfg(feature = "fastembed")]
-        {
-            Self::Fastembed
-        }
-        #[cfg(not(feature = "fastembed"))]
-        {
-            Self::Disabled
-        }
-    }
 }
 
 impl LongTermMemoryVectorBackend {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().as_str() {
             "disabled" | "off" | "none" => Ok(Self::Disabled),
-            "fastembed" => Ok(Self::Fastembed),
             "qdrant" => Ok(Self::Qdrant),
             "pgvector" => Ok(Self::Pgvector),
             _ => Err(format!(
-                "未知的 long_term_memory_vector_backend: {:?}（支持 disabled、fastembed、qdrant、pgvector）",
+                "未知的 long_term_memory_vector_backend: {:?}（支持 disabled、qdrant、pgvector）",
                 s.trim()
             )),
         }
@@ -237,7 +222,6 @@ impl LongTermMemoryVectorBackend {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Disabled => "disabled",
-            Self::Fastembed => "fastembed",
             Self::Qdrant => "qdrant",
             Self::Pgvector => "pgvector",
         }
@@ -296,7 +280,6 @@ pub struct AgentConfig {
     pub tool_call_explain: ToolCallExplainConfig,
     pub long_term_memory: LongTermMemoryConfig,
     pub mcp_client: McpClientConfig,
-    pub codebase_semantic: CodebaseSemanticConfig,
     pub tool_registry_policy: ToolRegistryPolicyConfig,
     pub turn_budget: TurnBudgetConfig,
     /// 聊天附图落盘目录（`POST /upload`）。**非 TOML**：`serve` 启动时设为会话库旁的 **`chat_uploads/`**；热重载与 **`POST /workspace`** **不**改写。
@@ -433,22 +416,19 @@ mod llm_context_budget_tests {
 mod long_term_memory_parse_tests {
     use super::LongTermMemoryVectorBackend;
 
-    #[cfg(feature = "fastembed")]
     #[test]
-    fn vector_backend_default_is_fastembed() {
-        assert_eq!(
-            LongTermMemoryVectorBackend::default(),
-            LongTermMemoryVectorBackend::Fastembed
-        );
-    }
-
-    #[cfg(not(feature = "fastembed"))]
-    #[test]
-    fn vector_backend_default_is_disabled_without_fastembed() {
+    fn vector_backend_default_is_disabled() {
         assert_eq!(
             LongTermMemoryVectorBackend::default(),
             LongTermMemoryVectorBackend::Disabled
         );
+    }
+
+    /// `fastembed` 取值随 #1634 移除：旧配置里写它必须**报错**，不能静默降级成 `disabled`
+    /// （否则用户以为本地向量嵌入还在生效）。
+    #[test]
+    fn fastembed_value_is_rejected() {
+        assert!(LongTermMemoryVectorBackend::parse("fastembed").is_err());
     }
 
     #[test]
@@ -460,10 +440,6 @@ mod long_term_memory_parse_tests {
         assert_eq!(
             LongTermMemoryVectorBackend::parse("OFF").expect("parse"),
             LongTermMemoryVectorBackend::Disabled
-        );
-        assert_eq!(
-            LongTermMemoryVectorBackend::parse("FastEmbed").expect("parse"),
-            LongTermMemoryVectorBackend::Fastembed
         );
         assert_eq!(
             LongTermMemoryVectorBackend::parse("qdrant").expect("parse"),

@@ -19,22 +19,20 @@ use crate::cm_names as tool_names;
 /// 退避上限（毫秒），与 `finalize.rs` 夹取后的 `tool_retry_backoff_ms` 上限无关（此为指数上限）。
 const MAX_BACKOFF_MS: u64 = 5000;
 
-/// 内建**硬排除**（`is_readonly_tool` 判定为真但参数可触发写副作用 / 重型任务，重试会重复副作用）：
-/// `codebase_semantic_search` 的 `rebuild_index: true` 会写工作区 SQLite 索引；
+/// 内建**硬排除**：只读判定为真、但重试会重复代价的工具。
 /// `background_job_wait` 虽然只读，但**等待时长本身就是本次调用的预算**，重试等于把墙钟翻倍，
 /// 会把外圈留白吃掉（#1194 review）。
+/// 「参数可写副作用」那类（原 `codebase_semantic_search` 的 `rebuild_index`，已于 #1634 随该工具删除）
+/// 现由 `is_readonly_tool` 直接归类，不再需要在这里点名。
 /// 与 `[tool_registry] tool_retry_denied_tools`（用户额外排除）叠加。
 fn builtin_retry_denied() -> &'static std::collections::HashSet<String> {
     static DENIED: std::sync::OnceLock<std::collections::HashSet<String>> =
         std::sync::OnceLock::new();
     DENIED.get_or_init(|| {
-        [
-            tool_names::CODEBASE_SEMANTIC_SEARCH,
-            tool_names::BACKGROUND_JOB_WAIT,
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect()
+        [tool_names::BACKGROUND_JOB_WAIT]
+            .into_iter()
+            .map(str::to_string)
+            .collect()
     })
 }
 
@@ -208,14 +206,10 @@ mod tests {
 
     #[test]
     fn eligible_excludes_builtin_write_side_effect_tools() {
-        // 内建硬排除：只读判定为真但参数可写副作用（rebuild_index 写 SQLite 索引）的工具不重试。
+        // 内建硬排除：只读判定为真但等待本身就是预算的工具不重试。
         let cfg = cfg_with_retry_enabled();
         let spec = ToolRetrySpec::from_config(&cfg);
-        assert!(!spec.tool_retry_eligible(
-            &cfg,
-            "codebase_semantic_search",
-            r#"{"query":"fn main","rebuild_index":true}"#
-        ));
+        assert!(!spec.tool_retry_eligible(&cfg, "background_job_wait", "{}"));
         // 写类工具由 is_readonly_tool 排除（覆盖 structured 等默认写表项）。
         assert!(!spec.tool_retry_eligible(&cfg, "structured", "{}"));
     }

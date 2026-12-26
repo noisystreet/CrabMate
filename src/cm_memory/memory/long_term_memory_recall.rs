@@ -14,16 +14,12 @@ pub type RecallPick = (f32, i64, String, String);
 /// 若拿排序分做相对衰减，一条带 boost 的弱相关经验条会把门槛抬到高于更相关的回合条之上。
 pub type ScoredRow = (f32, f32, MemoryRow);
 
-/// 向量召回的 base 门槛：**未叠加 boost** 的余弦相似度低于该值即不进候选。
-///
-/// 必须用 base 判定而不是 `score_row` 的总分——boost 是加性的（经验 +0.25/+0.1、标签 +0.2），
-/// 用总分判定时一条与 query 毫无关系的经验条仅靠 boost 就能越过任何门槛。
-pub const MIN_RECALL_BASE_SCORE: f32 = 0.30;
-
 /// 相对衰减：低于 `top1 分数 × RELATIVE_SCORE_RATIO` 的候选一律丢弃，剪掉长尾噪声。
-// 生产侧唯一调用点在 `long_term_memory.rs` 的 `#[cfg(feature = "fastembed")]` 分支，
-// 默认 feature 构建只剩单测引用：按 feature 对齐，而不是删常量或整条 cfg 门控。
-#[cfg_attr(not(feature = "fastembed"), allow(dead_code))]
+///
+/// #1634 移除本地向量嵌入后，生产路径只剩关键词/标签召回（`keyword_rank_rows` 传 `None`），
+/// 该比例不再被生产代码引用；保留常量与相关单测，是为了钉住「相对衰减只对连续量纲成立」
+/// 这条结论（见 [`apply_relative_cutoff`]）。
+#[cfg(test)]
 pub const RELATIVE_SCORE_RATIO: f32 = 0.55;
 
 /// `prioritize_experience` 时为回合记忆保留的最少槽位，避免经验条独占注入预算。

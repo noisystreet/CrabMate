@@ -20,7 +20,6 @@ src/cm_agent/workspace_snapshot.rs	1
 src/cm_api_contract/openapi.rs	2
 src/cm_benchmark/artifact.rs	2
 src/cm_llm/recording.rs	2
-src/cm_memory/memory/codebase_semantic_index/numeric.rs	3
 src/cm_runtime/latex_unicode.rs	4
 src/cm_runtime/message_display.rs	2
 src/cm_sse_protocol/sse/ag_ui_convert.rs	1

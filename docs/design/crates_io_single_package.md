@@ -50,7 +50,7 @@
 default = ["server"]
 server = ["dep:tokio", "dep:axum", "dep:rusqlite", /* 现有 web/mcp/… 门控 */]
 protocol = []
-# 现有：mcp / gen-man / docker_sandbox / fastembed / project_metrics —— 仅 server 侧，不得被 protocol 打开
+# 现有：mcp / gen-man / docker_sandbox / project_metrics —— 仅 server 侧，不得被 protocol 打开
 ```
 
 第三方依赖凡仅 server 使用的，一律 `optional = true`，由 `server`（或更细 feature）启用。`nix` 保持 `[target.'cfg(unix)'.dependencies]`。

@@ -6,11 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::cm_config::AgentConfig;
 use crate::cm_names as tool_names;
-use crate::cm_tools::memory_tool_host::{
-    CodebaseSemanticToolHost, LongTermMemoryToolHost, ToolJobsToolHost,
-};
+use crate::cm_tools::memory_tool_host::{LongTermMemoryToolHost, ToolJobsToolHost};
 
-use crate::cm_memory::memory::codebase_semantic_index::{CodebaseSemanticToolParams, run_tool_try};
 use crate::cm_tool_exec::SessionStream;
 use crate::cm_tool_result::ToolError;
 use crate::jobs::tool_jobs::GetOutcome;
@@ -21,34 +18,6 @@ use crate::tool_host::long_term_memory_tools::{
     LongTermMemoryHostInner, LongTermMemoryToolState, long_term_forget, long_term_memory_list,
     long_term_remember, summarize_experience,
 };
-
-pub struct CodebaseSemanticHost {
-    pub params: CodebaseSemanticToolParams,
-}
-
-impl CodebaseSemanticHost {
-    pub fn from_config(cfg: &AgentConfig) -> Self {
-        Self {
-            params: CodebaseSemanticToolParams::from_agent_config(cfg),
-        }
-    }
-
-    pub fn from_params(params: CodebaseSemanticToolParams) -> Self {
-        Self { params }
-    }
-}
-
-impl CodebaseSemanticToolHost for CodebaseSemanticHost {
-    #[allow(clippy::result_large_err)] // `ToolError` 含正文解析快照（`parsed`），与工具 runner 一致
-    fn run_search(
-        &self,
-        args_json: &str,
-        working_dir: &Path,
-        max_output_len: usize,
-    ) -> Result<String, ToolError> {
-        run_tool_try(args_json, working_dir, &self.params, max_output_len)
-    }
-}
 
 pub struct LongTermMemoryHost {
     inner: LongTermMemoryHostInner,
@@ -91,7 +60,6 @@ impl LongTermMemoryToolHost for LongTermMemoryHost {
 
 /// 工具 dispatch 路径在栈上构造记忆宿主，供 [`crate::cm_tools::tools::ToolContext`] 借用。
 pub struct DispatchMemoryHosts {
-    pub codebase: CodebaseSemanticHost,
     pub long_term: Option<LongTermMemoryHost>,
 }
 
@@ -101,7 +69,6 @@ impl DispatchMemoryHosts {
         ltm: Option<Arc<crate::cm_memory::memory::long_term_memory::LongTermMemoryRuntime>>,
         scope_id: Option<&str>,
     ) -> Self {
-        let codebase = CodebaseSemanticHost::from_config(cfg);
         let (mem_rt, mem_scope) =
             crate::cm_memory::memory::long_term_memory::tool_context_memory_extras(
                 cfg, ltm, scope_id,
@@ -109,14 +76,7 @@ impl DispatchMemoryHosts {
         let long_term = mem_rt
             .zip(mem_scope)
             .map(|(rt, scope)| LongTermMemoryHost::new(rt, scope));
-        Self {
-            codebase,
-            long_term,
-        }
-    }
-
-    pub fn codebase_ref(&self) -> &dyn CodebaseSemanticToolHost {
-        &self.codebase
+        Self { long_term }
     }
 
     pub fn long_term_ref(&self) -> Option<&dyn LongTermMemoryToolHost> {

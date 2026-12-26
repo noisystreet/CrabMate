@@ -1,37 +1,6 @@
 use super::{
-    ToolArgsSummary, arg_bool_default, arg_opt_bool, arg_opt_str, arg_opt_u64, arg_str_default,
-    arg_str_raw,
+    ToolArgsSummary, arg_bool_default, arg_opt_str, arg_opt_u64, arg_str_default, arg_str_raw,
 };
-
-// ── codebase_semantic_search ──────────────────────────────────
-
-/// `codebase_semantic_search`：旧结构体五个字段全带 `#[serde(default)]`（缺键宽容、类型不符
-/// 整体失败）。先把五个字段取完再分支，别因为当前走 query 分支就跳过 `incremental` 的校验。
-impl ToolArgsSummary for super::super::param_types::CodebaseSemanticSearchArgs {
-    fn summary_line(args: &serde_json::Value) -> Option<String> {
-        let rebuild_index = arg_bool_default(args, "rebuild_index")?;
-        let path = arg_opt_str(args, "path")?;
-        let incremental = arg_opt_bool(args, "incremental")?;
-        let query = arg_opt_str(args, "query")?;
-        let retrieve_mode = arg_opt_str(args, "retrieve_mode")?;
-        if rebuild_index {
-            let p = path.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(".");
-            return Some(match incremental {
-                Some(false) => format!("semantic index rebuild full ({p})"),
-                _ => format!("semantic index rebuild ({p})"),
-            });
-        }
-        let q = query.unwrap_or("").trim();
-        if q.is_empty() {
-            return Some("semantic code search".to_string());
-        }
-        let mode = retrieve_mode
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .unwrap_or("hybrid");
-        Some(format!("code search [{mode}]: {q}"))
-    }
-}
 
 // ── search_in_files ─────────────────────────────────────────
 
@@ -237,68 +206,6 @@ mod rust_analyzer_summary_tests {
         assert!(line(json!({"action":"hover","path":"a.rs","line":"3"})).is_none());
         assert!(line(json!({"action":"hover","path":"a.rs","query":1})).is_none());
         assert!(line(json!({"action":7,"path":"a.rs"})).is_none());
-    }
-}
-
-#[cfg(test)]
-mod codebase_semantic_search_summary_tests {
-    use super::*;
-    use crate::cm_tool_registry::param_types::CodebaseSemanticSearchArgs;
-    use serde_json::json;
-
-    fn line(v: serde_json::Value) -> Option<String> {
-        CodebaseSemanticSearchArgs::summary_line(&v)
-    }
-
-    #[test]
-    fn rebuild_wins_over_query() {
-        assert_eq!(
-            line(json!({"rebuild_index": true})).as_deref(),
-            Some("semantic index rebuild (.)")
-        );
-        assert_eq!(
-            line(json!({"rebuild_index": true, "path": "  src  "})).as_deref(),
-            Some("semantic index rebuild (src)")
-        );
-        // `incremental: false` 才写 full；`true` / 缺键都走增量文案。
-        assert_eq!(
-            line(json!({"rebuild_index": true, "incremental": false})).as_deref(),
-            Some("semantic index rebuild full (.)")
-        );
-    }
-
-    #[test]
-    fn query_line_shows_mode_and_keeps_the_whole_text() {
-        assert_eq!(
-            line(json!({"query": "  how does auth work  "})).as_deref(),
-            Some("code search [hybrid]: how does auth work")
-        );
-        assert_eq!(
-            line(json!({"query": "q", "retrieve_mode": " fts "})).as_deref(),
-            Some("code search [fts]: q")
-        );
-        // 不再按 48 字符截断：按宽度的截断与省略号归 Client 显示层（server 只封顶
-        // `TOOL_SUMMARY_MAX_CHARS`，见 `summary_args::fold_and_cap_summary_line`）。
-        let long = "a".repeat(50);
-        let got = line(json!({"query": long})).unwrap();
-        assert_eq!(got, format!("code search [hybrid]: {}", "a".repeat(50)));
-    }
-
-    #[test]
-    fn empty_query_falls_back_to_generic_line() {
-        assert_eq!(line(json!({})).as_deref(), Some("semantic code search"));
-        assert_eq!(
-            line(json!({"query": "   "})).as_deref(),
-            Some("semantic code search")
-        );
-    }
-
-    /// 与当前分支无关的字段类型不符同样不给摘要。
-    #[test]
-    fn wrong_typed_field_drops_the_line() {
-        assert!(line(json!({"query": "x", "incremental": "yes"})).is_none());
-        assert!(line(json!({"rebuild_index": "true"})).is_none());
-        assert!(line(json!({"query": "x", "retrieve_mode": 1})).is_none());
     }
 }
 

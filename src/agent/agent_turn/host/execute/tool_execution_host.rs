@@ -230,7 +230,6 @@ impl CrabmateParallelToolDispatch {
                 wd.as_path(),
                 rfc.as_ref().map(|a| a.as_ref()),
                 wcl.as_ref(),
-                Some(hosts.codebase_ref()),
                 hosts.long_term_ref(),
                 // 并行 `http_fetch` 路径不涉及后台任务查询。
                 None,

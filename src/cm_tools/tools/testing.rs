@@ -33,7 +33,6 @@ pub(crate) fn make_test_dir() -> PathBuf {
 pub(crate) fn test_ctx(working_dir: &Path) -> ToolContext<'_> {
     ToolContext {
         cfg: None,
-        codebase_semantic_host: None,
         command_max_output_len: 1 << 20,
         allowed_commands: &[],
         working_dir,

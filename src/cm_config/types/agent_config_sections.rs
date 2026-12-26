@@ -387,22 +387,6 @@ pub struct McpClientConfig {
 }
 
 #[derive(Debug, Clone)]
-pub struct CodebaseSemanticConfig {
-    pub codebase_semantic_search_enabled: bool,
-    pub codebase_semantic_invalidate_on_workspace_change: bool,
-    pub codebase_semantic_index_sqlite_path: String,
-    pub codebase_semantic_max_file_bytes: usize,
-    pub codebase_semantic_chunk_max_chars: usize,
-    pub codebase_semantic_top_k: usize,
-    pub codebase_semantic_query_max_chunks: usize,
-    pub codebase_semantic_rebuild_max_files: usize,
-    pub codebase_semantic_rebuild_incremental: bool,
-    pub codebase_semantic_hybrid_alpha: f32,
-    pub codebase_semantic_fts_top_n: usize,
-    pub codebase_semantic_hybrid_semantic_pool: usize,
-}
-
-#[derive(Debug, Clone)]
 pub struct ToolRegistryPolicyConfig {
     pub tool_registry_http_fetch_wall_timeout_secs: Option<u64>,
     pub tool_registry_http_request_wall_timeout_secs: Option<u64>,

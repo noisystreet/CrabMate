@@ -68,7 +68,6 @@ async fn execute_node_tool_phase(
         // 无法与本分支共享同一借用，故按分支各构造一次。
         let tool_ctx = crate::cm_tools::tools::ToolContext {
             cfg: None,
-            codebase_semantic_host: None,
             command_max_output_len,
             allowed_commands: &allowed,
             working_dir: &working_dir,
@@ -96,7 +95,6 @@ async fn execute_node_tool_phase(
             let handle = tokio::task::spawn_blocking(move || {
                 let tool_ctx = crate::cm_tools::tools::ToolContext {
                     cfg: None,
-                    codebase_semantic_host: None,
                     command_max_output_len,
                     allowed_commands: &allowed,
                     working_dir: &working_dir,

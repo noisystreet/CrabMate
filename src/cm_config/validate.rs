@@ -430,48 +430,6 @@ fn u64_range_rows_b() -> &'static [U64RangeRow] {
             u64::MAX,
         ),
         (
-            "codebase_semantic_max_file_bytes",
-            |b| b.codebase_semantic.codebase_semantic_max_file_bytes,
-            4096,
-            4 * 1024 * 1024,
-        ),
-        (
-            "codebase_semantic_chunk_max_chars",
-            |b| b.codebase_semantic.codebase_semantic_chunk_max_chars,
-            256,
-            16_000,
-        ),
-        (
-            "codebase_semantic_top_k",
-            |b| b.codebase_semantic.codebase_semantic_top_k,
-            1,
-            64,
-        ),
-        (
-            "codebase_semantic_query_max_chunks",
-            |b| b.codebase_semantic.codebase_semantic_query_max_chunks,
-            0,
-            2_000_000,
-        ),
-        (
-            "codebase_semantic_rebuild_max_files",
-            |b| b.codebase_semantic.codebase_semantic_rebuild_max_files,
-            1,
-            100_000,
-        ),
-        (
-            "codebase_semantic_fts_top_n",
-            |b| b.codebase_semantic.codebase_semantic_fts_top_n,
-            1,
-            10_000,
-        ),
-        (
-            "codebase_semantic_hybrid_semantic_pool",
-            |b| b.codebase_semantic.codebase_semantic_hybrid_semantic_pool,
-            1,
-            10_000,
-        ),
-        (
             "tool_registry_http_fetch_wall_timeout_secs",
             |b| {
                 b.tool_registry_policy
@@ -511,12 +469,6 @@ fn validate_f64_table(b: &ConfigBuilder) -> Result<(), String> {
         (
             "agent_tool_stats_warn_below_success_ratio",
             |b| b.agent_tool_stats.agent_tool_stats_warn_below_success_ratio,
-            0.0,
-            1.0,
-        ),
-        (
-            "codebase_semantic_hybrid_alpha",
-            |b| b.codebase_semantic.codebase_semantic_hybrid_alpha,
             0.0,
             1.0,
         ),

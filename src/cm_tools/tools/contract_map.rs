@@ -257,7 +257,6 @@ mod tests {
     fn contract_ctx(root: &Path) -> ToolContext<'_> {
         ToolContext {
             cfg: None,
-            codebase_semantic_host: None,
             command_max_output_len: 30_000,
             allowed_commands: &[],
             working_dir: root,

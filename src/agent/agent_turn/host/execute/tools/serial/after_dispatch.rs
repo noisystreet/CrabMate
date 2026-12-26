@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use log::info;
 
@@ -111,55 +110,6 @@ fn has_success_word(lower: &str) -> bool {
             .next_back()
             .is_some_and(|c| c.is_ascii_alphabetic())
     })
-}
-
-pub(super) fn serial_maybe_invalidate_codebase_semantic_index(
-    cfg: &Arc<crate::config::AgentConfig>,
-    effective_working_dir: &Path,
-    workspace_changed: &mut bool,
-    is_readonly: bool,
-    name: &str,
-    args: &str,
-    result: &str,
-) {
-    if !cfg.codebase_semantic.codebase_semantic_search_enabled
-        || !cfg
-            .codebase_semantic
-            .codebase_semantic_invalidate_on_workspace_change
-    {
-        return;
-    }
-    let cs = crate::memory::codebase_semantic_index::CodebaseSemanticToolParams::from_agent_config(
-        cfg.as_ref(),
-    );
-    if !cs.enabled || !cs.invalidate_on_workspace_change {
-        return;
-    }
-    let should_apply = if is_readonly {
-        *workspace_changed
-    } else {
-        crate::memory::codebase_semantic_invalidation::tool_output_semantic_success(name, result)
-    };
-    if !should_apply {
-        return;
-    }
-    let inv = crate::memory::codebase_semantic_invalidation::invalidation_for_tool_call(
-        cfg.as_ref(),
-        name,
-        args,
-    )
-    .or_else(|| {
-        (*workspace_changed).then_some(
-            crate::memory::codebase_semantic_invalidation::CodebaseSemanticInvalidation::FullWorkspace,
-        )
-    });
-    if let Some(inv) = inv {
-        crate::memory::codebase_semantic_invalidation::apply_after_successful_tool(
-            effective_working_dir,
-            cs.index_sqlite_path.as_str(),
-            inv,
-        );
-    }
 }
 
 pub(super) fn serial_log_web_audit_write_tool_if_needed(

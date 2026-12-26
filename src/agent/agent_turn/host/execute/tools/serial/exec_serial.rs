@@ -16,8 +16,7 @@ use super::super::{
 use super::after_dispatch::{
     serial_bookkeep_run_command_failure,
     serial_clear_run_command_failures_after_workspace_mutation,
-    serial_log_web_audit_write_tool_if_needed, serial_maybe_invalidate_codebase_semantic_index,
-    serial_tool_iteration_sse_preface,
+    serial_log_web_audit_write_tool_if_needed, serial_tool_iteration_sse_preface,
 };
 use super::emit::{
     emit_serial_tool_result, serial_bookkeep_readonly_tool_ttl_cache_after_tool,
@@ -273,16 +272,6 @@ async fn serial_execute_one_tool_call(
         is_readonly,
         *st.workspace_changed,
         name.as_str(),
-        result.as_str(),
-    );
-
-    serial_maybe_invalidate_codebase_semantic_index(
-        st.env.cfg,
-        st.env.effective_working_dir,
-        st.workspace_changed,
-        is_readonly,
-        name.as_str(),
-        args.as_str(),
         result.as_str(),
     );
 

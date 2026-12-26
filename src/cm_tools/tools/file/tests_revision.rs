@@ -161,7 +161,6 @@ fn ctx_with_turn_cache<'a>(
         None,
         None,
         None,
-        None,
     )
 }
 

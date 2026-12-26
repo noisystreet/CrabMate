@@ -8,7 +8,6 @@ const TEST_COMMAND_MAX_OUTPUT_LEN: usize = 8192;
 pub(super) fn test_ctx<'a>(allowed_commands: &'a [String]) -> ToolContext<'a> {
     ToolContext {
         cfg: None,
-        codebase_semantic_host: None,
         command_max_output_len: TEST_COMMAND_MAX_OUTPUT_LEN,
         allowed_commands,
         working_dir: test_work_dir(),
@@ -340,9 +339,7 @@ fn test_build_tools_names() {
     assert!(names.contains(&"read_file"));
     assert!(names.contains(&"read_dir"));
     assert!(names.contains(&"glob_files"));
-    #[cfg(feature = "fastembed")]
-    assert!(names.contains(&"codebase_semantic_search"));
-    #[cfg(not(feature = "fastembed"))]
+    // `codebase_semantic_search` 随 fastembed 一并移除（#1634）：工具表里不该再有它。
     assert!(!names.contains(&"codebase_semantic_search"));
     assert!(names.contains(&"list_tree"));
     assert!(names.contains(&"read_binary_meta"));
@@ -632,19 +629,6 @@ fn async_only_specs_are_exactly_the_async_tools() {
         .collect();
     names.sort_unstable();
     assert_eq!(names, ["run_command", "terminal_session"]);
-}
-
-/// 缺语义检索宿主是显式 `tool_context_incomplete`（`Workspace`：执行环境未注入）。
-#[test]
-fn codebase_semantic_search_without_host_is_tool_context_incomplete() {
-    let allowed = test_allowed_commands();
-    let e = runner_codebase_semantic_search_try("{}", &test_ctx(&allowed)).expect_err("缺宿主");
-    assert_eq!(e.code, "tool_context_incomplete");
-    assert!(
-        e.message.contains("未注入代码语义检索配置"),
-        "{}",
-        e.message
-    );
 }
 
 /// `workflow_execute` 的同步面占位必须报错。

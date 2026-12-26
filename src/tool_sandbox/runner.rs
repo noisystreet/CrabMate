@@ -6,11 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::cm_config::{AgentConfig, ExposeSecret, WebSearchProvider};
-use crate::cm_memory::memory::codebase_semantic_index::CodebaseSemanticToolParams;
 use crate::cm_names as tool_names;
 use crate::cm_tools::tools::http_fetch;
 use crate::cm_tools::tools::{ToolContext, run_tool_async};
-use crate::tool_host::memory_tool_hosts::CodebaseSemanticHost;
 
 fn default_test_result_cache_enabled() -> bool {
     true
@@ -45,7 +43,6 @@ pub struct SandboxToolRunnerConfig {
     pub http_fetch_timeout_secs: u64,
     pub http_fetch_max_response_bytes: usize,
     pub http_fetch_user_agent: String,
-    pub codebase_semantic: CodebaseSemanticToolParams,
 }
 
 impl SandboxToolRunnerConfig {
@@ -69,7 +66,6 @@ impl SandboxToolRunnerConfig {
             http_fetch_timeout_secs: cfg.http_fetch.http_fetch_timeout_secs,
             http_fetch_max_response_bytes: cfg.http_fetch.http_fetch_max_response_bytes,
             http_fetch_user_agent: cfg.http_fetch.http_fetch_user_agent.clone(),
-            codebase_semantic: CodebaseSemanticToolParams::from_agent_config(cfg),
         }
     }
 
@@ -125,12 +121,8 @@ pub async fn tool_runner_internal_main() -> Result<(), String> {
         timeout_secs: snap.http_fetch_timeout_secs,
         max_response_bytes: snap.http_fetch_max_response_bytes,
     };
-    let code_host = Box::leak(Box::new(CodebaseSemanticHost::from_params(
-        snap.codebase_semantic,
-    )));
     let ctx = ToolContext {
         cfg: None,
-        codebase_semantic_host: Some(code_host),
         command_max_output_len: snap.command_max_output_len,
         allowed_commands: allowed,
         working_dir: Path::new("/workspace"),

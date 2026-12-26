@@ -242,27 +242,6 @@ pub struct ApplyPatchArgs {
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default)]
-pub struct CodebaseSemanticSearchArgs {
-    pub query: Option<String>,
-    pub rebuild_index: Option<bool>,
-    pub incremental: Option<bool>,
-    pub path: Option<String>,
-    #[schemars(range(min = 1, max = 64))]
-    pub top_k: Option<u32>,
-    #[schemars(range(min = 0, max = 2_000_000))]
-    pub query_max_chunks: Option<u32>,
-    pub file_glob: Option<String>,
-    pub extensions: Option<Vec<String>>,
-    pub retrieve_mode: Option<String>,
-    pub hybrid_alpha: Option<f64>,
-    #[schemars(range(min = 1, max = 10_000))]
-    pub fts_top_n: Option<u32>,
-    #[schemars(range(min = 1, max = 10_000))]
-    pub hybrid_semantic_pool: Option<u32>,
-}
-
-#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(default)]
 pub struct SearchInFilesEnhancedArgs {
     pub pattern: String,
     pub path: Option<String>,

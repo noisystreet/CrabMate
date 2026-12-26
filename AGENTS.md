@@ -26,7 +26,7 @@ Rust 写的 AI Agent，调用 **OpenAI 兼容** `chat/completions` 后端（Deep
 - `serve --host 0.0.0.0`（非 loopback）必须配 `CM_WEB_API_BEARER_TOKEN` 或
   `CM_ALLOW_INSECURE_NO_AUTH_FOR_NON_LOOPBACK=true`，否则拒绝启动。
 - **`POST /config/reload`** 热重载大部分 `AgentConfig`（**`API_KEY` 不从环境重读**）。
-- 构建需 **Rust 1.88+**（edition 2024；以 `Cargo.toml` 的 **`rust-version`** 为准）；`--features fastembed` 另需 `g++` / libstdc++。
+- 构建需 **Rust 1.88+**（edition 2024；以 `Cargo.toml` 的 **`rust-version`** 为准）；`--features archive-tools` 等其余可选特性见 `Cargo.toml` 的 `[features]`。
 - 配置项与供应商开关只查 `docs/配置说明.md`；缺失 CLI、`/health` degraded、Web Bearer 排障见
   `docs/调试指南.md`「环境与工具链陷阱」。
 

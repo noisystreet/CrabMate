@@ -62,10 +62,7 @@ pub use user_config_xdg::{
     resolve_interactive_cli_config_path, should_resolve_xdg_user_config, system_config_toml_path,
     user_config_dir, user_config_toml_path,
 };
-pub use xdg::{
-    ENV_CACHE_DIR, ENV_CONFIG_DIR, ensure_fastembed_cache_dir, ensure_user_cache_subdir,
-    user_cache_dir,
-};
+pub use xdg::{ENV_CACHE_DIR, ENV_CONFIG_DIR, ensure_user_cache_subdir, user_cache_dir};
 
 pub use finalize::{
     embedded_context_summary_system, embedded_context_summary_user_template,
@@ -77,16 +74,15 @@ pub use agent_role_spec::AgentRoleSpec;
 #[allow(unused_imports)]
 pub use types::{
     AgentConfig, AgentThinkingTraceConfig, AgentToolStatsConfig, AgentsMdConfigSection,
-    AutonomyConfig, ChatQueuesCacheConfig, ChatRateLimitKey, CodebaseSemanticConfig,
-    CommandExecConfig, ContextBootstrapInjectConfig, ContextPipelineConfig,
-    ConversationPersistenceConfig, ExposeSecret, HttpFetchConfigSection, LlmConnectionConfig,
-    LlmHttpAuthMode, LlmHttpRetryConfig, LlmSamplingConfig, LlmVendorFlagsConfig,
-    LongTermMemoryConfig, LongTermMemoryVectorBackend, McpClientConfig, PerPlanPolicyConfig,
-    PermissionConfig, RolesPromptsConfig, ScheduledAgentTask, SessionUiConfig,
-    SessionWorkspaceChangelistConfig, SkillsConfigSection, SyncDefaultToolSandboxMode,
-    SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig, ToolRegistryPolicyConfig,
-    ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig, WebSearchConfigSection,
-    WebSearchProvider, WorkspaceRootsConfig,
+    AutonomyConfig, ChatQueuesCacheConfig, ChatRateLimitKey, CommandExecConfig,
+    ContextBootstrapInjectConfig, ContextPipelineConfig, ConversationPersistenceConfig,
+    ExposeSecret, HttpFetchConfigSection, LlmConnectionConfig, LlmHttpAuthMode, LlmHttpRetryConfig,
+    LlmSamplingConfig, LlmVendorFlagsConfig, LongTermMemoryConfig, LongTermMemoryVectorBackend,
+    McpClientConfig, PerPlanPolicyConfig, PermissionConfig, RolesPromptsConfig, ScheduledAgentTask,
+    SessionUiConfig, SessionWorkspaceChangelistConfig, SkillsConfigSection,
+    SyncDefaultToolSandboxMode, SyncToolSandboxConfig, ThinkingEchoConfig, ToolCallExplainConfig,
+    ToolRegistryPolicyConfig, ToolTranscriptConfig, TurnBudgetConfig, WebApiConfig,
+    WebSearchConfigSection, WebSearchProvider, WorkspaceRootsConfig,
 };
 
 /// 进程内共享的 [`AgentConfig`]（`serve` / `repl` / `chat` / `bench`）；热重载时 `write` 更新，回合开始时 `read`+`clone` 得快照传入 `run_agent_turn`。

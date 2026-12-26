@@ -16,7 +16,7 @@ This document captures a **design analysis** (not an implementation commitment) 
 
 ## 2. Current structure (brief)
 
-- The root **`crabmate`** crate still hosts agent/runtime logic plus **Axum Web**, **ops CLI** (`clap`), optional memory embeddings (`fastembed`),
+- The root **`crabmate`** crate still hosts agent/runtime logic plus **Axum Web**, **ops CLI** (`clap`), SQLite memory,
   MCP, and Docker sandbox (`bollard`). Official terminal / Web UI live in the Client repo (in-process `chat|repl|tui` removed in D2.2).
 - Module-level layering already exists inside the single `crabmate` package (`src/cm_*/`):
   - official Web UI / terminal UI live in the Client repo
@@ -36,14 +36,15 @@ This document captures a **design analysis** (not an implementation commitment) 
 | Missing capability-focused boundaries (crate split or deeper feature partition) | Product mode and library mode remain coupled |
 
 **Already landed (dependency trimming):**
-- Root features: **`mcp`** (`rmcp`), **`archive-tools`** (tar/zip, …), **`docker_sandbox`** (`bollard`), **`fastembed`** (local ONNX embeddings),
-  **`project_metrics`** (`tokei`)
+- Root features: **`mcp`** (`rmcp`), **`archive-tools`** (tar/zip, …), **`docker_sandbox`** (`bollard`),
+  **`project_metrics`** (`tokei`), **`gen-man`** (`clap_mangen`)
 - Default: `default = ["server"]`,
   and **`server`** hard-enables **`protocol` / `web` / `mcp` / `web-fetch-tools`**. **`archive-tools`** is no longer one of them:
   the archive *model tools* are not compiled by default,
   while `GET /workspace/dir/archive` only needs the `zip` crate via **`web`**. Not in `server`:
-    `fastembed` / `docker_sandbox` / `project_metrics` / `archive-tools` (in-process `repl`/`tui` features removed in D2.2;
-    enable extras with `--features fastembed`, or `--all-features`)
+    `docker_sandbox` / `project_metrics` / `archive-tools` / `gen-man` (in-process `repl`/`tui` features removed in D2.2;
+    enable extras with `--all-features`). The **`fastembed`** (local ONNX embeddings) feature was **removed entirely in #1634**,
+    taking the `codebase_semantic_search` tool and LTM vector recall with it.
 - The only trimming path in use today is **protocol-only**:
   `cargo build --no-default-features --features protocol` (see `scripts/check-client-contract.sh` / `check-sse-protocol.sh`). That combination skips
   `src/lib.rs` entirely, so the `server`-side modules (Web / MCP / archive / CLI)
@@ -52,10 +53,9 @@ This document captures a **design analysis** (not an implementation commitment) 
     `web/workspace/handlers_dir_archive.rs` now only needs `zip` and carries no such gate) and **`web`** (`cli_run.rs`, `cli_run_session.rs`,
     `cm_config/scheduled_agent_task.rs`) are **unreachable under every current feature combination**;
   they are **intentionally reserved placeholders** for future trimming and **must not be deleted as dead code**.
-- The negative branches that do take effect are **`fastembed`** (finalize coerces `long_term_memory_vector_backend=fastembed` to `disabled` while
-  SQLite long-term memory still works;
-  `codebase_semantic_search` is dropped from the tool list and `codebase_semantic_search_enabled` is forced to `false`;
-  `hybrid` retrieval degrades to FTS-only) plus **`docker_sandbox`** / **`project_metrics`**.
+- The negative branches that do take effect today are **`docker_sandbox`** / **`project_metrics`**. (The **`fastembed`** branch —
+  finalize coercing `long_term_memory_vector_backend=fastembed` to `disabled`, `codebase_semantic_search` dropping out of the tool
+  list — was **deleted together with the feature in #1634**: neither the config value nor the tool exists anymore.)
 
 **Conclusion**: for a real framework surface, Web/TUI still need to be optionalized (by crate split and/or additional features).
 
@@ -95,7 +95,7 @@ This document captures a **design analysis** (not an implementation commitment) 
 ## 4. Suggested evolution order
 
 1. **Dependency layering**: make no-Axum/no-TUI build paths first-class. (**Progress**:
-  only **`fastembed`** / **`docker_sandbox`** / **`project_metrics`** / **`archive-tools`** are genuinely optional;
+  only **`docker_sandbox`** / **`project_metrics`** / **`archive-tools`** / **`gen-man`** are genuinely optional;
   **`mcp`** / **`web`** are currently hard-bound by **`server`** — see §3.1. Web/TUI still need layering.)
 2. **Stable surface**: narrow exported types/functions; document error/cancel semantics.
 3. **Cross-language boundary**: choose subprocess RPC/HTTP and/or PyO3/FFI with clear trade-offs.

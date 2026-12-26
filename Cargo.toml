@@ -30,7 +30,6 @@ path-absolutize = "4"
 proptest = "1"
 regex = "1"
 # 与 rmcp 2.x（^0.13.2）对齐，避免默认图同时编 0.12 + 0.13。
-# 启用 `fastembed` 时 hf-hub 仍可能再拉 reqwest 0.12（上游未升）；日常默认构建仅为 0.13。
 reqwest = { version = "0.13", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
 schemars = { version = "1", features = ["derive"] }
@@ -67,7 +66,6 @@ zip = { version = "9.0", default-features = false, features = ["deflate", "time"
 axum = { version = "0.8", default-features = false }
 bollard = { version = "0.22", default-features = false }
 clap_mangen = { version = "0.3", default-features = false }
-fastembed = "7.0"
 rmcp = { version = "3.0", default-features = false }
 tower-http = { version = "0.7" }
 
@@ -234,8 +232,6 @@ mcp = ["dep:rmcp", "dep:http"]
 project_metrics = ["dep:tokei"]
 ## `sync_default_tool_sandbox_mode = docker` 时连接 Docker Engine（`bollard`）。
 docker_sandbox = ["dep:bollard"]
-## 本地向量嵌入（**fastembed** / ONNX）：长期记忆 `fastembed` 后端、`codebase_semantic_search` 的向量索引与 hybrid/semantic 查询。
-fastembed = ["dep:fastembed"]
 ## 压缩归档：tar/zip/tar.gz/tar.bz2/tar.xz 的打包和解包
 archive-tools = ["dep:bzip2", "dep:flate2", "dep:tar", "dep:xz2", "dep:zip"]
 ## HTTP 抓取：编码检测 + HTML 解析
@@ -333,7 +329,6 @@ bollard = { workspace = true, optional = true, default-features = false, feature
     "http",
     "pipe",
 ] }
-fastembed = { workspace = true, optional = true }
 tokei = { workspace = true, optional = true }
 bzip2 = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }

@@ -119,34 +119,21 @@ fn policy_disabled(cfg: &AgentConfig, name: &str) -> bool {
     false
 }
 
-/// 既有配置硬编码特判（`codebase_semantic_search` / `long_term_memory_*`）。
+/// 既有配置硬编码特判（`long_term_memory_*`）。
 fn config_disabled(cfg: &AgentConfig, name: &str) -> bool {
-    if name == tool_names::CODEBASE_SEMANTIC_SEARCH
-        && !cfg.codebase_semantic.codebase_semantic_search_enabled
-    {
-        return true;
-    }
-    if matches!(
+    matches!(
         name,
         tool_names::LONG_TERM_REMEMBER
             | tool_names::LONG_TERM_FORGET
             | tool_names::LONG_TERM_MEMORY_LIST
     ) && !cfg.long_term_memory.long_term_memory_enabled
-    {
-        return true;
-    }
-    false
 }
 
-/// 内置工具的在场/缺席原因（`feature_not_built` → `config_disabled` → `disabled_by_policy`）。
-fn builtin_absent_reason(
-    cfg: &AgentConfig,
-    name: &str,
-    requires_fastembed: bool,
-) -> Option<&'static str> {
-    if requires_fastembed && !cfg!(feature = "fastembed") {
-        return Some("feature_not_built");
-    }
+/// 内置工具的在场/缺席原因（`config_disabled` → `disabled_by_policy`）。
+///
+/// 线上值域里的 `feature_not_built` 目前**没有内置来源**：它原本只描述缺 `fastembed` 的构建，
+/// 该特性与 `codebase_semantic_search` 已于 #1634 一起移除（值本身保留在契约里）。
+fn builtin_absent_reason(cfg: &AgentConfig, name: &str) -> Option<&'static str> {
     if config_disabled(cfg, name) {
         return Some("config_disabled");
     }
@@ -161,7 +148,7 @@ async fn enumerate_tools_from(cfg: &AgentConfig, ws: &str) -> Vec<ToolEntry> {
     let mut out = Vec::new();
 
     for d in builtin_tool_descriptors() {
-        let reason = builtin_absent_reason(cfg, d.name, d.requires_fastembed);
+        let reason = builtin_absent_reason(cfg, d.name);
         out.push(ToolEntry {
             name: d.name.to_string(),
             description: d.description.to_string(),
@@ -736,12 +723,12 @@ mod tests {
     fn builtin_absent_reason_priority() {
         let mut cfg = base_cfg();
         // 未命中任何禁用条件 -> 在场。
-        assert_eq!(builtin_absent_reason(&cfg, "read_file", false), None);
+        assert_eq!(builtin_absent_reason(&cfg, "read_file"), None);
 
         // config_disabled：长期记忆关闭时的三个工具。
         cfg.long_term_memory.long_term_memory_enabled = false;
         assert_eq!(
-            builtin_absent_reason(&cfg, "long_term_memory_list", false),
+            builtin_absent_reason(&cfg, "long_term_memory_list"),
             Some("config_disabled")
         );
 
@@ -749,17 +736,9 @@ mod tests {
         cfg.tool_registry_policy.tool_registry_disabled_tools =
             Some(Arc::new(HashSet::from(["read_file".to_string()])));
         assert_eq!(
-            builtin_absent_reason(&cfg, "read_file", false),
+            builtin_absent_reason(&cfg, "read_file"),
             Some("disabled_by_policy")
         );
-
-        // feature_not_built 优先于其它原因（仅在未启用 fastembed 的构建下断言）。
-        if !cfg!(feature = "fastembed") {
-            assert_eq!(
-                builtin_absent_reason(&base_cfg(), "codebase_semantic_search", true),
-                Some("feature_not_built")
-            );
-        }
     }
 
     #[tokio::test]

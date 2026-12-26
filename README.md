@@ -183,6 +183,6 @@ Versioning / semver surface: [docs/design/crates_io_single_package.md](docs/desi
 
 Full bilingual map: [docs/中英文文档对照.md](docs/中英文文档对照.md). Design docs: [docs/design/README.md](docs/design/README.md).
 
-Development: default Cargo feature **`server`**; opt-in **`fastembed`**, **`project_metrics`**, **`docker_sandbox`**,
+Development: default Cargo feature **`server`**; opt-in **`project_metrics`**, **`docker_sandbox`**,
   **`gen-man`** (see root **`Cargo.toml`** **`[features]`** and [AGENTS.md](AGENTS.md)). fmt / clippy / test / pre-commit / SSE / E2E:
   [docs/en/TESTING.md](docs/en/TESTING.md).
