@@ -67,7 +67,8 @@ pub(super) fn load_cli_agent_config_traced(
     llm_context_tokens_cli: Option<u32>,
 ) -> Result<(config::AgentConfig, LayerTrace), Box<dyn std::error::Error>> {
     let (mut cfg, mut trace) = config::load_config_traced(config_path).map_err(|e| {
-        eprintln!("{e}");
+        // 不在这一层打印：`src/main.rs` 是 CLI 错误的唯一出口，
+        // 这里再 `eprintln!` 会让同一条错误出现两次（#1637）。
         std::io::Error::new(std::io::ErrorKind::InvalidData, e)
     })?;
     let mut cli_tokens = llm_context_tokens_cli;
@@ -106,12 +107,12 @@ pub(super) fn require_api_key_for_cli_models_probe(
 ) -> Result<String, std::io::Error> {
     let v = env::var("API_KEY").unwrap_or_default();
     if cfg.llm.llm_http_auth_mode == config::LlmHttpAuthMode::Bearer && v.trim().is_empty() {
-        eprintln!(
-            "请设置环境变量 API_KEY（当前 llm_http_auth_mode=bearer；models/probe 须从环境读取密钥）"
-        );
+        // 只返回错误、不在这里 `eprintln!`：`main.rs` 打印一次就够了（#1637）。
+        // 该敲什么也写进消息本身，别再靠调用方补一句。
         return Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
-            "未设置环境变量 API_KEY",
+            "未设置环境变量 API_KEY（当前 llm_http_auth_mode=bearer；models / probe 须从环境读取密钥；\
+             对话不受影响——模型密钥由 Client 请求体的 client_llm.api_key 提供）",
         ));
     }
     Ok(v)

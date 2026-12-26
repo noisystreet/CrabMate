@@ -105,6 +105,8 @@ Full flags, HTTP routes, **`man crabmate`**: [docs/en/CLI.md](docs/en/CLI.md).
 
 Local checks: **`crabmate doctor`** (no `API_KEY`), **`probe`** / **`models`**. Vendor knobs:
   [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md). **Vendor behavior is defined by provider docs.**
+An unknown config key reports the **nearest known key** (`did you mean model?`); set **`CM_VERBOSE=1`** to also dump
+  the raw serde text with the full candidate list.
 
 ## Deployment and security
 

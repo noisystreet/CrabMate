@@ -100,6 +100,7 @@ cd "$CRABMATE_CLIENT_DIR" && make frontend   # 再指向 http://127.0.0.1:8080/ 
 | **本地 Ollama 等** | `llm_http_auth_mode = "none"`，`api_base` 如 `http://127.0.0.1:11434/v1`；可不设 `API_KEY`。 |
 
 本机诊断：**`crabmate doctor`**（无需 `API_KEY`）、**`probe`** / **`models`**。各厂商特有选项见 [docs/配置说明.md](docs/配置说明.md)。
+  未知配置键报错会给「最近似已知键」提示；设 **`CM_VERBOSE=1`** 才附带 `expected one of …` 全量候选表。
   **厂商能力以供应商文档为准**。
 
 ## 部署与安全
