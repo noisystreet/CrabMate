@@ -26,6 +26,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **用户数据加乐观锁：`revision` + `ETag`/`If-Match` + 409 `USER_DATA_CONFLICT`（#1621）。**
+  `PUT /user-data/prefs` 与 `PUT /user-data/workspaces/current/sessions` 此前是**整表覆盖**、无版本 —— 多窗口 / 多进程
+  各写一次时先到者的改动被静默丢掉（桌面多窗口即踩到）。现文件带 `revision: u64`（旧文件读成 0，每次成功写 +1）：
+  `GET` 回 **`ETag: "<revision>"`**（与 body 的 `revision` 同值），`PUT` 可带 **`If-Match: "<revision>"`**，不符回
+  **409 `USER_DATA_CONFLICT`** 且**不写盘**；缺省 / `*` = 无条件写（**旧 Client 行为不变**）；弱 ETag / 列表 / 乱码回
+  **400 `INVALID_IF_MATCH`**（新错误码，进 `error_codes` 与 `docs/命令行契约.md`）。写路径改为 `flock` 跨进程排他锁里的
+  read-compare-write（`save_prefs_if_revision` / `save_web_sessions_if_revision`；无条件的 `save_prefs` / `save_web_sessions`
+  入口已删，`None` 即无条件）；`prefs` 拆两种读法：`load_prefs`（进程内稳定快照，system prompt 用）与
+  `load_prefs_fresh`（直接读盘、不写缓存，`GET /user-data/prefs` 用）。
+  CORS 暴露 `etag`、预检放行 `If-Match`。**客户端义务**（读 ETag → 带 If-Match → 409 重读并重试）在 Client 仓另开 issue。
+
 - **`crabmatectl start <name>` 省略 `--workspace` 时改用 `instances.toml` 的声明值，并回显 workspace 来源（#1629）。**
   此前「声明里写了 workspace」的实例会报 `missing_workspace`、逼用户把声明值再抄一遍 —— 而 `start --all` /
   `supervise --from-config` / `restart` 全都直接消费声明值，`start` 是孤例。现统一成一条来源优先级：

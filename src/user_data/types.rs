@@ -28,6 +28,12 @@ fn default_schema_version() -> u32 {
 pub struct UserPrefs {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    /// 写版本（乐观锁，`#1621`）：`PUT /user-data/prefs` 的 **`If-Match: "<n>"`** 比的就是它。
+    ///
+    /// 每次成功写 +1（文件缺失 / 旧文件读成 0）。**旧 Client 不带 `If-Match` ⇒ 行为不变**，
+    /// 但这个字段仍会随 `GET` body 回来，且 `ETag` 响应头与它同值。
+    #[serde(default)]
+    pub revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_workspace_root: Option<String>,
     /// 最近打开的工作区根（新在前；与 `last_workspace_root` 同步为首项）。
@@ -89,6 +95,7 @@ impl Default for UserPrefs {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
+            revision: 0,
             last_workspace_root: None,
             recent_workspace_roots: Vec::new(),
             locale: None,
@@ -159,6 +166,11 @@ pub struct ToolOverridesFile {
 pub struct WebSessionsFile {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    /// 写版本（乐观锁，`#1621`）：`PUT .../sessions` 的 **`If-Match: "<n>"`** 比的就是它。
+    ///
+    /// 每次成功写 +1（旧文件读成 0）；`GET` body 与 `ETag` 响应头同值。**不改 `sessions` 行形状**。
+    #[serde(default)]
+    pub revision: u64,
     #[serde(default)]
     #[schemars(schema_with = "crate::cm_api_contract::sessions::session_rows_schema")]
     pub sessions: Value,
@@ -170,6 +182,7 @@ impl Default for WebSessionsFile {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
+            revision: 0,
             sessions: Value::Array(vec![]),
             active_session_id: None,
         }

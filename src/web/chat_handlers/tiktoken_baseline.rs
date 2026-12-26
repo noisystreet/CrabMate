@@ -146,8 +146,13 @@ mod tests {
     }
 
     /// 并行实现必须与串行逐值等价，且多角色输入不漏项。
+    ///
+    /// **持 `prefs` 串行锁**：基线算的是 system prompt（含 `load_prefs().locale`），而别的测试
+    /// 会写共享 `prefs.json` —— 同进程的写会刷新 `prefs` 缓存，不拿同一把锁，串行参考与并行
+    /// 实现之间可能读到不同 locale（`#1621` 期间实测偶发失败过）。
     #[test]
     fn parallel_baseline_matches_serial_reference() {
+        let _g = crate::user_data::test_support::lock_prefs();
         let cfg = default_cfg();
         let recorder = test_recorder();
         // 空临时目录：确保备忘文件不存在，串行参考与并行实现看到同一输入。

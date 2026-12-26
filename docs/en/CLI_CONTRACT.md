@@ -64,6 +64,8 @@ Prefer response header **`x-request-id`** for correlation. Common stable codes (
 | `UNKNOWN_JOB` | 404 | No | Unknown async `job_id` |
 | `CONVERSATION_NOT_FOUND` / `INVALID_CONVERSATION_ID` | 404 / 400 | No | Conversation |
 | `CONVERSATION_CONFLICT` / `CONVERSATION_REVISION_UNKNOWN` | 409 / 400 | No | Optimistic lock |
+| `USER_DATA_CONFLICT` | 409 | No (re-`GET`, then retry with the new `If-Match`) | User-data (`prefs.json` / `web_sessions.json`) optimistic lock: `If-Match` does not match the on-disk `revision`; **nothing written** (#1621) |
+| `INVALID_IF_MATCH` | 400 | No | Malformed `If-Match` (must be a single strong ETag `"<revision>"` or `*`, #1621) |
 | `APPROVAL_*` / `INVALID_APPROVAL_*` | 4xx | No | Tool approval |
 | `CONFIG_RELOAD_FAILED` / `SESSION_STORE_SWITCH_FAILED` | 400 | No | Config / session store |
 | `CLONE_*` / `CLONE_AUTH_REQUIRED` | 4xx / 429 | Sometimes (`BUSY`) | Workspace-pool clone |
