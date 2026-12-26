@@ -159,14 +159,26 @@ fn test_summarize_tool_call_generic_fallback_uses_semantic_slots() {
         summarize_tool_call("structured", r#"{"foo":1,"bar":"x","baz":2}"#).as_deref(),
         Some("bar=x baz=2")
     );
-    // 槽位命中时按**槽位优先级**取第一个命中的槽（`path` 槽在 `pattern` 槽之前），不是字典序。
+    // 槽位命中时按**槽位优先级**取第一个命中的槽（**Query 槽在 Path 槽之前**，与 Client
+    // `tool_display` 的 `VALUE_SLOTS` 同序；#1619），不是字典序（字典序会给出 `path=a.rs`）。
     assert_eq!(
         summarize_tool_call(
             "structured",
             r#"{"pattern":"x","path":"a.rs","action":"nope"}"#
         )
         .as_deref(),
-        Some("path=a.rs")
+        Some("pattern=x")
+    );
+}
+
+/// 兜底优先 Query 槽的**真实**成因：`glob_files` 的 `pattern` 是数组成员 → 摘要侧 `arg_str`
+/// 判「类型不符」→ `summary_line` 为 `None` → 落到通用参数摘要。修复前这里是 `path=src`
+/// （Path 槽排在 Query 槽之前），#1619。
+#[test]
+fn test_summarize_tool_call_generic_fallback_prefers_query_slot() {
+    assert_eq!(
+        summarize_tool_call("glob_files", r#"{"pattern":["**/*.rs"],"path":"src"}"#).as_deref(),
+        Some("pattern=**/*.rs")
     );
 }
 
