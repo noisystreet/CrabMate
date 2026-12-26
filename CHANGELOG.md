@@ -12,6 +12,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **`crabmatectl start <name>` 省略 `--workspace` 时改用 `instances.toml` 的声明值，并回显 workspace 来源（#1629）。**
+  此前「声明里写了 workspace」的实例会报 `missing_workspace`、逼用户把声明值再抄一遍 —— 而 `start --all` /
+  `supervise --from-config` / `restart` 全都直接消费声明值，`start` 是孤例。现统一成一条来源优先级：
+  `--workspace`（一次性覆盖）→ 声明 `workspace`（经 `Declaration::workspace_path()` 归一：`~` 展开 + 绝对化，
+  与 supervise / restart 取同一个值）→ 运行期绑定 `.workspace-bound`（仅声明省略 workspace 时）→ 待绑定。
+  **声明里没有该实例 / 声明不可读**仍报 `missing_workspace`；`run` 仍必填 `--workspace`。
+  来源随启动输出回显（`render::notes` 原样打到 stdout、**不带** `WARN:` 前缀 —— 说明不混进告警通道）：来源本身、`--workspace` 覆盖（本次一次性，下次 `restart` /
+  `supervise` 回声明值）、声明值与上次启动值不同的 `旧 → 新` 差异；与声明值相同的 `--workspace` 不出提示；
+  实例已在运行时不下发（`ops::up` 直接复用健康实例，这次没选过目录）。
+  `--workspace` / `start --instances-file` 的 help 文本随之更新，`man/crabmatectl.1` 已重生成；
+  设计口径见 `docs/design/ctl_workspace_unset.md` §2 ⑤。
+
 - **`tool_call.summary` 推不出来时省略该键，不再下发 `tool: <name>` 占位文案（#1604）。**
   `ToolCallSummary.summary` 从 `String` 改为 `Option<String>`（`skip_serializing_if`），
   `tool_call_summary_from_args` 直接返回推导结果（`None` ⇒ 缺键），AG-UI `TOOL_CALL_START.summary` 随之省略。

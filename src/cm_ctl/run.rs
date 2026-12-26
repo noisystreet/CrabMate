@@ -101,17 +101,21 @@ fn require_workspace(workspace_cli: Option<&str>, what: &str) -> Result<String, 
     })
 }
 
-fn start_args(ctx: &Ctx, c: &StartCmd, workspace_cli: Option<&str>) -> Result<UpArgs, CtlError> {
+fn start_args(
+    ctx: &Ctx,
+    c: &StartCmd,
+    workspace_cli: Option<&str>,
+) -> Result<(UpArgs, Vec<String>), CtlError> {
     let name = c.name.clone().ok_or_else(|| {
         CtlError::usage(
             "missing_name",
             "需要实例名，或使用 `--all` 按 instances.toml 声明批量启动",
         )
     })?;
-    let workspace = manual_start_workspace(ctx, c, &name, workspace_cli)?;
-    Ok(UpArgs {
+    let ws = manual_start_workspace(ctx, c, &name, workspace_cli)?;
+    let args = UpArgs {
         name,
-        workspace,
+        workspace: ws.value,
         serve_config: c.serve_config.clone(),
         port: c.port,
         yes: c.yes,
@@ -124,36 +128,54 @@ fn start_args(ctx: &Ctx, c: &StartCmd, workspace_cli: Option<&str>) -> Result<Up
         profile: None,
         profile_fingerprint: None,
         no_tools: false,
-    })
+    };
+    Ok((args, ws.notes))
 }
 
-/// 人工 `start` 的 workspace 口径。
+/// `start` 解析出的工作区 +「为什么是这个目录」的来源提示。
+struct StartWorkspace {
+    value: Option<String>,
+    /// 由 `render::notes` 原样打到 stdout —— 是说明，不是告警。
+    notes: Vec<String>,
+}
+
+/// 人工 `start` 的 workspace 口径 —— **来源优先级**（#1629）。
 ///
-/// 显式 `--workspace` 优先；未给时，只有声明里**省略** workspace 的实例才放宽
-/// （`crabmatectl add` 不带 `--workspace` 新建的就是这种，见 #1577）：
+/// 1. `--workspace`（CLI）—— 一次性覆盖；
+/// 2. 声明里的 `workspace` —— 实例配置的事实来源，与 `restart` / `supervise` 同源；
+/// 3. 运行期绑定 `.workspace-bound` —— 声明**省略** workspace 时沿用 client 选过的目录
+///    （`stop` → `start` 不该丢掉它，与 `restart` / `supervise` / `ls` 同口径，#1183 §2 ②）；
+/// 4. 都没有 ⇒ 待绑定；**仅限**「声明里存在且省略 workspace」这一种。
 ///
-/// - 该实例此前被 client 绑定过 ⇒ 沿用运行期绑定 —— `stop` → `start` 不该丢掉用户选过的
-///   目录，与 `restart` / `supervise` / `ls` 同口径（#1183 §2 ②）；
-/// - 从未绑定 ⇒ 以待绑定态启动，等 client 经 `POST /workspace` 设置。
+/// 声明里没有该实例 / 声明不可读仍报 `missing_workspace`：那时无从判断「是否待绑定」，
+/// 而人手敲命令静默进入待绑定态只会让人以为实例坏了（#1183 §2 ④）。
 ///
-/// 其余一律仍报 `missing_workspace`：人手敲命令静默进入待绑定态只会让人以为实例坏了
-/// （#1183 §2 ④）。声明里**写了** workspace 也不代读 —— 人工 `start` 的唯一真源仍是命令行，
-/// 代读会让「改了声明值、`start` 却悄悄换了目录」变成可能。
+/// 旧口径是「声明里写了 workspace 也不代读，人工 `start` 的唯一真源是命令行」—— 它是
+/// 孤例（`restart` / `supervise` / `start --all` 全都直接消费声明值），而且方向反了：
+/// 真正「悄悄换目录」的是 `restart`（CLI 覆盖一次性、无提示地回声明值）。要达成的目的
+/// （别让人不知道目录换了）改由可观测性承担 —— 见 [`declared_notes`] / [`cli_override_notes`]。
 fn manual_start_workspace(
     ctx: &Ctx,
     c: &StartCmd,
     name: &str,
     workspace_cli: Option<&str>,
-) -> Result<Option<String>, CtlError> {
+) -> Result<StartWorkspace, CtlError> {
+    let declared = declared_workspace(ctx, c, name);
     if let Some(w) = workspace_cli {
-        return Ok(Some(w.to_string()));
+        return Ok(StartWorkspace {
+            value: Some(w.to_string()),
+            notes: cli_override_notes(&declared, w),
+        });
     }
-    match declared_workspace(ctx, c, name) {
-        DeclaredWorkspace::Pending => Ok(runtime_binding(ctx, name)),
-        DeclaredWorkspace::Bound => Err(missing_workspace(
-            name,
-            "声明里写了 workspace，但人工 `start` 不代读它 —— 请显式给 `--workspace`",
-        )),
+    match declared {
+        DeclaredWorkspace::Pending => Ok(StartWorkspace {
+            value: runtime_binding(ctx, name),
+            notes: Vec::new(),
+        }),
+        DeclaredWorkspace::Bound(ws) => Ok(StartWorkspace {
+            notes: declared_notes(ctx, name, &ws),
+            value: Some(ws),
+        }),
         DeclaredWorkspace::Absent => Err(missing_workspace(
             name,
             "声明里没有该实例：先 `crabmatectl add`，或直接给 `--workspace`",
@@ -165,10 +187,63 @@ fn manual_start_workspace(
     }
 }
 
+/// 声明值作为本次来源：回显来源；与上次启动值不同就把差异说破。
+///
+/// 声明改了就跟着换目录本身是对的（`restart` / `supervise` 一直如此），但不提示就等于
+/// 「悄悄换目录」——这条 note 正是让变更可见。
+fn declared_notes(ctx: &Ctx, name: &str, declared: &str) -> Vec<String> {
+    let mut notes = vec![format!("workspace 取自 instances.toml 声明：{declared}")];
+    if let Some(prev) = previous_workspace(ctx, name) {
+        let prev = prev.trim();
+        if !prev.is_empty() && prev != declared {
+            notes.push(format!(
+                "声明里的 workspace 与上次启动值不同：{prev} → {declared}\
+                 （要临时换目录请显式给 --workspace）"
+            ));
+        }
+    }
+    notes
+}
+
+/// `--workspace` 覆盖了声明值时，把「本次一次性、下次 `restart` 回声明值」说破。
+///
+/// 这条覆盖在旧实现里是**静默**的（`restart` / `supervise` 一律按声明重建，见
+/// `relaunch::plan_restart`），那才是真正的「悄悄换目录」。
+fn cli_override_notes(declared: &DeclaredWorkspace, cli: &str) -> Vec<String> {
+    let DeclaredWorkspace::Bound(declared) = declared else {
+        return Vec::new();
+    };
+    if same_workspace(cli, declared) {
+        return Vec::new();
+    }
+    vec![format!(
+        "--workspace {} 覆盖了声明值 {declared}：本次一次性生效，\
+         下次 `crabmatectl restart` / `supervise` 会回到声明值",
+        cli.trim()
+    )]
+}
+
+/// 上次启动记录里的 workspace（`None` = 没有记录 / 记录里是待绑定）。
+fn previous_workspace(ctx: &Ctx, name: &str) -> Option<String> {
+    let path = ctx.record_path(name).ok()?;
+    record::read_optional(&path).ok()??.workspace
+}
+
+/// CLI 值与声明值是否同一个目录。
+///
+/// 按与声明同一套口径（`~` 展开 + 绝对化）归一后比较；归一失败就退回原串比较 ——
+/// 宁可不提示，也不要误报「覆盖」。
+fn same_workspace(cli: &str, declared: &str) -> bool {
+    match paths::absolutize(&paths::expand_tilde(cli.trim())) {
+        Ok(p) => p.display().to_string() == declared,
+        Err(_) => cli.trim() == declared,
+    }
+}
+
 /// `missing_workspace` 的统一消息：**必须说清这次为什么没放宽**。
 ///
 /// 一句笼统的「需要 `--workspace`」会让人先怀疑自己命令写错了，而真正的原因往往在声明
-/// 一侧（没这个实例 / 写了 workspace / 文件不可读）。
+/// 一侧（没这个实例 / 文件不可读）。
 fn missing_workspace(name: &str, why: &str) -> CtlError {
     CtlError::usage(
         "missing_workspace",
@@ -204,7 +279,12 @@ fn start_cmd(ctx: &Ctx, c: &StartCmd, workspace_cli: Option<&str>) -> Result<(),
     if c.all {
         return start_all(ctx, c);
     }
-    let out = ops::up(ctx, &start_args(ctx, c, workspace_cli)?)?;
+    let (args, notes) = start_args(ctx, c, workspace_cli)?;
+    let out = ops::up(ctx, &args)?;
+    // 已在运行 ⇒ 这次没选过目录（`ops::up` 直接复用健康实例），别把来源说成「本次」的（#1629）
+    if !out.already_running {
+        render::notes(&notes);
+    }
     render::up(&out);
     Ok(())
 }
