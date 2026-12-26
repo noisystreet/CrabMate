@@ -48,7 +48,8 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "读取本机用户偏好",
         description: Some(
-            "读取本机 `prefs.json` 用户偏好；文件缺失时返回默认值（读取前会确保用户数据目录存在）。",
+            "读取本机 `prefs.json` 用户偏好；文件缺失时返回默认值（读取前会确保用户数据目录存在）。\
+             响应头 **`ETag: \"<revision>\"`** 与 body 的 `revision` 同值（乐观锁，见 #1621）。",
         ),
         protected: true,
         params: &[],
@@ -66,7 +67,10 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "写回本机用户偏好",
         description: Some(
-            "用请求体整体覆盖写本机 `prefs.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
+            "用请求体整体覆盖写本机 `prefs.json`，成功 204（响应头 `ETag` 为写后的 revision）。\
+             可选请求头 **`If-Match: \"<revision>\"`** 做条件写：与盘上不符回 409 `USER_DATA_CONFLICT` \
+             且**不写盘**（#1621）；缺省 / `*` = 无条件写（旧 Client 行为不变）。\
+             写盘失败回 500 与 text/plain 错误信息。",
         ),
         protected: true,
         params: &[],
@@ -77,8 +81,18 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         responses: &[
             RespDecl {
                 status: "204",
-                description: "已保存",
+                description: "已保存（响应头 `ETag` 为写后的 revision）",
                 body: RespBody::None,
+            },
+            RespDecl {
+                status: "400",
+                description: "`If-Match` 形状非法（须是单个强 ETag `\"<revision>\"` 或 `*`；JSON ApiError `INVALID_IF_MATCH`）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "409",
+                description: "`If-Match` 与盘上 `revision` 不符 —— 乐观锁冲突，**未写盘**（JSON ApiError `USER_DATA_CONFLICT`）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "500",
@@ -158,7 +172,8 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "当前工作区侧栏会话列表",
         description: Some(
-            "读取当前工作区桶的 `web_sessions.json` 侧栏会话索引与 `active_session_id`；缺失时返回默认空结构。",
+            "读取当前工作区桶的 `web_sessions.json` 侧栏会话索引与 `active_session_id`；缺失时返回默认空结构。\
+             响应头 **`ETag: \"<revision>\"`** 与 body 的 `revision` 同值（乐观锁，见 #1621）。",
         ),
         protected: true,
         params: &[],
@@ -176,7 +191,9 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "写当前工作区侧栏会话",
         description: Some(
-            "整体覆盖写当前工作区桶的侧栏会话索引；列表结构非法回 400、写盘失败 500（均为 text/plain）。",
+            "整体覆盖写当前工作区桶的侧栏会话索引；列表结构非法回 400、写盘失败 500（均为 text/plain）。\
+             可选请求头 **`If-Match: \"<revision>\"`** 做条件写：与盘上不符回 409 `USER_DATA_CONFLICT` \
+             且**不写盘**（#1621）；缺省 / `*` = 无条件写（旧 Client 行为不变）。成功 204，响应头 `ETag` 为写后的 revision。",
         ),
         protected: true,
         params: &[],
@@ -192,8 +209,13 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
             },
             RespDecl {
                 status: "400",
-                description: "会话列表结构非法（text/plain 错误信息）",
+                description: "会话列表结构非法（text/plain 错误信息），或 `If-Match` 形状非法（JSON ApiError `INVALID_IF_MATCH`）",
                 body: RespBody::Media(TEXT_PLAIN),
+            },
+            RespDecl {
+                status: "409",
+                description: "`If-Match` 与盘上 `revision` 不符 —— 乐观锁冲突，**未写盘**（JSON ApiError `USER_DATA_CONFLICT`）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "500",

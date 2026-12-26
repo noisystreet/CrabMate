@@ -16,6 +16,8 @@ pub const CORS_EXPOSE_RESPONSE_HEADERS: &[&str] = &[
     "x-stream-job-id",
     "x-request-id",
     "retry-after",
+    // 用户数据的乐观锁（`#1621`）：不暴露 `etag` 的话浏览器读不到版本，`If-Match` 无从填。
+    "etag",
 ];
 
 /// 将配置中的 Origin 字符串解析为合法 `HeaderValue`（trim；非法/空跳过）。
@@ -58,6 +60,8 @@ pub fn try_cors_layer(allowed_origins: &[String]) -> Option<CorsLayer> {
                 header::AUTHORIZATION,
                 header::CONTENT_TYPE,
                 header::ACCEPT,
+                // 用户数据的条件写（`#1621`）：预检不放行就会在浏览器里被 CORS 拦掉。
+                header::IF_MATCH,
                 HeaderName::from_static("x-api-key"),
                 HeaderName::from_static("last-event-id"),
                 HeaderName::from_static("x-crabmate-github-token"),

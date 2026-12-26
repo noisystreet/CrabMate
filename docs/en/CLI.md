@@ -261,15 +261,15 @@ Every `build_app` response includes **`x-request-id`** (echo inbound if valid, e
 | POST | `/workspace/dir` | Create dir (JSON **`path`**, optional **`parents`**); or delete dir (JSON **`delete=true`**, **`confirm=true`**, optional **`recursive=true`**, same as **`DELETE`**; frontend falls back to **`POST`** on 404/405) |
 | DELETE | `/workspace/dir` | Delete directory (`path` query required; **`confirm=true`** required; non-empty dirs need **`recursive=true`**) |
 | GET | `/health` | Health (workspace writable, optional CLI deps; **not** failed for missing process `API_KEY`; Client supplies `client_llm.api_key`) |
-| GET | `/user-data/prefs` | Local user preferences JSON (`~/.local/share/crabmate/prefs.json`; see **`docs/design/user_data_dir.md`**) |
-| PUT | `/user-data/prefs` | Write back preferences (204) |
+| GET | `/user-data/prefs` | Local user preferences JSON (`~/.local/share/crabmate/prefs.json`; see **`docs/design/user_data_dir.md`**). Response header **`ETag: "<revision>"`** carries the same value as the body's `revision` (optimistic locking, #1621) |
+| PUT | `/user-data/prefs` | Write back preferences (204, `ETag` = the new revision). Optional **`If-Match: "<revision>"`** for a conditional write: mismatch → **409 `USER_DATA_CONFLICT`** and **nothing written**; absent / `*` = unconditional (old clients unchanged); malformed → 400 `INVALID_IF_MATCH` (#1621) |
 | GET | `/user-data/llm-overrides` | Non-secret LLM overrides |
 | PUT | `/user-data/llm-overrides` | Write back non-secret LLM overrides (204) |
 | GET | `/user-data/secrets/status` | Redacted secret-slot status (no plaintext; `web_api_bearer`) |
 | PUT | `/user-data/secrets/web-api-bearer` | Write the Bearer for accessing this service (204; `token` or `api_key` field) |
 | GET | `/user-data/workspaces` | Bucketed workspace list |
-| GET | `/user-data/workspaces/current/sessions` | Sidebar sessions JSON under the current `POST /workspace` workspace |
-| PUT | `/user-data/workspaces/current/sessions` | Write sidebar sessions (204) |
+| GET | `/user-data/workspaces/current/sessions` | Sidebar sessions JSON under the current `POST /workspace` workspace (response header **`ETag: "<revision>"`**, body carries `revision`) |
+| PUT | `/user-data/workspaces/current/sessions` | Write sidebar sessions (204, `ETag`). Optional **`If-Match: "<revision>"`** conditional write (same as prefs: 409 `USER_DATA_CONFLICT` / 400 `INVALID_IF_MATCH`, #1621) |
 | GET | `/user-data/mcp-servers` | Multi-server MCP config (`mcp_servers.json`; **no** launch plaintext returned—only `has_command` / `has_args` / `has_env` / `has_cwd` / `has_url` / `has_headers` / `has_bearer`; see §4.5) |
 | PUT | `/user-data/mcp-servers` | Write back MCP config (204; `slug` recomputed after normalization; empty `command` keeps the on-disk value) |
 | POST | `/user-data/mcp-servers/import` | Parse MCP JSON (`mcpServers`) and append to disk; response includes public fields and `warnings` |

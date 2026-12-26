@@ -51,6 +51,10 @@ pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
 pub const CONVERSATION_REVISION_UNKNOWN: &str = "CONVERSATION_REVISION_UNKNOWN";
 /// 乐观锁冲突。
 pub const CONVERSATION_CONFLICT: &str = "CONVERSATION_CONFLICT";
+/// 用户数据（`prefs.json` / `web_sessions.json`）乐观锁冲突：`If-Match` 与盘上 `revision` 不符（`#1621`）。
+pub const USER_DATA_CONFLICT: &str = "USER_DATA_CONFLICT";
+/// `If-Match` 形状非法：须是单个强 ETag `"<revision>"`，或 `*` / 缺省（`#1621`）。
+pub const INVALID_IF_MATCH: &str = "INVALID_IF_MATCH";
 /// 用户消息过大。
 pub const MESSAGE_TOO_LARGE: &str = "MESSAGE_TOO_LARGE";
 /// SSE 编码失败兜底。

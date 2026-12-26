@@ -280,6 +280,21 @@ flowchart TB
 | `GET` | `/user-data/workspaces` | 列出 `manifest.json` |
 **工作区未设置**：`current` 映射到 `global/web_sessions.json`。
 
+### 7.1 乐观锁（`#1621`）
+
+`prefs.json` 与每个工作区桶的 `web_sessions.json` 都带 **`revision: u64`**（旧文件读成 0，每次成功写 +1）。
+
+- `GET` 回 **`ETag: "<revision>"`**，与 body 的 `revision` 同值（`/user-data/prefs` 与 `.../current/sessions` 一致）；
+- `PUT` 可带 **`If-Match: "<revision>"`**：与盘上不符 ⇒ **409 `USER_DATA_CONFLICT`** 且**不写盘**（先到者的改动不丢）；
+  缺省 / `*` ⇒ 无条件写（旧 Client 行为不变）；弱 ETag / 列表 / 乱码 ⇒ **400 `INVALID_IF_MATCH`**；
+- 写路径在**跨进程排他锁**（`flock`，锁文件 `<文件>.lock`）里做 read-compare-write —— 否则两个并发 PUT
+  都读到同一个旧 `revision` 就双双写成功；
+- 两种读法：`load_prefs`（**进程内稳定快照**，system prompt 的语言等按它取，不被别的进程在
+  调用中途改掉）与 `load_prefs_fresh`（**直接读盘、不写缓存**）—— `GET /user-data/prefs`
+  走后者，跨进程写后立刻看到新 `revision`（否则「冲突 → 重读 → 重试」会拿着旧值死循环）；
+- 浏览器侧要 `Access-Control-Expose-Headers: etag` + 预检放行 `If-Match`（见 `cm_web_host::cors`）；
+- **客户端义务**（Client 仓另开 issue）：读回 `ETag` / `revision` → 写时带 `If-Match` → 409 时重读并合并重试。
+
 ---
 
 ## 8. LLM 配置合并优先级（运行时）

@@ -2,24 +2,29 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::header::ETAG;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::cm_api_contract::error_codes::{INVALID_IF_MATCH, USER_DATA_CONFLICT};
 use crate::cm_api_contract::sessions::PutWebSessionsBody;
 use crate::user_data::{
     LlmOverridesFile, McpServerStatusEntry, McpServersFile, McpServersFilePublic,
     McpServersImportResponse, McpServersStatusResponse, SecretWriteBody, SecretsStatusResponse,
-    UserPrefs, WebSessionsFile, WorkspaceListEntry,
+    UserDataWriteError, UserPrefs, WebSessionsFile, WorkspaceListEntry,
 };
 use crate::user_data::{
     append_mcp_json_import, ensure_user_data_tree, list_workspaces, load_llm_overrides,
-    load_mcp_servers, load_prefs, load_web_sessions, mcp_servers_file_public,
+    load_mcp_servers, load_prefs_fresh, load_web_sessions, mcp_servers_file_public,
     merge_mcp_commands_from_stored, normalize_mcp_servers_file, save_llm_overrides,
-    save_mcp_servers, save_prefs, save_web_sessions, secrets_status, validate_mcp_secret_server_id,
-    validate_sessions_value, write_secret_mcp_bearer, write_secret_web_api_bearer,
+    save_mcp_servers, save_prefs_if_revision, save_web_sessions_if_revision, secrets_status,
+    validate_mcp_secret_server_id, validate_sessions_value, write_secret_mcp_bearer,
+    write_secret_web_api_bearer,
 };
 use crate::web::app_state::AppStateHttpCore;
+use crate::web::http_types::chat::ApiError;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct McpRemoteAuthBody {
@@ -30,6 +35,80 @@ pub(crate) struct McpRemoteAuthBody {
 
 fn user_data_err(status: StatusCode, msg: impl Into<String>) -> (StatusCode, String) {
     (status, msg.into())
+}
+
+/// 写 `ETag: "<revision>"`（与 body 里的 `revision` 同值，`#1621`）。
+fn insert_revision_etag(resp: &mut Response, revision: u64) {
+    // 纯数字 + 引号，`HeaderValue` 一定合法；`Err` 只可能是理论上不可达，忽略即可。
+    if let Ok(v) = HeaderValue::from_str(&format!("\"{revision}\"")) {
+        resp.headers_mut().insert(ETAG, v);
+    }
+}
+
+/// 带 `ETag` 的 JSON 响应（`GET`）。
+fn json_with_etag<T: serde::Serialize>(body: T, revision: u64) -> Response {
+    let mut resp = Json(body).into_response();
+    insert_revision_etag(&mut resp, revision);
+    resp
+}
+
+/// `204 No Content` + 写后的 `ETag`：Client 不用再 `GET` 就拿到新 `revision`。
+fn no_content_with_etag(revision: u64) -> Response {
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    insert_revision_etag(&mut resp, revision);
+    resp
+}
+
+/// 从 `If-Match` 解析期望 `revision`（`#1621`）。
+///
+/// - 缺省或 `*` ⇒ `None`（**无版本约束**：旧 Client 行为不变）；
+/// - `"<n>"` ⇒ `Some(n)`。**只支持单个强 ETag**：弱 ETag（`W/"…"`）与逗号列表一律 400
+///   （我们发的就是强 ETag，弱校验会静默丢掉「版本必须相等」这层保护）。
+fn parse_if_match_revision(headers: &HeaderMap) -> Result<Option<u64>, String> {
+    let Some(raw) = headers.get("if-match") else {
+        return Ok(None);
+    };
+    let text = raw
+        .to_str()
+        .map_err(|_| "If-Match 不是合法 ASCII".to_string())?
+        .trim();
+    if text == "*" {
+        return Ok(None);
+    }
+    // 回显客户端头值时截断（§4.5：别把任意长度/形状的入参原样灌进错误体与日志）。
+    let shown = crate::cm_types::text_utils::preview_chars(text, 48);
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .ok_or_else(|| {
+            format!("If-Match 须是强 ETag \"<revision>\"（不支持弱 ETag 与列表）：{shown}")
+        })?;
+    let n: u64 = inner
+        .parse()
+        .map_err(|_| format!("If-Match 里的 revision 不是非负整数：{shown}"))?;
+    Ok(Some(n))
+}
+
+/// 409：`expected_revision` 与盘上不符（`#1621`）。载明两个值，Client 据此重读后重试。
+fn user_data_conflict_response(expected: u64, actual: u64) -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(ApiError::new(
+            USER_DATA_CONFLICT,
+            format!(
+                "用户数据已被其他请求更新（期望 revision {expected}，当前 {actual}）：请重新 GET 后再写"
+            ),
+        )),
+    )
+        .into_response()
+}
+
+fn invalid_if_match_response(msg: String) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ApiError::new(INVALID_IF_MATCH, msg)),
+    )
+        .into_response()
 }
 
 fn mcp_status_from_runtime(st: crate::mcp::McpServerRuntimeStatus) -> McpServerStatusEntry {
@@ -47,16 +126,34 @@ fn mcp_status_from_runtime(st: crate::mcp::McpServerRuntimeStatus) -> McpServerS
     }
 }
 
-pub(crate) async fn get_prefs_handler() -> Json<UserPrefs> {
+pub(crate) async fn get_prefs_handler() -> Response {
     let _ = ensure_user_data_tree();
-    Json(load_prefs())
+    // `load_prefs_fresh`（按文件指纹校验）而非 `load_prefs`：另一个实例刚写过时，`GET` 必须
+    // 看到新 `revision`，否则「冲突 → 重读 → 重试」会拿着旧值打同一堵墙（`#1621`）。
+    let prefs = load_prefs_fresh();
+    let rev = prefs.revision;
+    json_with_etag(prefs, rev)
 }
 
+/// 写偏好（`#1621`）：带 `If-Match: "<revision>"` 就是条件写（不符 → **409 `USER_DATA_CONFLICT`**）；
+/// 不带（旧 Client）则是无条件写，行为与之前一致。
 pub(crate) async fn put_prefs_handler(
+    headers: HeaderMap,
     Json(prefs): Json<UserPrefs>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    save_prefs(&prefs).map_err(|e| user_data_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Response {
+    let expected = match parse_if_match_revision(&headers) {
+        Ok(v) => v,
+        Err(msg) => return invalid_if_match_response(msg),
+    };
+    match save_prefs_if_revision(&prefs, expected) {
+        Ok(revision) => no_content_with_etag(revision),
+        Err(UserDataWriteError::Conflict { expected, actual }) => {
+            user_data_conflict_response(expected, actual)
+        }
+        Err(UserDataWriteError::Other(msg)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response()
+        }
+    }
 }
 
 pub(crate) async fn get_llm_overrides_handler() -> Json<LlmOverridesFile> {
@@ -91,28 +188,42 @@ pub(crate) async fn get_workspaces_handler()
         .map_err(|e| user_data_err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
-pub(crate) async fn get_current_sessions_handler(
-    State(http): State<AppStateHttpCore>,
-) -> Json<WebSessionsFile> {
+pub(crate) async fn get_current_sessions_handler(State(http): State<AppStateHttpCore>) -> Response {
     let ws = http.effective_workspace_path().await;
-    Json(load_web_sessions(&ws))
+    let file = load_web_sessions(&ws);
+    let rev = file.revision;
+    json_with_etag(file, rev)
 }
 
+/// 写侧栏会话（`#1621`）：与 prefs 同一套条件写（`If-Match` 不符 → 409 `USER_DATA_CONFLICT`）。
 pub(crate) async fn put_current_sessions_handler(
     State(http): State<AppStateHttpCore>,
+    headers: HeaderMap,
     Json(body): Json<PutWebSessionsBody>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    validate_sessions_value(&body.sessions)
-        .map_err(|e| user_data_err(StatusCode::BAD_REQUEST, e))?;
+) -> Response {
+    if let Err(e) = validate_sessions_value(&body.sessions) {
+        return user_data_err(StatusCode::BAD_REQUEST, e).into_response();
+    }
+    let expected = match parse_if_match_revision(&headers) {
+        Ok(v) => v,
+        Err(msg) => return invalid_if_match_response(msg),
+    };
     let ws = http.effective_workspace_path().await;
     let file = WebSessionsFile {
         schema_version: crate::user_data::SCHEMA_VERSION,
+        revision: 0,
         sessions: body.sessions,
         active_session_id: body.active_session_id,
     };
-    save_web_sessions(&ws, &file)
-        .map_err(|e| user_data_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(StatusCode::NO_CONTENT)
+    match save_web_sessions_if_revision(&ws, &file, expected) {
+        Ok(revision) => no_content_with_etag(revision),
+        Err(UserDataWriteError::Conflict { expected, actual }) => {
+            user_data_conflict_response(expected, actual)
+        }
+        Err(UserDataWriteError::Other(msg)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response()
+        }
+    }
 }
 
 pub(crate) async fn get_mcp_servers_handler(
@@ -264,6 +375,32 @@ mod tests {
     use super::*;
     use crate::user_data::test_support::{lock_prefs, user_data_root};
 
+    fn if_match(raw: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(
+            "if-match",
+            HeaderValue::from_str(raw).expect("if-match header value"),
+        );
+        h
+    }
+
+    fn etag_revision(resp: &Response) -> Option<u64> {
+        resp.headers()
+            .get(ETAG)?
+            .to_str()
+            .ok()?
+            .trim_matches('"')
+            .parse()
+            .ok()
+    }
+
+    async fn body_text(resp: Response) -> String {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        String::from_utf8_lossy(&bytes).to_string()
+    }
+
     /// #1597：`PUT /user-data/prefs` 写入的 `show_turn_context_inject` 必须经 `GET` 回显。
     ///
     /// 直调 handler（两者都不需要 `AppState`），避免为一条 DTO 往返引入 HTTP 测试基建。
@@ -282,23 +419,106 @@ mod tests {
                 show_turn_context_inject: Some(true),
                 ..UserPrefs::default()
             };
-            let status = put_prefs_handler(Json(prefs)).await.expect("put prefs");
-            assert_eq!(status, StatusCode::NO_CONTENT);
+            let resp = put_prefs_handler(HeaderMap::new(), Json(prefs)).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            let put_rev = etag_revision(&resp).expect("PUT 成功应带 ETag");
 
-            let Json(loaded) = get_prefs_handler().await;
+            let resp = get_prefs_handler().await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(
+                etag_revision(&resp),
+                Some(put_rev),
+                "GET 的 ETag 应与 PUT 回的那个一致（`#1621`）"
+            );
+            let loaded: UserPrefs = serde_json::from_str(&body_text(resp).await).expect("prefs");
             assert_eq!(loaded.show_turn_context_inject, Some(true));
             assert_eq!(loaded.locale.as_deref(), Some("zh"));
+            assert_eq!(loaded.revision, put_rev, "body 里的 revision 与 ETag 同值");
 
             // 缺省（`None`）不落 `null` 键：写回默认值后 GET 连该字段都没有。
-            let status = put_prefs_handler(Json(UserPrefs::default()))
-                .await
-                .expect("put defaults");
-            assert_eq!(status, StatusCode::NO_CONTENT);
-            let Json(loaded) = get_prefs_handler().await;
+            let resp = put_prefs_handler(HeaderMap::new(), Json(UserPrefs::default())).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            let resp = get_prefs_handler().await;
+            let loaded: UserPrefs = serde_json::from_str(&body_text(resp).await).expect("prefs");
             assert_eq!(loaded.show_turn_context_inject, None);
 
             // 缺省 prefs 的 `schema_version` 须与 `SCHEMA_VERSION` 一致（`derive(Default)` 曾给出 0）。
             assert_eq!(loaded.schema_version, crate::user_data::SCHEMA_VERSION);
+        });
+    }
+
+    /// `#1621`：两个写者基于同一份旧快照各写一次 —— 先到的改动不能静默消失。
+    ///
+    /// 第二个写者用过期 `If-Match` ⇒ **409 `USER_DATA_CONFLICT`** 且不写盘；不带 `If-Match`
+    /// （旧 Client）行为不变。
+    #[test]
+    fn stale_if_match_is_409_and_first_writer_wins() {
+        let _g = lock_prefs();
+        let _root = user_data_root();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current-thread runtime");
+        rt.block_on(async {
+            let base = etag_revision(
+                &put_prefs_handler(HeaderMap::new(), Json(UserPrefs::default())).await,
+            )
+            .expect("seed ETag");
+
+            let first = UserPrefs {
+                locale: Some("zh".to_string()),
+                ..UserPrefs::default()
+            };
+            let resp = put_prefs_handler(if_match(&format!("\"{base}\"")), Json(first)).await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::NO_CONTENT,
+                "命中 revision 应成功"
+            );
+
+            // 第二个写者仍拿着 base ⇒ 409 + 可机读的冲突码。
+            let second = UserPrefs {
+                locale: Some("en".to_string()),
+                ..UserPrefs::default()
+            };
+            let resp = put_prefs_handler(if_match(&format!("\"{base}\"")), Json(second)).await;
+            assert_eq!(resp.status(), StatusCode::CONFLICT);
+            let body = body_text(resp).await;
+            assert!(
+                body.contains("USER_DATA_CONFLICT"),
+                "冲突码须可机读（Client 据此重读后重试）：{body}"
+            );
+
+            // 冲突**不写盘**：先到者的内容还在。
+            let loaded: UserPrefs =
+                serde_json::from_str(&body_text(get_prefs_handler().await).await).expect("prefs");
+            assert_eq!(loaded.locale.as_deref(), Some("zh"), "冲突不得写盘");
+            assert_eq!(loaded.revision, base + 1);
+
+            // 旧 Client（不带 If-Match）⇒ 仍 204，修订号继续 +1。
+            let resp = put_prefs_handler(HeaderMap::new(), Json(UserPrefs::default())).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            assert_eq!(etag_revision(&resp), Some(base + 2));
+        });
+    }
+
+    /// `If-Match` 只认单个强 ETag：弱 ETag / 列表 / 垃圾串 ⇒ 400 `INVALID_IF_MATCH`。
+    #[test]
+    fn weak_or_list_if_match_is_400() {
+        let _g = lock_prefs();
+        let _root = user_data_root();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current-thread runtime");
+        rt.block_on(async {
+            for raw in ["W/\"1\"", "\"1\", \"2\"", "abc", "\"\""] {
+                let resp = put_prefs_handler(if_match(raw), Json(UserPrefs::default())).await;
+                assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "If-Match={raw}");
+                let body = body_text(resp).await;
+                assert!(body.contains("INVALID_IF_MATCH"), "{raw}: {body}");
+            }
+            // `*` 与缺省等价：无版本约束，照常写。
+            let resp = put_prefs_handler(if_match("*"), Json(UserPrefs::default())).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
         });
     }
 }
