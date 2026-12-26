@@ -87,7 +87,9 @@ pub(super) async fn run(
     let auth_enabled = auth::serve_validate_bind_gates(cfg_holder, bind_ip).await?;
     let addr = SocketAddr::from((bind_ip, serve.bind_port()));
     auth::serve_log_startup_health(cfg_holder, &global.workspace).await;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| bind_failure_message(addr, &e))?;
     let actual_addr = listener.local_addr()?;
     println!("Web 服务已启动");
     println!("  监听: http://{}/", actual_addr);
@@ -148,6 +150,24 @@ fn parse_bind_ip(http_bind_host: &str) -> Result<std::net::IpAddr, std::io::Erro
     })
 }
 
+/// 监听失败的人读消息：地址 + 原因 + 可执行的下一步（#1637）。
+///
+/// 不包这一层时用户只看到 `Address already in use (os error 98)`——不知道是哪个地址，
+/// 也不知道下一步该敲什么。错误 `kind` 原样保留，按种类分支的调用方行为不变。
+fn bind_failure_message(addr: SocketAddr, err: &std::io::Error) -> std::io::Error {
+    let next = match err.kind() {
+        std::io::ErrorKind::AddrInUse => format!(
+            "换一个端口（如 --port {}），或用 `crabmatectl list` 看本机是否已有 serve 实例",
+            addr.port().wrapping_add(1)
+        ),
+        std::io::ErrorKind::PermissionDenied => {
+            "无权限绑定该端口（1024 以下需要特权）：换高端口或调整权限".to_string()
+        }
+        _ => "确认 --host 是本机可用地址（127.0.0.1 / 0.0.0.0）".to_string(),
+    };
+    std::io::Error::new(err.kind(), format!("监听 {addr} 失败：{err} → {next}"))
+}
+
 /// 启动期把「实际监听地址 + 是否启用鉴权」讲清楚：不配 token 不是错误，但必须显式提示。
 fn serve_log_bind_warnings(bind_ip: std::net::IpAddr, auth_enabled: bool, actual_addr: SocketAddr) {
     if bind_ip.is_unspecified() && !auth_enabled {
@@ -204,7 +224,8 @@ fn build_serve_shutdown_signal(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_bind_ip, resolve_http_bind_host};
+    use super::{bind_failure_message, parse_bind_ip, resolve_http_bind_host};
+    use std::net::SocketAddr;
 
     #[test]
     fn bind_host_falls_back_to_loopback() {
@@ -221,5 +242,32 @@ mod tests {
         let err = parse_bind_ip("not-an-ip").expect_err("非 IP 应被拒绝");
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
         assert!(err.to_string().contains("无效的 Web 监听地址"));
+    }
+
+    /// #1637：绑定失败要带上地址与下一步，而不是裸 `Address already in use (os error 98)`。
+    #[test]
+    fn bind_failure_message_names_address_and_next_step() {
+        let addr: SocketAddr = "127.0.0.1:18099".parse().expect("合法 SocketAddr");
+        let err = std::io::Error::from(std::io::ErrorKind::AddrInUse);
+        let wrapped = bind_failure_message(addr, &err);
+        let msg = wrapped.to_string();
+        assert_eq!(
+            wrapped.kind(),
+            std::io::ErrorKind::AddrInUse,
+            "kind 须原样保留"
+        );
+        assert!(msg.contains("127.0.0.1:18099"), "got: {msg}");
+        assert!(msg.contains("--port 18100"), "got: {msg}");
+        assert!(msg.contains("crabmatectl list"), "got: {msg}");
+    }
+
+    /// 非「端口占用」的绑定失败同样要有下一步，且不能把 kind 换成别的。
+    #[test]
+    fn bind_failure_message_keeps_other_kinds() {
+        let addr: SocketAddr = "0.0.0.0:80".parse().expect("合法 SocketAddr");
+        let err = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let wrapped = bind_failure_message(addr, &err);
+        assert_eq!(wrapped.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(wrapped.to_string().contains("1024"), "got: {wrapped}");
     }
 }
