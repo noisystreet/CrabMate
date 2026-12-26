@@ -27,20 +27,6 @@ fn clip_thinking_trace_text(s: &str) -> String {
     format!("{}…", &s[..end])
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{THINKING_TRACE_CHUNK_MAX, clip_thinking_trace_text};
-
-    #[test]
-    fn thinking_trace_clip_respects_utf8_boundary() {
-        let s = format!("{}你", "a".repeat(THINKING_TRACE_CHUNK_MAX - 1));
-        let clipped = clip_thinking_trace_text(&s);
-
-        assert!(clipped.ends_with('…'));
-        assert!(clipped.is_char_boundary(clipped.len()));
-    }
-}
-
 /// 进程内默认 [`StreamChatHost`]（Web / 运维 CLI 共用）。
 #[derive(Debug, Copy, Clone, Default)]
 pub struct CrabmateStreamChatHost;
@@ -231,3 +217,17 @@ impl StreamChatHost for CrabmateStreamChatHost {
 
 /// 进程内默认 [`StreamChatHost`] 实例。
 pub static CRABMATE_STREAM_CHAT_HOST: CrabmateStreamChatHost = CrabmateStreamChatHost;
+
+#[cfg(test)]
+mod tests {
+    use super::{THINKING_TRACE_CHUNK_MAX, clip_thinking_trace_text};
+
+    #[test]
+    fn thinking_trace_clip_respects_utf8_boundary() {
+        let s = format!("{}你", "a".repeat(THINKING_TRACE_CHUNK_MAX - 1));
+        let clipped = clip_thinking_trace_text(&s);
+
+        assert!(clipped.ends_with('…'));
+        assert!(clipped.is_char_boundary(clipped.len()));
+    }
+}

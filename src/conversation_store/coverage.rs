@@ -34,7 +34,9 @@ impl LayoutCoverage {
     /// 「无 layout」行占比；`total == 0` 时为 `None`（空库没有「占比」可言，不要报 `0%` 误导）。
     #[must_use]
     pub fn legacy_ratio(&self) -> Option<f64> {
-        (self.total > 0).then(|| self.without_layout as f64 / self.total as f64)
+        // `then_some`：除零在 f64 里是 NaN（不 panic），算出来也会被 `total > 0` 挡掉 ——
+        // 1.101 的 `unnecessary_lazy_evaluations` 要求它（#1629 附带的 CI 修复）
+        (self.total > 0).then_some(self.without_layout as f64 / self.total as f64)
     }
 
     /// 全部不可用行（缺失 + 损坏 / v1）。**删读路径的判据是它为 0。**

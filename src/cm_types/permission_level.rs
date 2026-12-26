@@ -299,6 +299,41 @@ impl fmt::Display for CeilingSource {
     }
 }
 
+/// 文件类工具的路径范围（`PermissionCaps::path_scope` 的取值）。
+///
+/// 放在 `cm_types` 而不是 `cm_agent::permission`：`cm_tools` 的文件工具要按它决定
+/// 「是否仍在工作区根内解析」，而依赖方向是 `cm_types` → `cm_config` → `cm_tools` → `cm_agent`；
+/// 让 `cm_tools` 反向依赖策略层会破坏分层。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PathScope {
+    /// 仅当前会话工作区根（L0–L3 的现状）。
+    #[default]
+    SessionRoot,
+    /// 会话根 + `workspace_allowed_roots`（S7）。
+    AllowedRoots,
+    /// 任意路径（L4）：文件工具跳过越界校验，`run_command` 的参数路径安全检查也随之放宽。
+    Any,
+}
+
+impl PathScope {
+    /// 线格式串（与 `serde` 的 `snake_case` 一致）。
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            PathScope::SessionRoot => "session_root",
+            PathScope::AllowedRoots => "allowed_roots",
+            PathScope::Any => "any",
+        }
+    }
+
+    /// 是否为「不受工作区根约束」（L4）。文件工具与命令参数安全检查据此走放宽分支。
+    #[must_use]
+    pub const fn is_unrestricted(self) -> bool {
+        matches!(self, PathScope::Any)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,40 +410,5 @@ mod tests {
             serde_json::from_str::<PermissionLevel>("\"workspace\"").unwrap(),
             PermissionLevel::Workspace
         );
-    }
-}
-
-/// 文件类工具的路径范围（`PermissionCaps::path_scope` 的取值）。
-///
-/// 放在 `cm_types` 而不是 `cm_agent::permission`：`cm_tools` 的文件工具要按它决定
-/// 「是否仍在工作区根内解析」，而依赖方向是 `cm_types` → `cm_config` → `cm_tools` → `cm_agent`；
-/// 让 `cm_tools` 反向依赖策略层会破坏分层。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum PathScope {
-    /// 仅当前会话工作区根（L0–L3 的现状）。
-    #[default]
-    SessionRoot,
-    /// 会话根 + `workspace_allowed_roots`（S7）。
-    AllowedRoots,
-    /// 任意路径（L4）：文件工具跳过越界校验，`run_command` 的参数路径安全检查也随之放宽。
-    Any,
-}
-
-impl PathScope {
-    /// 线格式串（与 `serde` 的 `snake_case` 一致）。
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            PathScope::SessionRoot => "session_root",
-            PathScope::AllowedRoots => "allowed_roots",
-            PathScope::Any => "any",
-        }
-    }
-
-    /// 是否为「不受工作区根约束」（L4）。文件工具与命令参数安全检查据此走放宽分支。
-    #[must_use]
-    pub const fn is_unrestricted(self) -> bool {
-        matches!(self, PathScope::Any)
     }
 }
