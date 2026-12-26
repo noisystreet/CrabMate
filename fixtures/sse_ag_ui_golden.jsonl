@@ -42,5 +42,6 @@ CUSTOM turn_segment_end	{"type":"CUSTOM","customType":"turn_segment_end","data":
 CUSTOM turn_tool_phase_end	{"type":"CUSTOM","customType":"turn_tool_phase_end","data":{"phase":"tool_end"}}	handled
 CUSTOM chat_ui_separator	{"type":"CUSTOM","customType":"chat_ui_separator","data":{"short":true}}	handled
 CUSTOM sse_capabilities	{"type":"CUSTOM","customType":"sse_capabilities","data":{"supportedSseV":2,"resumeRingCap":512,"jobId":99}}	handled
+CUSTOM stream_heartbeat	{"type":"CUSTOM","customType":"stream_heartbeat","data":{}}	handled
 未知 type 当 plain	{"type":"UNKNOWN_FUTURE_EVENT","foo":"bar"}	plain
 非 JSON 当 plain	hello world	plain

@@ -2,6 +2,7 @@
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{ConnectInfo, Extension, State};
@@ -41,6 +42,25 @@ use super::turn_build::{
 
 pub(super) fn sse_event_with_id(seq: u64, data: String) -> Result<Event, Infallible> {
     Ok(Event::default().id(seq.to_string()).data(data))
+}
+
+/// `/chat/stream` 的空闲心跳间隔：沿用 axum 的默认 15 s。
+///
+/// 与 Client 的「多久没有 `data:` 负载」上限（`SSE_NO_TERMINAL_PAYLOAD_CEILING_MS`，1 h）相比
+/// 足够密 —— 长工具静默时不会攒到那个上限（#1620）。
+const SSE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+
+/// `/chat/stream` 的 SSE keep-alive：**空闲时发可被忽略的 `CUSTOM` 心跳帧**（#1620）。
+///
+/// 不能用 `KeepAlive::text(..)`：axum 的 `text()`（0.8）发的仍是 `comment`（`:…\n\n`），而注释帧
+/// 不是 `data:` 负载 —— Client 的「多久没有 `data:` 负载」判据看不到它，长工具静默照旧会被
+/// 当成断流。改用 `event()` 发 [`crate::cm_sse_protocol::SSE_HEARTBEAT_FRAME`]：axum 只在流
+/// 空闲满 interval 时发（有事件即重置计时），且该帧**不带 `id:`** —— 不占 `SseStreamHub` 的
+/// 序号、不进重连环形缓冲、也不参与 `stream_resume` 回放。
+fn sse_keep_alive() -> KeepAlive {
+    KeepAlive::new()
+        .interval(SSE_HEARTBEAT_INTERVAL)
+        .event(Event::default().data(crate::cm_sse_protocol::SSE_HEARTBEAT_FRAME))
 }
 
 async fn chat_stream_resume_response(
@@ -103,7 +123,7 @@ async fn chat_stream_resume_response(
     });
     let merged = replay_st.chain(live_st);
     let mut resp = Sse::new(merged)
-        .keep_alive(KeepAlive::default())
+        .keep_alive(sse_keep_alive())
         .into_response();
     if let Ok(v) = HeaderValue::from_str(&job_id.to_string()) {
         resp.headers_mut().insert("x-stream-job-id", v);
@@ -312,7 +332,7 @@ fn chat_stream_sse_response_with_meta(
 ) -> Response {
     let stream = ReceiverStream::new(rx).map(|(seq, data)| sse_event_with_id(seq, data));
     let mut resp = Sse::new(stream)
-        .keep_alive(KeepAlive::default())
+        .keep_alive(sse_keep_alive())
         .into_response();
     if let Ok(v) = HeaderValue::from_str(&p.conversation_id) {
         resp.headers_mut().insert("x-conversation-id", v);
@@ -326,7 +346,7 @@ fn chat_stream_sse_response_with_meta(
 fn chat_stream_builtin_sse_response(reply: String, conversation_id: &str) -> Response {
     let stream = stream::iter(vec![(1_u64, reply)]).map(|(seq, data)| sse_event_with_id(seq, data));
     let mut resp = Sse::new(stream)
-        .keep_alive(KeepAlive::default())
+        .keep_alive(sse_keep_alive())
         .into_response();
     if let Ok(v) = HeaderValue::from_str(conversation_id) {
         resp.headers_mut().insert("x-conversation-id", v);
@@ -410,4 +430,33 @@ pub(crate) async fn chat_stream_handler(
     })
     .await?;
     Ok(chat_stream_sse_response_with_meta(rx, &p, job_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SSE_HEARTBEAT_INTERVAL, sse_keep_alive};
+    use std::time::Duration;
+
+    /// keep-alive 必须是**带 `data:` 的心跳帧**，不是 axum 默认的注释帧（#1620）。
+    ///
+    /// `KeepAlive` 的字段私有，只能从 `Debug` 看：`event()` 把事件 finalize 成
+    /// `Buffer::Finalized`，其 `Debug` 打出 `data: {…}`（注释帧打的是 `: `）。这条断言因此
+    /// 依赖 axum 的 `Debug` 形状 —— 升级 axum 时若它变了，是「测试该跟着改」，不是行为回归。
+    #[test]
+    fn keep_alive_carries_the_heartbeat_frame() {
+        let dbg = format!("{:?}", sse_keep_alive());
+        assert!(
+            dbg.contains("stream_heartbeat"),
+            "keep-alive 里没有心跳帧（还是注释帧？）：{dbg}"
+        );
+        assert!(
+            dbg.contains("data:"),
+            "keep-alive 必须是 `data:` 帧（注释帧不算负载）：{dbg}"
+        );
+        assert_eq!(
+            SSE_HEARTBEAT_INTERVAL,
+            Duration::from_secs(15),
+            "心跳间隔应与 docs/SSE协议.md 写的一致"
+        );
+    }
 }

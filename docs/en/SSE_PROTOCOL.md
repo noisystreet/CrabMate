@@ -52,6 +52,13 @@ This document describes **control-plane JSON** sent by the CrabMate server on SS
   for dispatch (only `[DONE]` sentinel checks use `trim`), so whitespace-only deltas are not dropped (see `sendChatStream` and `join_sse_data_lines`).
 - **Text delta**: If the joined string is **not** valid control JSON, or parses as **`plain`**, it is treated as assistant content for `onDelta`.
 - **Stream end**: Literal **`[DONE]`** may appear (OpenAI-style); frontend ignores it as content. See also **`stream_ended`**.
+- **Idle heartbeat**: when the stream is idle for **15 s**, the server emits one
+  **`data: {"type":"CUSTOM","customType":"stream_heartbeat","data":{}}`** frame (`SSE_HEARTBEAT_FRAME`, interval `SSE_HEARTBEAT_INTERVAL`).
+  **Not a comment frame** (a `: \n\n` comment carries no `data:` payload, so a consumer predicate like "how long since the last
+  `data:` payload" cannot see it, #1620). It has **no `id:`**, does not occupy the replay ring and never appears in
+  `stream_resume` replay; the timer resets on any real frame, so it only shows up while silent.
+  Both ends **ignore** it: server `classify_ag_ui_sse_data` → `handled` (it keys on `type == "CUSTOM"`),
+  Client `ag_ui_parser::dispatch_custom` → `_ => {}` (unknown `customType`).
 
 ## Envelope shape
 
@@ -432,6 +439,7 @@ CrabMate-specific events use `{"type":"CUSTOM","customType":"…","data":{…}}`
 | `stream_draining` | `stream_draining` | `on_stream_draining` → Draining UI (keeps abort/resume; does not set `saw_stream_ended`) |
 | `chat_ui_separator` | `chat_ui_separator` | Ignored |
 | `sse_capabilities` | `sse_capabilities` | Ignored |
+| `stream_heartbeat` | — (no v1 counterpart) | Ignored (idle heartbeat, `data:{}`; **no `id:`**, not in `stream_resume` replay, #1620) |
 
 **`data` fields of `command_approval`** (camelCase keys;
   semantics identical to v1 `command_approval_request`. Public parse type **`cm_sse_protocol::CommandApprovalData`** — converted from the snake-face
