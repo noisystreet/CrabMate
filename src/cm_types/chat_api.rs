@@ -107,22 +107,6 @@ pub struct Choice {
     pub finish_reason: String,
 }
 
-#[cfg(test)]
-mod usage_tests {
-    use super::Usage;
-
-    #[test]
-    fn usage_accepts_openai_prompt_and_completion_names() {
-        let usage: Usage = serde_json::from_value(serde_json::json!({
-            "prompt_tokens": 123,
-            "completion_tokens": 45
-        }))
-        .expect("deserialize OpenAI usage aliases");
-        assert_eq!(usage.input_tokens, Some(123));
-        assert_eq!(usage.output_tokens, Some(45));
-    }
-}
-
 // ---------- 流式 chunk ----------
 
 /// 流式 chunk 中的 delta（OpenAI 兼容）
@@ -198,3 +182,19 @@ pub const LLM_CANCELLED_ERROR: &str = "已取消";
 
 /// `/chat/stream` 任务被取消且 SSE 仍可投递时，控制面 `SsePayload::Error` 的 **`code`**（与 `docs/SSE协议.md` 一致）。
 pub const SSE_STREAM_CANCELLED_CODE: &str = "STREAM_CANCELLED";
+
+#[cfg(test)]
+mod usage_tests {
+    use super::Usage;
+
+    #[test]
+    fn usage_accepts_openai_prompt_and_completion_names() {
+        let usage: Usage = serde_json::from_value(serde_json::json!({
+            "prompt_tokens": 123,
+            "completion_tokens": 45
+        }))
+        .expect("deserialize OpenAI usage aliases");
+        assert_eq!(usage.input_tokens, Some(123));
+        assert_eq!(usage.output_tokens, Some(45));
+    }
+}
