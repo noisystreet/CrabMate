@@ -229,9 +229,23 @@ fn sorted_names(set: &std::collections::HashSet<String>) -> Vec<String> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LayerTrace {
     rows: Vec<(WatchedKey, ConfigLayer)>,
+    /// user TOML 层**实际加载**的文件（按加载顺序）。无显式 `--config` 时可能是 cwd 的
+    /// `config.toml` + `.agent_demo.toml` 两个。给「该层的来源」用（#1640）。
+    user_config_paths: Vec<std::path::PathBuf>,
 }
 
 impl LayerTrace {
+    /// 记录 user TOML 层实际加载的配置文件（按加载顺序）。
+    pub fn set_user_config_paths(&mut self, paths: Vec<std::path::PathBuf>) {
+        self.user_config_paths = paths;
+    }
+
+    /// user TOML 层实际加载的配置文件（按加载顺序；空 = 没读过磁盘 TOML）。
+    #[must_use]
+    pub fn user_config_paths(&self) -> &[std::path::PathBuf] {
+        &self.user_config_paths
+    }
+
     /// 记录（覆盖）某键的来源。
     pub fn record(&mut self, key: WatchedKey, layer: ConfigLayer) {
         match self.rows.iter_mut().find(|(k, _)| *k == key) {
@@ -290,7 +304,7 @@ pub const VALUE_UNSET: &str = "未设置";
 /// 密钥已设置时的写法：只报状态，**不**输出任何值信息。
 pub const SECRET_SET_HIDDEN: &str = "已设置（值已隐藏）";
 
-fn describe_value(cfg: &AgentConfig, key: WatchedKey) -> String {
+pub(crate) fn describe_value(cfg: &AgentConfig, key: WatchedKey) -> String {
     match key {
         WatchedKey::LlmContextTokens => cfg.llm_sampling.llm_context_tokens.to_string(),
         WatchedKey::MaxTokens => cfg.llm_sampling.max_tokens.to_string(),

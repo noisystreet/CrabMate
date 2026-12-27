@@ -5,7 +5,7 @@
 use std::env;
 
 use crate::cm_config::cli::CliGlobals;
-use crate::cm_config::cli::definitions::DoctorCmd;
+use crate::cm_config::cli::definitions::{ConfigCmd, ConfigSubCmd, DoctorCmd};
 use crate::config;
 use crate::http_client;
 
@@ -32,13 +32,49 @@ pub(super) fn run_doctor(
     Ok(())
 }
 
-/// `crabmate config`：只做配置加载与密钥状态检查，随后退出。
-pub(super) async fn run_dry_run(global: &CliGlobals) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = super::config_load::load_cli_agent_config(
-        global.config_path.as_deref(),
-        global.llm_context_tokens,
-    )?;
-    let key_note = match cfg.llm.llm_http_auth_mode {
+/// `crabmate config`：不带子命令 = 配置加载与密钥状态检查；`get` / `show` 见 [`ConfigSubCmd`]（#1640）。
+pub(super) fn run_config(
+    global: &CliGlobals,
+    cmd: &ConfigCmd,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match cmd.sub.as_ref() {
+        None => {
+            let cfg = super::config_load::load_cli_agent_config(
+                global.config_path.as_deref(),
+                global.llm_context_tokens,
+            )?;
+            println!(
+                "配置检查通过：{}（纯 API，不托管 UI）",
+                key_status_line(&cfg)
+            );
+            Ok(())
+        }
+        Some(ConfigSubCmd::Get(g)) => {
+            let (cfg, trace) = super::config_load::load_cli_agent_config_traced(
+                global.config_path.as_deref(),
+                global.llm_context_tokens,
+            )?;
+            let ctx = crate::cm_config::written_layers::WrittenCtx {
+                user_config_paths: trace.user_config_paths().to_vec(),
+                cli_llm_context_tokens: global.llm_context_tokens,
+            };
+            crate::runtime::cli_config_report::print_config_get(&cfg, &trace, &ctx, g.key.trim())
+                .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg).into())
+        }
+        Some(ConfigSubCmd::Show(s)) => {
+            let (cfg, trace) = super::config_load::load_cli_agent_config_traced(
+                global.config_path.as_deref(),
+                global.llm_context_tokens,
+            )?;
+            crate::runtime::cli_config_report::print_config_show_effective(&cfg, &trace, s.json);
+            Ok(())
+        }
+    }
+}
+
+/// `config` 那一行里的「密钥状态」短语（原 `run_dry_run` 的 `key_note`）。
+fn key_status_line(cfg: &crate::cm_config::AgentConfig) -> String {
+    match cfg.llm.llm_http_auth_mode {
         config::LlmHttpAuthMode::None => "llm_http_auth_mode=none（API_KEY 可选）".to_string(),
         config::LlmHttpAuthMode::Bearer => {
             let env_ok = env::var("API_KEY")
@@ -51,9 +87,7 @@ pub(super) async fn run_dry_run(global: &CliGlobals) -> Result<(), Box<dyn std::
                     .to_string()
             }
         }
-    };
-    println!("配置检查通过：{}（纯 API，不托管 UI）", key_note);
-    Ok(())
+    }
 }
 
 /// `crabmate models` / `crabmate probe`：探测 `GET {api_base}/models`。

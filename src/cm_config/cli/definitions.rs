@@ -79,6 +79,37 @@ pub struct DoctorCmd {
     pub verbose: bool,
 }
 
+/// `config` 的子命令；**不带子命令 = 原「配置检查」一行**（向后兼容）。
+#[derive(Parser, Debug, Clone, Default)]
+pub struct ConfigCmd {
+    #[command(subcommand)]
+    pub sub: Option<ConfigSubCmd>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ConfigSubCmd {
+    /// 某个键「哪一层写过、写成什么、写在哪」（写入侧；语义见 docs/配置说明.md）
+    Get(ConfigGetCmd),
+    /// 受监视键的**生效值**与来源（与 `doctor` 的「配置层溯源」同源）
+    Show(ConfigShowCmd),
+}
+
+#[derive(Parser, Debug, Clone)]
+pub struct ConfigGetCmd {
+    /// TOML 键名（平铺名，如 max_tokens；不写 agent. 前缀）
+    pub key: String,
+}
+
+#[derive(Parser, Debug, Clone, Default)]
+pub struct ConfigShowCmd {
+    /// 生效值视图（默认即此，写出来只是显式）
+    #[arg(long)]
+    pub effective: bool,
+    /// 机器可读 JSON（schema=crabmate.config.effective.v1）
+    #[arg(long)]
+    pub json: bool,
+}
+
 /// 批量测评
 #[derive(Parser, Debug, Clone)]
 pub struct BenchCmd {
@@ -453,9 +484,9 @@ pub enum Commands {
     /// 启动 HTTP API（纯 API，不托管 UI；默认端口 8080）
     #[command(display_order = 0)]
     Serve(ServeCmd),
-    /// 配置与自检
+    /// 配置与自检（不带子命令 = 配置检查；`get` / `show` 见 `crabmate config --help`）
     #[command(display_order = 1)]
-    Config,
+    Config(ConfigCmd),
     /// 一页本地诊断（Rust/npm/前端路径、白名单条数等；人读，脱敏；不要求 API_KEY）
     #[command(display_order = 2)]
     Doctor(DoctorCmd),
@@ -509,7 +540,7 @@ impl Commands {
         match self {
             Commands::Serve(_) => "serve",
             Commands::Bench(_) => "bench",
-            Commands::Config => "config",
+            Commands::Config(_) => "config",
             Commands::Doctor(_) => "doctor",
             Commands::WebBearer(_) => "web-bearer",
             Commands::Models => "models",

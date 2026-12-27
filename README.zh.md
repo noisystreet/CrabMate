@@ -75,7 +75,7 @@ cd "$CRABMATE_CLIENT_DIR" && make frontend   # 再指向 http://127.0.0.1:8080/ 
 | --- | --- |
 | **`serve`** | 启动 HTTP API（**永远纯 API**，不托管 SPA）。UI 由 Client 仓托管并经 CORS 接入。默认端口 **8080**，绑定 **127.0.0.1**。 |
 | **`doctor`** | 本机环境与依赖一页诊断（**不要**求 `API_KEY`）：默认**结论先行、≤ 15 行**（`--verbose` 全量块 / `--json` 机器可读，#1639）；含**会话布局覆盖率**（legacy 行占比）。 |
-| **`config`** | 加载配置并自检。 |
+| **`config`** | 加载配置并自检；**`config get <key>`**（哪一层写过这个键、写成什么、写在哪）与 **`config show --effective [--json]`**（受监视键的生效值 + 来源，#1640）。 |
 | **`models`** / **`probe`** | 探测 **`api_base`** 上 **`GET …/models`**；**`bearer`** 模式下通常需要环境变量 **`API_KEY`**。 |
 | **`save-session`** | 从磁盘会话文件导出到 **`<workspace>/.crabmate/exports/`**（别名 **`export-session`**）。 |
 | **`bench`** | 批量测评（JSONL）；用法见 [benchmark/README.md](benchmark/README.md)、[docs/基准测试规划.md](docs/基准测试规划.md)。 |

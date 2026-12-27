@@ -77,7 +77,7 @@ With no subcommand, clap requires an explicit command (e.g. **`serve`**). Prefer
 | --- | --- |
 | **`serve`** | HTTP API (**always API-only**, no SPA). UI is hosted by the Client repo and connects via CORS. Default port **8080**, bind **127.0.0.1**. **`--workspace-unset`** starts with a *pending* workspace (the client binds it later via **`POST /workspace`**; tool calls answer **`WORKSPACE_NOT_SET`** until then); **`crabmatectl`** emits it when a declaration omits `workspace`. |
 | **`doctor`** | One-page local diagnostics (**no** `API_KEY`), **conclusion first, ≤ 15 lines** by default (`--verbose` full blocks, `--json` machine-readable, #1639); incl. conversation-layout coverage (unusable rows: missing / corrupt / v1). |
-| **`config`** | Load config and self-check. |
+| **`config`** | Load config and self-check; **`config get <key>`** (which layer wrote that key, what value, where) and **`config show --effective [--json]`** (effective values + provenance, #1640). |
 | **`models`** / **`probe`** | Probe **`GET …/models`** on **`api_base`**; **`bearer`** usually needs env **`API_KEY`**. |
 | **`save-session`** | Export session file to **`<workspace>/.crabmate/exports/`** (alias **`export-session`**). |
 | **`bench`** | Batch evaluation (JSONL): [benchmark/README.md](benchmark/README.md), [docs/基准测试规划.md](docs/基准测试规划.md). |

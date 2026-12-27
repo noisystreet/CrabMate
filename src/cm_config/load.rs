@@ -39,8 +39,11 @@ pub(crate) fn load_config_traced(
         match layer {
             ConfigLayer::Embedded => assembly::apply_embedded_config_shards(&mut b)?,
             ConfigLayer::UserToml => {
+                let mut loaded: Vec<std::path::PathBuf> = Vec::new();
                 system_prompt_search_bases =
-                    assembly::merge_user_config_layers(config_path, &mut b)?;
+                    assembly::merge_user_config_layers(config_path, &mut b, &mut loaded)?;
+                // 这一层的「来源」（实际读了哪些文件）随 trace 一起交出去（#1640）。
+                trace.set_user_config_paths(loaded);
                 for base in embedded_repo_config_search_bases() {
                     if base.is_dir() {
                         system_prompt_search_bases.push(base);
