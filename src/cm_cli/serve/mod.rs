@@ -95,8 +95,8 @@ pub(super) async fn run(
     println!("  监听: http://{}/", actual_addr);
     serve_log_bind_warnings(bind_ip, auth_enabled, actual_addr);
     auth::serve_log_cors_startup(&cors_allowed_origins);
-    if serve.desktop_ready_json {
-        print_desktop_ready_json(
+    if serve.web_ready_json {
+        print_web_ready_json(
             actual_addr,
             web_api_bearer_layer_enabled,
             instance_id.as_deref(),
@@ -187,7 +187,7 @@ fn serve_log_bind_warnings(bind_ip: std::net::IpAddr, auth_enabled: bool, actual
 }
 
 /// `--web-ready-json` / `--desktop-ready-json`：给宿主进程（Desktop / `crabmate ctl`）的单行 JSON。
-fn print_desktop_ready_json(
+fn print_web_ready_json(
     actual_addr: SocketAddr,
     web_api_bearer_layer_enabled: bool,
     instance_id: Option<&str>,

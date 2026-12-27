@@ -2,10 +2,10 @@
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
-/// 各子命令共用的全局选项（须写在子命令之前：`crabmate --config x serve`）。
+/// 各子命令共用的全局选项（须写在子命令之前：crabmate --config x serve）。
 #[derive(Parser, Debug, Clone, Default)]
 pub struct GlobalOpts {
-    /// 显式指定配置文件路径（覆盖默认的 cwd / XDG `config.toml` 搜索）
+    /// 显式指定配置文件路径（覆盖默认的 cwd / XDG config.toml 搜索）
     #[arg(long, global = true)]
     pub config: Option<String>,
 
@@ -17,11 +17,11 @@ pub struct GlobalOpts {
     #[arg(long, global = true)]
     pub no_tools: bool,
 
-    /// 模型上下文窗口 token 上限（输入+输出），覆盖配置 `llm_context_tokens` / `CM_LLM_CONTEXT_TOKENS`；省略则使用配置文件；`0` 视为不覆盖
+    /// 模型上下文窗口 token 上限（输入+输出），覆盖配置 llm_context_tokens / CM_LLM_CONTEXT_TOKENS；省略则使用配置文件；0 视为不覆盖
     #[arg(long = "llm-context-tokens", global = true, value_name = "N")]
     pub llm_context_tokens: Option<u32>,
 
-    /// 将日志追加写入指定文件（与 `RUST_LOG` 配合）。未设置 `RUST_LOG` 时，指定本选项会启用默认 **info** 级别写入，并同时输出到 stderr
+    /// 将日志追加写入指定文件（与 RUST_LOG 配合）。未设置 RUST_LOG 时，指定本选项会启用默认 info 级别写入，并同时输出到 stderr
     #[arg(long, global = true, value_name = "FILE")]
     pub log: Option<String>,
 }
@@ -29,31 +29,27 @@ pub struct GlobalOpts {
 /// Web 服务
 #[derive(Parser, Debug, Clone)]
 pub struct ServeCmd {
-    /// 监听端口（默认 8080）；与位置参数 `PORT` 二选一，同时给出时以本选项为准
+    /// 监听端口（默认 8080）
     #[arg(long = "port", value_name = "PORT")]
     pub port: Option<u16>,
-
-    /// 监听端口（位置参数；与 `--port` 二选一）
-    #[arg(value_name = "PORT", index = 1)]
-    pub port_positional: Option<u16>,
 
     /// 监听 IP（默认 127.0.0.1）；局域网可设 0.0.0.0
     #[arg(long, value_name = "ADDR")]
     pub host: Option<String>,
 
-    /// 监听成功后向 stdout 输出一行 `{"event":"web_ready",...}` JSON；壳不再依赖，仅脚本/工具。
-    /// 旗标名 `--desktop-ready-json` 已弃用命名，请优先使用可见别名 `--web-ready-json`。
-    #[arg(long = "desktop-ready-json", visible_alias = "web-ready-json")]
-    pub desktop_ready_json: bool,
+    /// 监听成功后向 stdout 输出一行 {"event":"web_ready",...} JSON；壳不再依赖，仅脚本/工具。
+    /// 旧旗标名 --desktop-ready-json 已弃用（仍作别名接受）。
+    #[arg(long = "web-ready-json", visible_alias = "desktop-ready-json")]
+    pub web_ready_json: bool,
 
-    /// 以**待绑定工作区**启动：不设初始工作区，等 client 通过 `POST /workspace` 绑定。
-    /// 未绑定时工具调用一律拒绝（`WORKSPACE_NOT_SET`），避免静默落到配置的默认目录。
-    /// 仅供 `crabmatectl` 起的实例使用；与 `--workspace` 互斥（同时给出无意义）。
+    /// 以待绑定工作区启动：不设初始工作区，等 client 通过 POST /workspace 绑定。
+    /// 未绑定时工具调用一律拒绝（WORKSPACE_NOT_SET），避免静默落到配置的默认目录。
+    /// 仅供 crabmatectl 起的实例使用；与 --workspace 互斥（同时给出无意义）。
     #[arg(long = "workspace-unset", conflicts_with = "workspace")]
     pub workspace_unset: bool,
 
-    /// 跳过命令白名单（`allowed_commands`）：`run_command` 不再做命令名校验，一律放行。
-    /// 仅供完全信任或已隔离（容器/专属主机）的环境使用；**不**影响工作区外路径审批与参数安全检查。
+    /// 跳过命令白名单（allowed_commands）：run_command 不再做命令名校验，一律放行。
+    /// 仅供完全信任或已隔离（容器/专属主机）的环境使用；不影响工作区外路径审批与参数安全检查。
     #[arg(long = "yes")]
     pub yes: bool,
 }
@@ -62,14 +58,12 @@ pub struct ServeCmd {
 pub const DEFAULT_SERVE_PORT: u16 = 8080;
 
 impl ServeCmd {
-    /// 实际监听端口：`--port` 优先，其次位置参数 `PORT`，都没有则 [`DEFAULT_SERVE_PORT`]。
+    /// 实际监听端口：`--port`，未给出则 [`DEFAULT_SERVE_PORT`]。
     ///
     /// 派生量做成方法而不是 `ParsedCliArgs` 的字段（S5，见 #1295）：它是「我们怎么解释
     /// 参数」，不是「用户给了什么」；契约测试也能直接断言它。
     pub fn bind_port(&self) -> u16 {
-        self.port
-            .or(self.port_positional)
-            .unwrap_or(DEFAULT_SERVE_PORT)
+        self.port.unwrap_or(DEFAULT_SERVE_PORT)
     }
 }
 
@@ -101,7 +95,7 @@ pub struct BenchCmd {
     pub bench_system_prompt: Option<String>,
 }
 
-/// Web API Bearer：写入/查询/清除系统钥匙串（与 Web「Web API 共享密钥」同源；**不要**求 `API_KEY`）
+/// Web API Bearer：写入/查询/清除系统钥匙串（与 Web「Web API 共享密钥」同源；不要求 API_KEY）
 #[derive(Parser, Debug, Clone)]
 #[command(name = "web-bearer")]
 pub struct WebBearerCmd {
@@ -113,7 +107,7 @@ pub struct WebBearerCmd {
 pub enum WebBearerSubCmd {
     /// 是否已在系统钥匙串设置 Web API Bearer（不打印明文）
     Status,
-    /// 写入系统钥匙串（与 `CM_WEB_API_BEARER_TOKEN` / TOML 为空时 `serve` 回退同源）
+    /// 写入系统钥匙串（与 CM_WEB_API_BEARER_TOKEN / TOML 为空时 serve 回退同源）
     Set(WebBearerSetCmd),
     /// 清除系统钥匙串中的 Web API Bearer
     Clear,
@@ -121,15 +115,15 @@ pub enum WebBearerSubCmd {
 
 #[derive(Parser, Debug, Clone)]
 pub struct WebBearerSetCmd {
-    /// 共享密钥（会出现在 shell 历史 / `ps`；推荐改用 **`--stdin`** / **`--from-env`**，或无参数时交互隐藏输入）
+    /// 共享密钥（会出现在 shell 历史 / ps；推荐改用 --stdin / --from-env，或无参数时交互隐藏输入）
     #[arg(value_name = "TOKEN")]
     pub token: Option<String>,
 
-    /// 从标准输入读取密钥（一行；适合 `printf '%s' "$TOKEN" | crabmate web-bearer set --stdin`）
+    /// 从标准输入读取密钥（一行；适合 printf '%s' "$TOKEN" | crabmate web-bearer set --stdin）
     #[arg(long)]
     pub stdin: bool,
 
-    /// 从环境变量 **`CM_WEB_API_BEARER_TOKEN`** 读取并写入钥匙串（不经 argv）
+    /// 从环境变量 CM_WEB_API_BEARER_TOKEN 读取并写入钥匙串（不经 argv）
     #[arg(long)]
     pub from_env: bool,
 }
@@ -158,7 +152,7 @@ pub struct McpCmd {
 pub enum McpSubCmd {
     /// 列出与当前配置指纹一致的已缓存 MCP 会话及合并后的 OpenAI 工具名
     List(McpListCmd),
-    /// 在本进程 stdin/stdout 上运行 MCP server，暴露内置工具（**不要**求 API_KEY；无传输鉴权）
+    /// 在本进程 stdin/stdout 上运行 MCP server，暴露内置工具（不要求 API_KEY；无传输鉴权）
     Serve(McpServeCmd),
 }
 
@@ -171,7 +165,7 @@ pub struct McpListCmd {
 
 #[derive(Parser, Debug, Clone)]
 pub struct McpServeCmd {
-    /// 不向客户端列出任何工具（仍接受 `tools/call`，将返回未知工具）
+    /// 不向客户端列出任何工具（仍接受 tools/call，将返回未知工具）
     #[arg(long)]
     pub no_tools: bool,
     /// TCP 端口（默认 0 表示 stdio 模式）。设置后监听 TCP 连接而非 stdio。
@@ -179,7 +173,7 @@ pub struct McpServeCmd {
     pub port: u16,
 }
 
-/// 工作流作者层：YAML / Markdown → `workflow.nodes` 编译与校验（**不要**求 API_KEY）
+/// 工作流作者层：YAML / Markdown → workflow.nodes 编译与校验（不要求 API_KEY）
 #[derive(Parser, Debug, Clone)]
 pub struct WorkflowCmd {
     #[command(subcommand)]
@@ -188,19 +182,19 @@ pub struct WorkflowCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum WorkflowSubCmd {
-    /// 编译作者层 YAML 为 `workflow_execute` JSON（stdout）
+    /// 编译作者层 YAML 为 workflow_execute JSON（stdout）
     Compile(WorkflowFileCmd),
     /// 编译并校验 DAG（拓扑层、工具参数 schema）
     Validate(WorkflowFileCmd),
-    /// 编译并执行 DAG（与 Agent 调 `workflow_execute` + `workflow_file` 相同；**不要**求 API_KEY）
+    /// 编译并执行 DAG（与 Agent 调 workflow_execute + workflow_file 相同；不要求 API_KEY）
     Run(WorkflowFileCmd),
 }
 
 #[derive(Parser, Debug, Clone)]
 pub struct WorkflowFileCmd {
-    /// `.yaml` / `.yml` 或含 `` ```crabmate-workflow `` 的 `.md`
+    /// .yaml / .yml 或含 crabmate-workflow 代码块的 .md
     pub file: String,
-    /// `validate` 时以 JSON 打印层与节点摘要
+    /// validate 时以 JSON 打印层与节点摘要
     #[arg(long)]
     pub json: bool,
 }
@@ -221,17 +215,17 @@ pub struct PluginCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum PluginSubCmd {
-    /// 生成 `plugins/*.json` 动态工具模板（名称须以 `dyn__` 开头）
+    /// 生成 plugins/*.json 动态工具模板（名称须以 dyn__ 开头）
     Init(PluginInitCmd),
-    /// 列出工作区 `plugins/*.json` 及校验状态
+    /// 列出工作区 plugins/*.json 及校验状态
     List(PluginListCmd),
-    /// 校验工作区 `plugins/*.json` 动态工具定义
+    /// 校验工作区 plugins/*.json 动态工具定义
     Validate(PluginValidateCmd),
 }
 
 #[derive(Parser, Debug, Clone)]
 pub struct PluginInitCmd {
-    /// 工具名（必须 `dyn__` 前缀）
+    /// 工具名（必须 dyn__ 前缀）
     #[arg(long, value_name = "NAME")]
     pub name: String,
     /// 工具描述
@@ -246,14 +240,14 @@ pub struct PluginInitCmd {
     /// 是否在命令尾部追加原始 args_json
     #[arg(long, default_value_t = true)]
     pub pass_args_json: bool,
-    /// 输出文件（默认 `plugins/<name-without-prefix>.json`）
+    /// 输出文件（默认 plugins/NAME.json，NAME 为工具名去掉 dyn__ 前缀）
     #[arg(long, value_name = "FILE")]
     pub output: Option<String>,
 }
 
 #[derive(Parser, Debug, Clone)]
 pub struct PluginValidateCmd {
-    /// 仅校验指定文件（默认扫描整个 `plugins/*.json`）
+    /// 仅校验指定文件（默认扫描整个 plugins/*.json）
     #[arg(long, value_name = "FILE")]
     pub file: Option<String>,
     /// 以 JSON 输出结果（便于 CI 机器读取）
@@ -266,7 +260,7 @@ pub struct PluginValidateCmd {
 
 #[derive(Parser, Debug, Clone)]
 pub struct PluginListCmd {
-    /// 仅列出指定文件（默认扫描整个 `plugins/*.json`）
+    /// 仅列出指定文件（默认扫描整个 plugins/*.json）
     #[arg(long, value_name = "FILE")]
     pub file: Option<String>,
     /// 以 JSON 输出结果（便于 CI 机器读取）
@@ -277,30 +271,30 @@ pub struct PluginListCmd {
     pub jsonl: bool,
 }
 
-/// 将会话 JSON 导出为与 Web 一致的 `chat_export_*.json` / `.md`（**不要**求 `API_KEY`）
+/// 将会话 JSON 导出为与 Web 一致的 chat_export_*.json / .md（不要求 API_KEY）
 #[derive(Parser, Debug, Clone)]
 pub struct SaveSessionCmd {
     /// 导出格式（默认两者皆写）
     #[arg(long, value_enum, default_value_t = SaveSessionFormat::Both)]
     pub format: SaveSessionFormat,
 
-    /// JSON 信封 `projection`：`raw`（完整 Message，可 tool-replay）或 `display`（展示投影，不可直接 tool-replay）；默认 `raw`
+    /// JSON 信封 projection：raw（完整 Message，可 tool-replay）或 display（展示投影，不可直接 tool-replay）；默认 raw
     #[arg(long, value_enum, default_value_t = SaveSessionProjection::Raw)]
     pub projection: SaveSessionProjection,
 
-    /// 会话文件（默认：`<workspace>/.crabmate/tui_session.json`）
+    /// 会话文件（默认：工作区根下 .crabmate/tui_session.json）
     #[arg(long, value_name = "FILE")]
     pub session_file: Option<String>,
 }
 
-/// 回填会话库 `layout_meta_json`（#1338 E4/S3 前置；默认 dry-run，不写盘）
+/// 回填会话库 layout_meta_json（#1338 E4/S3 前置；默认 dry-run，不写盘）
 #[derive(Parser, Debug, Clone)]
 pub struct BackfillLayoutCmd {
     /// 真正写盘（缺省只报告候选 / 可回填行数）
     #[arg(long)]
     pub apply: bool,
 
-    /// 会话库路径（缺省取配置 `conversation_store_sqlite_path`；相对路径按当前工作目录解析，与 `serve` 一致）
+    /// 会话库路径（缺省取配置 conversation_store_sqlite_path；相对路径按当前工作目录解析，与 serve 一致）
     #[arg(long, value_name = "FILE")]
     pub db: Option<String>,
 }
@@ -308,7 +302,7 @@ pub struct BackfillLayoutCmd {
 /// `save-session --format` 取值
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
 pub enum SaveSessionFormat {
-    /// 仅 JSON（`ChatSessionFile` v1，与前端导出同形）
+    /// 仅 JSON（ChatSessionFile v1，与前端导出同形）
     Json,
     /// 仅 Markdown
     Markdown,
@@ -320,10 +314,10 @@ pub enum SaveSessionFormat {
 /// `save-session --projection` 取值（JSON 信封；Markdown 不受影响）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
 pub enum SaveSessionProjection {
-    /// 完整 OpenAI 形 `Message`（默认；可 `tool-replay`）
+    /// 完整 OpenAI 形 Message（默认；可 tool-replay）
     #[default]
     Raw,
-    /// 展示投影瘦消息（对齐 Web/Tauri；**不可**直接 `tool-replay`）
+    /// 展示投影瘦消息（对齐 Web/Tauri；不可直接 tool-replay）
     Display,
 }
 
@@ -351,7 +345,7 @@ pub enum ToolReplayCli {
     },
 }
 
-/// 从 `chat_export` / `tui_session.json` 提取工具步骤为可重放 fixture，或重放 fixture（**不要**求 `API_KEY`）
+/// 从 chat_export / tui_session.json 提取工具步骤为可重放 fixture，或重放 fixture（不要求 API_KEY）
 #[derive(Parser, Debug, Clone)]
 pub struct ToolReplayCmd {
     #[command(subcommand)]
@@ -360,15 +354,15 @@ pub struct ToolReplayCmd {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum ToolReplaySubCmd {
-    /// 写入 `<workspace>/.crabmate/exports/tool_replay_*.json`（或 `--output`）
+    /// 写入工作区根下 .crabmate/exports/tool_replay_*.json（或 --output）
     Export(ToolReplayExportCmd),
-    /// 在当前工作区按配置执行 fixture 中每条工具（与对话路径相同 `run_tool`）
+    /// 在当前工作区按配置执行 fixture 中每条工具（与对话路径相同 run_tool）
     Run(ToolReplayRunCmd),
 }
 
 #[derive(Parser, Debug, Clone)]
 pub struct ToolReplayExportCmd {
-    /// 会话 JSON（默认：`<workspace>/.crabmate/tui_session.json`；可与 `save-session` 导出文件相同）
+    /// 会话 JSON（默认：工作区根下 .crabmate/tui_session.json；可与 save-session 导出文件相同）
     #[arg(long, value_name = "FILE")]
     pub session_file: Option<String>,
 
@@ -383,11 +377,11 @@ pub struct ToolReplayExportCmd {
 
 #[derive(Parser, Debug, Clone)]
 pub struct ToolReplayRunCmd {
-    /// `tool-replay export` 生成的 JSON
+    /// tool-replay export 生成的 JSON
     #[arg(long, value_name = "FILE")]
     pub fixture: String,
 
-    /// 若步骤含 `recorded_output`，与本次执行结果做字符串全等比较；有不一致则退出码 6
+    /// 若步骤含 recorded_output，与本次执行结果做字符串全等比较；有不一致则退出码 6
     #[arg(long)]
     pub compare_recorded: bool,
 }
@@ -437,42 +431,61 @@ impl From<&E2eCmd> for E2eCliArgs {
         }
     }
 }
+
+// 顶层子命令分「日常」与「运维与开发」两层：clap 4 的子命令列表只有一个标题
+// （`subcommand_help_heading`），不能按子命令分组；所以用 `display_order` 把日常项排在
+// 前、运维项排在后，并在运维项的 about 上打 `【运维与开发】` 前缀。
+// 这里故意用 `//` 而不是 `///`：clap derive 会把枚举的 doc 注释当 about 显示到 `--help` 顶部。
 #[derive(Subcommand, Debug, Clone)]
 pub enum Commands {
     /// 启动 HTTP API（纯 API，不托管 UI；默认端口 8080）
+    #[command(display_order = 0)]
     Serve(ServeCmd),
-    /// 批量 benchmark 测评（JSONL）
-    Bench(BenchCmd),
     /// 配置与自检
+    #[command(display_order = 1)]
     Config,
-    /// 一页本地诊断（Rust/npm/前端路径、白名单条数等；人读，脱敏；**不要**求 API_KEY）
+    /// 一页本地诊断（Rust/npm/前端路径、白名单条数等；人读，脱敏；不要求 API_KEY）
+    #[command(display_order = 2)]
     Doctor,
-    /// 设置/查询/清除 Web API Bearer（系统钥匙串；**不要**求 API_KEY）
-    #[command(name = "web-bearer")]
+    /// 设置/查询/清除 Web API Bearer（系统钥匙串；不要求 API_KEY）
+    #[command(name = "web-bearer", display_order = 3)]
     WebBearer(WebBearerCmd),
-    /// 列出兼容网关 `GET …/models` 的模型 id（`llm_http_auth_mode=bearer` 时需 API_KEY；部分网关无此端点）
+    /// 列出兼容网关 GET …/models 的模型 id（llm_http_auth_mode=bearer 时需 API_KEY；部分网关无此端点）
+    #[command(display_order = 4)]
     Models,
-    /// 探测 api_base 上 models 端点连通性与 HTTP 状态（`llm_http_auth_mode=bearer` 时需 API_KEY）
+    /// 探测 api_base 上 models 端点连通性与 HTTP 状态（llm_http_auth_mode=bearer 时需 API_KEY）
+    #[command(display_order = 5)]
     Probe,
-    /// 从会话文件导出 JSON/Markdown 到工作区 `.crabmate/exports/`（与 Web 导出约定一致；**不要**求 API_KEY）
-    #[command(name = "save-session", visible_alias = "export-session")]
+    /// 从会话文件导出 JSON/Markdown 到工作区 .crabmate/exports/（与 Web 导出约定一致；不要求 API_KEY）
+    #[command(
+        name = "save-session",
+        visible_alias = "export-session",
+        display_order = 6
+    )]
     SaveSession(SaveSessionCmd),
-    /// 工具调用时间线导出与重放（fixture / 回归；**不要**求 `API_KEY`）
-    #[command(name = "tool-replay")]
+    /// 【运维与开发】批量 benchmark 测评（JSONL）
+    #[command(display_order = 10)]
+    Bench(BenchCmd),
+    /// 【运维与开发】工具调用时间线导出与重放（fixture / 回归；不要求 API_KEY）
+    #[command(name = "tool-replay", display_order = 11)]
     ToolReplay(ToolReplayCmd),
-    /// 从 SSE 事件录制文件回放 AG-UI 事件到 TurnLayout 投影（**不要**求 API_KEY）
-    #[command(name = "sse-replay")]
+    /// 【运维与开发】从 SSE 事件录制文件回放 AG-UI 事件到 TurnLayout 投影（不要求 API_KEY）
+    #[command(name = "sse-replay", display_order = 12)]
     SseReplay(SseReplayCmd),
-    /// 回填会话库 `layout_meta_json`（#1338 S3 前置；默认 dry-run，**不要**求 API_KEY）
-    #[command(name = "backfill-layout")]
+    /// 【运维与开发】回填会话库 layout_meta_json（#1338 S3 前置；默认 dry-run，不要求 API_KEY）
+    #[command(name = "backfill-layout", display_order = 13)]
     BackfillLayout(BackfillLayoutCmd),
-    /// MCP stdio 客户端运维：列出本进程内已缓存会话（**不要**求 API_KEY）
+    /// 【运维与开发】MCP stdio 客户端运维：列出本进程内已缓存会话（不要求 API_KEY）
+    #[command(display_order = 14)]
     Mcp(McpCmd),
-    /// 动态工具模板与校验（工作区 `plugins/*.json`）
+    /// 【运维与开发】动态工具模板与校验（工作区 plugins/*.json）
+    #[command(display_order = 15)]
     Plugin(PluginCmd),
-    /// 工作流作者层 YAML/Markdown 编译与校验（**不要**求 API_KEY）
+    /// 【运维与开发】工作流作者层 YAML/Markdown 编译与校验（不要求 API_KEY）
+    #[command(display_order = 16)]
     Workflow(WorkflowCmd),
-    /// 真实 LLM e2e 端到端测试（需 API_KEY）
+    /// 【运维与开发】真实 LLM e2e 端到端测试（需 API_KEY）
+    #[command(display_order = 17)]
     E2e(E2eCmd),
 }
 
@@ -505,14 +518,14 @@ impl Commands {
 #[command(
     name = "crabmate",
     version,
-    about = "基于 OpenAI 兼容 chat/completions 的 Rust AI Agent；本仓以 `serve` 为执行权威。官方终端为 Client 仓 `crabmate-tui`",
-    after_long_help = "官方对话请：`crabmate serve` + Client `crabmate-tui` / 桌面 / WASM。同进程 `chat|repl|tui` 入口已移除（见 docs/design/client_shell_split.md）。运维子命令与 SSE：**docs/命令行与路由.md**、**docs/SSE协议.md**。"
+    about = "基于 OpenAI 兼容 chat/completions 的 Rust AI Agent；本仓以 serve 为执行权威。官方终端为 Client 仓 crabmate-tui",
+    after_long_help = "官方对话请：crabmate serve + Client crabmate-tui / 桌面 / WASM。同进程 chat|repl|tui 入口已移除（见 docs/design/client_shell_split.md）。运维子命令与 SSE：docs/命令行与路由.md、docs/SSE协议.md。"
 )]
 pub struct RootCli {
     #[command(flatten)]
     pub global: GlobalOpts,
 
-    /// 须显式子命令（如 `serve`、`doctor`）；无默认 `repl`
+    /// 须显式子命令（如 serve、doctor）；无默认 repl
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -608,7 +621,7 @@ pub struct PluginListCli {
 /// `sse-replay` 子命令：从 `sse-replay-events.jsonl` 回放 AG-UI 事件并投影为 Web 块布局行。
 #[derive(Parser, Debug, Clone)]
 pub struct SseReplayCmd {
-    /// `sse-replay-events.jsonl` 文件路径
+    /// sse-replay-events.jsonl 文件路径
     pub file: String,
 
     /// 输出格式：rows（默认，投影行列表）或 canonical（canonical Turn 状态）

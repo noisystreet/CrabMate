@@ -167,6 +167,59 @@ fn serve_workspace_unset_conflicts_with_workspace() {
 }
 
 #[test]
+fn every_subcommand_declares_a_display_order() {
+    // #1638：`--help` 的分层靠 `display_order`（日常在前、运维在后）。clap 默认 999，
+    // 只有内建 `help` 该停在那里；新增子命令忘了写 display_order 就会静默掉到末尾。
+    let cmd = crabmate::config::cli::definitions::root_clap_command_for_man_page();
+    let missing: Vec<&str> = cmd
+        .get_subcommands()
+        .filter(|s| s.get_name() != "help")
+        .filter(|s| s.get_display_order() >= 999)
+        .map(|s| s.get_name())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "这些子命令没有显式 display_order：{missing:?}"
+    );
+}
+
+#[test]
+fn serve_positional_port_is_rejected() {
+    with_serialized_cli_contract(|| {
+        // #1638：位置参数 PORT 已删除（breaking），只剩 `--port <PORT>`。
+        let err = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "serve".to_string(),
+            "8080".to_string(),
+        ])
+        .expect_err("位置参数 PORT 已删除，须由 clap 报未知参数");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    });
+}
+
+#[test]
+fn serve_web_ready_json_is_primary_and_legacy_name_still_parses() {
+    with_serialized_cli_contract(|| {
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "serve".to_string(),
+            "--web-ready-json".to_string(),
+        ])
+        .expect("--web-ready-json 是主名，应被接受");
+        assert!(expect_serve(&p).web_ready_json);
+
+        // 旧名退成 visible_alias，仍须解析到同一个字段（老脚本不用改）。
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "serve".to_string(),
+            "--desktop-ready-json".to_string(),
+        ])
+        .expect("弃用名 --desktop-ready-json 仍须作为别名接受");
+        assert!(expect_serve(&p).web_ready_json);
+    });
+}
+
+#[test]
 fn fixture_parse_args_from_argv_contract() {
     with_serialized_cli_contract(|| {
         let path = fixture_dir().join("parse_contract.json");
