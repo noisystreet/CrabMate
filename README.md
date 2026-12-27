@@ -85,7 +85,7 @@ With no subcommand, clap requires an explicit command (e.g. **`serve`**). Prefer
 | **`plugin`** | **`init`** / **`list`** / **`validate`**: workspace **`plugins/*.json`** (**`dyn__`** prefix). |
 | **`workflow`** | **`compile`** / **`validate`** / **`run`**: workspace YAML/Markdown workflows (**no** `API_KEY`); [docs/工作流编写教程.md](docs/工作流编写教程.md). |
 | **`tool-replay`** | Export or replay tool fixtures (**no** `API_KEY`; trusted workspace only). |
-| **`crabmatectl`** | **Separate binary** (**Linux-only**, **no** `API_KEY`), not a `crabmate` subcommand: local multi-instance **`serve`** supervisor — `start` / `stop` / `restart` / `run` / `list` / `status` / `logs` / `prune` / `supervise`. Each instance gets its own cwd, conversation DB and port from the **8080-8089** pool; state lives under **`$XDG_STATE_HOME/crabmate/instances/`**. **`up --all`** starts everything the declaration asks for and **reclaims nothing** (stopping is `supervise`'s job alone); `supervise --from-config --watch` converges from **`instances.toml`** (pass a **`<name>`** to scope that convergence to one declared instance); add **`--socket`** for a **local unix-socket control plane** (`add` / `remove` / `list` / `disable` / `enable`, `0600`, same user only, no TCP; `add` may omit `workspace` — the instance is then created **pending**, bound later via `POST /workspace`, `WORKSPACE_NOT_SET` until then) so a UI can add or soft-delete instances without spawning processes; add **`--restart on-failure`** for a health sweep that restarts crashed instances on a persisted exponential backoff (**`--health-interval`** / **`--backoff-initial`** / **`--backoff-max`**; default `never`). Ships with a **`man crabmatectl`** page (generated from the same clap definition). Needs a sibling `crabmate` (or `CRABMATECTL_BIN`). See [docs/命令行与路由.md](docs/命令行与路由.md). |
+| **`crabmatectl`** | **Separate binary** (**Linux-only**, **no** `API_KEY`), not a `crabmate` subcommand: local multi-instance **`serve`** supervisor — `start` / `stop` / `restart` / `run` / `list` / `status` / `logs` / `prune` / `gc` / `supervise` (`--from-config`, `--watch`, `--socket`, `--restart on-failure`). Each instance gets its own cwd, conversation DB and a port from the **8080-8089** pool; state lives under **`$XDG_STATE_HOME/crabmate/instances/`**. Ships **`man crabmatectl`**; needs a sibling `crabmate` (or **`CRABMATECTL_BIN`**). Details: [docs/命令行与路由.md](docs/命令行与路由.md) → *Local multi-instance* section. |
 
 Full flags, HTTP routes, **`man crabmate`**: [docs/en/CLI.md](docs/en/CLI.md).
 
@@ -123,32 +123,17 @@ An unknown config key reports the **nearest known key** (`did you mean model?`);
   with `web_audit_trust_x_forwarded_for` on, IP uses the **rightmost** `X-Forwarded-For` hop (client-spoofed left-hand
   values cannot rotate buckets); `bearer` with the single shared token is effectively a global quota.
   **`web_chat_rate_limit_burst`** sets the bucket capacity. State is process-local and resets on restart.
-- **Permission levels**: **`permission_level`** ∈ `chat` / `read` / `workspace` / `approved` (**default**)
-  / `unrestricted`. The ceiling **`permission_level_max`** is **derived from the bind address** when unset (loopback → `unrestricted`,
-  non-loopback → `approved`) and frozen at startup;
-  **`POST /config/reload` can only lower it**. Non-loopback `unrestricted` additionally requires
-    **`allow_unrestricted_permission_for_non_loopback = true`**, otherwise **`serve` refuses to start**. Types, config keys,
-    the six-axis projection and the **tool-visibility / early-deny / command-deny** wiring for `chat` / `read` are in place (S1 + S2),
-  and the **path / network / command-allowlist** wiring plus the L2 hard-deny / L4 pass-through gates landed with **S3**,
-    so every level now really narrows the executable surface. **`AllowAlways` approvals are level-scoped** (S4, keys look like `l3|git`):
-    a key minted in an `approved` session no longer auto-approves anything in a `workspace` session. **S4 is complete**:
-  the `unrestricted` audit trail (`ApprovalPolicy::AuditOnly`)
-    now emits structured `tracing` events under `target: "permission_audit"` (`permission_level` / `permission_axis` / `permission_decision` / `tool` /
-    `detail`) — direct level-based allows are logged **only** at L4,
-    while level denials and human approvals are always logged. The session-level **write** path also landed (**S5b**):
-  **`POST /chat` / `/chat/stream` / `/chat/async`** accept an optional **`permission_level`**,
-    which is stored as the conversation's **intent** (`active_permission_level`) and re-clamped by the min chain every turn,
-    and **`GET /conversation/messages`** returns both `active_permission_level` (intent)
-    and `effective_permission_level` (after ceiling / role / `ask`·`plan` clamps)
-  . The read-only selector projection is live as **`GET /permission`** (Bearer-protected; optional **`?agent_role=`** and **`?conversation_id=`**),
-    returning `level` / `level_source` / `ceiling` / `ceiling_source` / `available` / `clamped_by` / `caps`. **S6** adds the idle-time write path:
-  **`POST /conversation/state`** takes optional **`permission_level`** / **`session_mode`** / **`agent_role`** and updates only the conversation's
-    `active_*` intent columns — it never touches messages and never bumps `revision`,
-    so an in-flight turn's compare-and-swap save cannot degrade into `CONVERSATION_CONFLICT`;
-    turn-end saves likewise rewrite only the fields that request asked for,
-  so they cannot clobber a level switched while idle. Values above the ceiling are accepted as intent and clamped by the same per-turn min chain
-    (`clamped_by` explains it);
-    a missing conversation returns **404** (no upsert). See [docs/design/permission_levels.md](docs/design/permission_levels.md) (§16.1.1).
+- **Permission levels**: **`permission_level`** ∈ `chat` / `read` / `workspace` / `approved` (**default**) / `unrestricted`.
+  The ceiling **`permission_level_max`** is **derived from the bind address** (loopback → `unrestricted`, non-loopback →
+  `approved`) when unset and **frozen at startup**; **`POST /config/reload` can only lower it**. Non-loopback
+  `unrestricted` also needs **`allow_unrestricted_permission_for_non_loopback = true`**, else **`serve` refuses to start**.
+  Per turn it is re-clamped by the min chain: **`POST /chat` / `/chat/stream` / `/chat/async`** take an optional
+  **`permission_level`**; **`POST /conversation/state`** switches it while idle (404, no upsert); **`GET /permission`**
+  (Bearer) returns `level` / `level_source` / `ceiling` / `ceiling_source` / `available` / `clamped_by` / `caps`;
+  **`GET /conversation/messages`** returns `active_permission_level` (intent) and `effective_permission_level`.
+  **`AllowAlways` approvals are level-scoped**; audit events go to `target: "permission_audit"`.
+  Semantics, the six-axis projection and the **implementation progress (S1–S8)**:
+  [docs/design/permission_levels.md](docs/design/permission_levels.md).
 - **`http_fetch` / `http_request`**:
   embedded default **`http_fetch_allowed_prefixes = ["*"]`** — any **http/https** URL skips prefix approval (still rejects `file:` etc.). On
   multi-tenant or non-loopback listen, set concrete prefixes or **`[]`**.
@@ -184,6 +169,9 @@ Versioning / semver surface: [docs/design/crates_io_single_package.md](docs/desi
 | [CHANGELOG.md](CHANGELOG.md) | Release notes (Keep a Changelog) |
 
 Full bilingual map: [docs/中英文文档对照.md](docs/中英文文档对照.md). Design docs: [docs/design/README.md](docs/design/README.md).
+
+**Language of CLI output**: **`--help`, `doctor`, `config get/show`, error messages and logs are Chinese** — the CLI is not
+localized (no English help). These English docs describe **behaviour**; the Chinese docs are the fuller reference.
 
 Development: default Cargo feature **`server`**; opt-in **`project_metrics`**, **`docker_sandbox`**,
   **`gen-man`** (see root **`Cargo.toml`** **`[features]`** and [AGENTS.md](AGENTS.md)). fmt / clippy / test / pre-commit / SSE / E2E:

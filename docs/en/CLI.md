@@ -13,6 +13,10 @@ Help: `crabmate --help`, `crabmate help`,
 
 **Script contract** (exit codes, `tool-replay`; legacy `chat --output json` shape is historical only): [`CLI_CONTRACT.md`](CLI_CONTRACT.md).
 
+**Language of CLI output**: **`--help`, `doctor`, `config get/show`, error messages and logs are Chinese** — the CLI is not
+localized (no English help). This page (and `docs/en/` in general) describes **behaviour**; the Chinese docs are the
+fuller reference.
+
 ## Man page (troff / `man`)
 
 - **Source tree**: Pre-generated **`man/crabmate.1`** and **`man/crabmatectl.1`** (troff), both aligned with the current `clap` definitions;
@@ -36,7 +40,7 @@ Help: `crabmate --help`, `crabmate help`,
 
 | Subcommand | Description |
 |------------|-------------|
-| `serve` | HTTP API (always API-only, never hosts a SPA, port **8080**). With **`bearer`**, may **start without `API_KEY`**; set the **LLM** key in sidebar **Settings** (`client_llm`, authority on the Client) before chatting. When **`web_api_bearer_token`** / **`CM_WEB_API_BEARER_TOKEN`** is set, also save the **same** shared secret under **Settings → Web API shared secret** (not the LLM key). **Temporary skip**: `unset` the secret and bind **`127.0.0.1`**, or clear it and set **`CM_ALLOW_INSECURE_NO_AUTH_FOR_NON_LOOPBACK=true`** before **`0.0.0.0`** (see **`docs/en/CONFIGURATION.md`**). **Desktop Tauri** is a thin client: start **`serve`** yourself, then connect from the shell (see Client [`desktop-tauri/DEVELOPMENT.md`](https://github.com/noisystreet/crabmate-client/blob/main/desktop-tauri/DEVELOPMENT.md)). |
+| `serve` | HTTP API (always API-only, never hosts a SPA; port **8080**). With **`bearer`**, may **start without `API_KEY`** (the chat key lives on the Client as `client_llm`); Web API shared secret / bind gates / insecure-switch conditions: see **Common options** below and **`docs/en/CONFIGURATION.md`**. |
 | `bench` | Batch eval: `--benchmark`, `--batch`, etc. |
 | `config` | Config + **`API_KEY`** status self-check; subcommands **`get <key>`** (which layer wrote that key, what value, where) and **`show --effective [--json]`** (effective values + provenance of the watched keys, #1640 — same source as `doctor`'s config-layer block). No subcommand = the original single check line |
 | `doctor` | Local diagnostics (**no** `API_KEY`): **conclusion first, ≤ 15 lines** by default (`--verbose` = every block, `--json` = machine-readable, #1639); includes the **two-gate context comparison** (token `trigger` vs message-count equivalent, which fires first, #1342) and **conversation-layout coverage** (legacy-row ratio). |

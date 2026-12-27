@@ -112,6 +112,9 @@ cd "$CRABMATE_CLIENT_DIR" && make frontend   # 再指向 http://127.0.0.1:8080/ 
   浏览器须在 **设置 →「Web API 共享密钥」** 保存与服务端相同的值（`localStorage` **`crabmate-api-bearer-token`**），
     **不要**与模型 **`API_KEY`** 混淆。对外建议 **`web_api_require_bearer = true`**。
 - **CORS**：官方壳 Origin 已默认放行；其它浏览器 Origin 用 **`CM_WEB_CORS_ALLOWED_ORIGINS`** 追加。
+- **权限等级**：`permission_level`（默认 `approved`）；上限 `permission_level_max` 按 bind 地址派生、启动时冻结，
+  `POST /config/reload` 只能降；非本机 `unrestricted` 需 `allow_unrestricted_permission_for_non_loopback = true`。
+  语义、六轴投影与**实现进度**见 [docs/design/permission_levels.md](docs/design/permission_levels.md)。
 - **`http_fetch` / `http_request`**：嵌入默认 **`http_fetch_allowed_prefixes = ["*"]`**，任意 **http/https** 不再走前缀审批（仍拒绝 `file:` 等）。
   多租户或非本机监听请改回具体前缀或 **`[]`**。
 - **LLM API Key**：Client 本机存放并经 **`client_llm.api_key`** 发送；进程环境变量 **`API_KEY`** 仍可作为 **`serve`** / 运维回退。
@@ -145,6 +148,9 @@ cd "$CRABMATE_CLIENT_DIR" && make frontend   # 再指向 http://127.0.0.1:8080/ 
 | [CHANGELOG.md](CHANGELOG.md) | 发版说明（Keep a Changelog） |
 
 中英文全量对照：[docs/中英文文档对照.md](docs/中英文文档对照.md)。设计文档索引：[docs/design/README.md](docs/design/README.md)。
+
+**CLI 输出的语言**：**`--help`、`doctor`、`config get/show`、错误信息与日志都是中文**，**未做本地化**（没有英文 help）。
+  本仓 `docs/en/` 英文文档只描述**行为**；中文文档是更全的参考。
 
 开发：默认 Cargo feature 为 **`server`**；按需开启 **`project_metrics`**、**`docker_sandbox`**、
   **`gen-man`**（见根目录 **`Cargo.toml`** **`[features]`** 与 [AGENTS.md](AGENTS.md)）。
