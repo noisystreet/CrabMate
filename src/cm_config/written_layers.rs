@@ -214,12 +214,46 @@ fn cli_hits(key: &str, ctx: &WrittenCtx, hits: &mut Vec<WrittenHit>) {
     }
 }
 
-/// env 层「来源」文案（`config show --effective` 用）。
+/// `CM_*` 环境变量键的 golden（`scripts/env_override_guard.py` 守着，与代码里的覆盖点对齐）。
 ///
-/// `config get` 的 env 命中在下一个 commit 接上（约定 + `CM_*` 键 golden）。
+/// env 层的**键 → 变量名**用约定（`CM_` + 键名大写）+ 这张表校验：名字不在表里就不当作覆盖，
+/// 免得把随手设的无关变量当成命中。**不做**「`env_overrides` 表驱动化」的大重构（follow-up）。
+const ENV_OVERRIDE_KEYS: &str = include_str!("../../fixtures/env_override_keys.txt");
+
+/// 约定：`CM_` + 键名大写，且该名在 [`ENV_OVERRIDE_KEYS`] 里。
+fn env_var_for_key(key: &str) -> Option<String> {
+    let cand = format!("CM_{}", key.to_ascii_uppercase());
+    ENV_OVERRIDE_KEYS
+        .lines()
+        .any(|l| l.trim() == cand)
+        .then_some(cand)
+}
+
+fn env_hits(key: &str, hits: &mut Vec<WrittenHit>) {
+    let Some(var) = env_var_for_key(key) else {
+        return;
+    };
+    let Ok(raw) = std::env::var(&var) else {
+        return;
+    };
+    if raw.trim().is_empty() {
+        return;
+    }
+    hits.push(WrittenHit {
+        layer: ConfigLayer::Env.as_str(),
+        source: var,
+        value: if is_secret_key(key) {
+            SECRET_SET_HIDDEN.to_string()
+        } else {
+            truncate_chars(raw.trim(), 80)
+        },
+    });
+}
+
+/// env 层「来源」文案：点名 `CM_*` 变量名（约定内的键），否则指 docs 的 `CM_*` 表。
 #[must_use]
-pub fn env_source(_key: &str) -> String {
-    "环境变量 CM_* —— 见 docs/配置说明.md".to_string()
+pub fn env_source(key: &str) -> String {
+    env_var_for_key(key).unwrap_or_else(|| "环境变量 CM_* —— 见 docs/配置说明.md".to_string())
 }
 
 /// 逐层找 `key`（TOML 平铺键名）的写入命中；顺序 = [`LAYERS`]（低 → 高），最后一跳即「最后写它」的那层。
@@ -230,8 +264,7 @@ pub fn written_hits(key: &str, ctx: &WrittenCtx) -> Vec<WrittenHit> {
         match layer {
             ConfigLayer::Embedded => embedded_hits(key, &mut hits),
             ConfigLayer::UserToml => user_toml_hits(key, ctx, &mut hits),
-            // env 层在下一个 commit 里接上（约定 + `CM_*` 键 golden）。
-            ConfigLayer::Env => {}
+            ConfigLayer::Env => env_hits(key, &mut hits),
             ConfigLayer::UserData => user_data_hits(key, &mut hits),
             ConfigLayer::Cli => cli_hits(key, ctx, &mut hits),
         }
@@ -274,6 +307,28 @@ mod tests {
             written_hits("max_tokens", &ctx)
                 .iter()
                 .all(|h| h.layer != "cli")
+        );
+    }
+
+    #[test]
+    fn env_var_candidate_comes_from_the_golden_table() {
+        // 约定：CM_ + 键名大写；名字不在 `fixtures/env_override_keys.txt` 里就不是覆盖。
+        assert_eq!(
+            env_var_for_key("llm_context_tokens").as_deref(),
+            Some("CM_LLM_CONTEXT_TOKENS")
+        );
+        assert_eq!(
+            env_var_for_key("max_tokens").as_deref(),
+            Some("CM_MAX_TOKENS")
+        );
+        assert!(
+            env_var_for_key("definitely_not_a_key").is_none(),
+            "不在 golden 里的名字不算环境变量覆盖"
+        );
+        assert_eq!(
+            env_source("llm_context_tokens"),
+            "CM_LLM_CONTEXT_TOKENS",
+            "来源要能点名变量名"
         );
     }
 

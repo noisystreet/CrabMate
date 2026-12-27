@@ -125,6 +125,23 @@ fn config_get_unknown_key_fails_with_a_suggestion() {
     );
 }
 
+/// env 层：`CM_*` 命中要点名变量名（约定 `CM_` + 键名大写，且该名在 `CM_*` 键 golden 里）。
+#[test]
+fn config_get_reports_the_env_layer_and_names_the_variable() {
+    let sb = Sandbox::new();
+    let out = sb.run_with_env(
+        &["config", "get", "max_tokens"],
+        &[("CM_MAX_TOKENS", "2048")],
+    );
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    let text = stdout_of(&out);
+    assert!(
+        text.contains("[env] CM_MAX_TOKENS = 2048"),
+        "env 层要点名变量名 + 值：{text}"
+    );
+    assert!(text.contains("最后写入: env"), "最后一跳应是 env：{text}");
+}
+
 /// `config show --effective --json`：单行合法 JSON + `schema` + 5 个受监视键。
 #[test]
 fn config_show_effective_json_is_single_line_and_has_every_watched_key() {
