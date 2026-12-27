@@ -270,8 +270,8 @@ Every `build_app` response includes **`x-request-id`** (echo inbound if valid, e
 | POST | `/workspace/dir` | Create dir (JSON **`path`**, optional **`parents`**); or delete dir (JSON **`delete=true`**, **`confirm=true`**, optional **`recursive=true`**, same as **`DELETE`**; frontend falls back to **`POST`** on 404/405) |
 | DELETE | `/workspace/dir` | Delete directory (`path` query required; **`confirm=true`** required; non-empty dirs need **`recursive=true`**) |
 | GET | `/health` | Health (workspace writable, optional CLI deps; **not** failed for missing process `API_KEY`; Client supplies `client_llm.api_key`) |
-| GET | `/user-data/prefs` | Local user preferences JSON (`~/.local/share/crabmate/prefs.json`; see **`docs/design/user_data_dir.md`**). Response header **`ETag: "<revision>"`** carries the same value as the body's `revision` (optimistic locking, #1621) |
-| PUT | `/user-data/prefs` | Write back preferences (204, `ETag` = the new revision). Optional **`If-Match: "<revision>"`** for a conditional write: mismatch → **409 `USER_DATA_CONFLICT`** and **nothing written**; absent / `*` = unconditional (old clients unchanged); malformed → 400 `INVALID_IF_MATCH` (#1621) |
+| GET | `/user-data/prefs` | Local user preferences JSON (`~/.local/share/crabmate/prefs.json`; see **`docs/design/user_data_dir.md`**). Response header **`ETag: "<revision>"`** carries the same value as the body's `revision` (optimistic locking, #1621). Cross-origin reads need CORS to expose **`etag`** |
+| PUT | `/user-data/prefs` | Write back preferences (204, `ETag` = the new revision). Optional **`If-Match: "<revision>"`** for a conditional write: mismatch → **409 `USER_DATA_CONFLICT`** and **nothing written**; absent / `*` = unconditional (old clients unchanged); malformed → 400 `INVALID_IF_MATCH` (#1621). Cross-origin writes need the CORS preflight to allow **`If-Match`** |
 | GET | `/user-data/llm-overrides` | Non-secret LLM overrides |
 | PUT | `/user-data/llm-overrides` | Write back non-secret LLM overrides (204) |
 | GET | `/user-data/secrets/status` | Redacted secret-slot status (no plaintext; `web_api_bearer`) |
