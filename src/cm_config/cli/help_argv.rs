@@ -170,13 +170,43 @@ mod help_argv_tests {
     fn try_parse_root_doctor_subcommand() {
         let r = RootCli::try_parse_from(vec!["crabmate".to_string(), "doctor".to_string()]);
         assert!(r.is_ok(), "{:?}", r.as_ref().err());
-        assert!(matches!(r.unwrap().command, Commands::Doctor));
+        assert!(matches!(r.unwrap().command, Commands::Doctor(_)));
     }
 
     #[test]
     fn parse_args_from_argv_doctor_routes_to_doctor() {
         let p = parse_args_from_argv(vec!["crabmate".to_string(), "doctor".to_string()]).unwrap();
-        assert!(matches!(p.command, Commands::Doctor));
+        assert!(matches!(p.command, Commands::Doctor(_)));
+    }
+
+    /// #1639：`doctor` 的两个视图开关默认都关（默认精简视图），给哪个开哪个。
+    #[test]
+    fn doctor_view_flags_default_off_and_parse() {
+        let p = parse_args_from_argv(vec!["crabmate".to_string(), "doctor".to_string()]).unwrap();
+        assert!(
+            matches!(p.command, Commands::Doctor(ref d) if !d.json && !d.verbose),
+            "无参 doctor 必须是默认精简视图"
+        );
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "doctor".to_string(),
+            "--json".to_string(),
+        ])
+        .unwrap();
+        assert!(
+            matches!(p.command, Commands::Doctor(ref d) if d.json && !d.verbose),
+            "--json 只开 json"
+        );
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "doctor".to_string(),
+            "--verbose".to_string(),
+        ])
+        .unwrap();
+        assert!(
+            matches!(p.command, Commands::Doctor(ref d) if d.verbose && !d.json),
+            "--verbose 只开 verbose"
+        );
     }
 
     /// `serve` 的端口默认值不在解析层（S5 下沉到 serve 分支），这里只钉住路由本身；

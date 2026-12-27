@@ -95,6 +95,12 @@ pub(super) async fn run(
     println!("  监听: http://{}/", actual_addr);
     serve_log_bind_warnings(bind_ip, auth_enabled, actual_addr);
     auth::serve_log_cors_startup(&cors_allowed_origins);
+    println!(
+        "  下一步: curl http://{}/health（Client 还没起时它也返回 status）",
+        actual_addr
+    );
+    println!("  客户端 UI 在 Client 仓（crabmate-tui / Web）；本仓永远纯 API，不托管 SPA");
+    println!("  模型密钥与 Web API 共享密钥是两回事，别混（详见 crabmate doctor）");
     if serve.web_ready_json {
         print_web_ready_json(
             actual_addr,

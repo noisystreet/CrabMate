@@ -11,6 +11,30 @@
     "save_session_format": null
   },
   {
+    "name": "doctor_json",
+    "argv": [
+      "crabmate",
+      "doctor",
+      "--json"
+    ],
+    "extra_cli": "Doctor",
+    "dry_run": false,
+    "serve_port": null,
+    "save_session_format": null
+  },
+  {
+    "name": "doctor_verbose",
+    "argv": [
+      "crabmate",
+      "doctor",
+      "--verbose"
+    ],
+    "extra_cli": "Doctor",
+    "dry_run": false,
+    "serve_port": null,
+    "save_session_format": null
+  },
+  {
     "name": "web_bearer_status",
     "argv": [
       "crabmate",

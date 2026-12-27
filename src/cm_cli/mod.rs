@@ -68,7 +68,7 @@ async fn dispatch_offline(
         Commands::SseReplay(cmd) => offline::run_sse_replay(cmd),
         Commands::BackfillLayout(cmd) => offline::run_backfill_layout(&global, cmd),
         // 自己按需加载配置。
-        Commands::Doctor => diagnostics::run_doctor(&global),
+        Commands::Doctor(cmd) => diagnostics::run_doctor(&global, &cmd),
         Commands::Config => diagnostics::run_dry_run(&global).await,
         Commands::Models => diagnostics::run_models_or_probe(&global, false).await,
         Commands::Probe => diagnostics::run_models_or_probe(&global, true).await,

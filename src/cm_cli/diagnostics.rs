@@ -5,16 +5,30 @@
 use std::env;
 
 use crate::cm_config::cli::CliGlobals;
+use crate::cm_config::cli::definitions::DoctorCmd;
 use crate::config;
 use crate::http_client;
 
 /// `crabmate doctor`：一页本地诊断（人读、脱敏）。
-pub(super) fn run_doctor(global: &CliGlobals) -> Result<(), Box<dyn std::error::Error>> {
+///
+/// 视图选择（#1639）：默认**精简**（结论先行、≤ 15 行）；`--verbose` 全量块；
+/// `--json` 机器可读（本身就是全量，与 `--verbose` 正交；两者同给时 `--json` 优先）。
+pub(super) fn run_doctor(
+    global: &CliGlobals,
+    args: &DoctorCmd,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (cfg, trace) = super::config_load::load_cli_agent_config_traced(
         global.config_path.as_deref(),
         global.llm_context_tokens,
     )?;
-    crate::runtime::cli_doctor::print_doctor_report(&cfg, global.workspace.as_deref(), &trace);
+    let ws = global.workspace.as_deref();
+    if args.json {
+        crate::runtime::cli_doctor_report::print_doctor_json(&cfg, ws, &trace);
+    } else if args.verbose {
+        crate::runtime::cli_doctor::print_doctor_report(&cfg, ws, &trace);
+    } else {
+        crate::runtime::cli_doctor_report::print_doctor_brief(&cfg, ws);
+    }
     Ok(())
 }
 
