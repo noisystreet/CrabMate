@@ -46,9 +46,9 @@ fn assert_extra_cli(name: &str, case: &serde_json::Value, p: &ParsedCliArgs) {
     let ok = match want {
         "None" => !matches!(
             &p.command,
-            Commands::Doctor | Commands::Models | Commands::Probe | Commands::Mcp(_)
+            Commands::Doctor(_) | Commands::Models | Commands::Probe | Commands::Mcp(_)
         ),
-        "Doctor" => matches!(&p.command, Commands::Doctor),
+        "Doctor" => matches!(&p.command, Commands::Doctor(_)),
         "Models" => matches!(&p.command, Commands::Models),
         "Probe" => matches!(&p.command, Commands::Probe),
         "McpList" => {

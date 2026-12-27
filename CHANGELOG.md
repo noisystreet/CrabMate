@@ -12,6 +12,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **`crabmate doctor` 结论先行 + `--json`，`serve` 起完给下一步（#1639）。**
+  默认视图**瘦身到 ≤ 15 行**、第一行就是结论（能跑 / 不能跑 + 阻塞 code），并给一行可复制的修复命令；
+  `--verbose` 才是原来那 12 个全量块，`--json` 是**单行**机器可读（`schema`=`crabmate.doctor.v1`、
+  `verdict`{ok, summary, blockers[], warnings[], next[]}、`blocks`{id: {title, lines}}、`block_order`）。
+  判定口径：只有**硬阻塞**让 `ok=false`（`web_api_require_bearer=true` 但密钥空、工作区目录不存在）；
+  `API_KEY` 未设 / 未配共享密钥 / 未开写工具审计 / 工作流文件校验失败是 `warnings`。
+  块正文（`doctor_block_lines`）是 `--verbose` 与 `--json` 的**同一份数据源**，不另写第二份文案；
+  这是 `cli_doctor.rs` 12 个 `print_doctor_*` 直接 `println!` 改成返回 `Vec<String>` 的原因。
+  `serve` 监听成功后追加 3 行：`curl http://<addr>/health`、UI 在 Client 仓、模型密钥与 Web API 共享密钥是两回事。
+  `src/runtime/cli_doctor_report.rs` 新文件（verdict + 精简视图 + JSON）；`tests/doctor_cli.rs` 用真进程钉住
+  「≤ 15 行 / 结论先行 / `--json` 单行合法 / 三视图都不打印 bearer 明文」。文档同步 `docs/调试指南.md`、
+  `docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/命令行契约.md`（+ `docs/en/CLI_CONTRACT.md`，新增
+  `doctor --json` 契约段）、`docs/开发文档.md`、`README.md`、`README.zh.md`、`man/crabmate.1`。
+
 - **`/chat/stream` 的空闲心跳改成带 `data:` 的 `CUSTOM` 帧（#1620）。**
   此前用的是 axum `Sse::keep_alive(KeepAlive::default())`，发的只是**注释帧**（`: \n\n`，每 15 s）——
   注释不算 `data:` 负载，Client 的「多久没收到 `data:` 负载」上限（`SSE_NO_TERMINAL_PAYLOAD_CEILING_MS`，1 h，见 #780）

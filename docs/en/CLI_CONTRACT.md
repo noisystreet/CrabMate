@@ -84,6 +84,25 @@ Constants: **`src/cm_api_contract/error_codes.rs`**. Full streaming error table:
   **[`docs/design/client_contract_versioning.md`](../design/client_contract_versioning.md)**.
 - Gate: `bash scripts/check-client-contract.sh` (OpenAPI smoke + external-style path consumer).
 
+## `crabmate doctor --json` (#1639)
+
+**Single-line** JSON (`stdout`), `schema` = **`crabmate.doctor.v1`**:
+
+| Key | Meaning |
+|-----|---------|
+| `schema` | `crabmate.doctor.v1`; bump this string when the shape changes (do not add fields silently) |
+| `version` | This binary's version (`CARGO_PKG_VERSION`) |
+| `verdict.ok` | **Verdict**: only hard blockers make it `false` (`WEB_API_REQUIRE_BEARER_UNSET`, `WORKSPACE_MISSING`) |
+| `verdict.blockers[]` / `warnings[]` | `{code, message, fix}`; `code` is stable, `fix` is a one-line next step |
+| `verdict.next[]` | Next steps (human text, may be empty) |
+| `block_order[]` | Fixed block order (`blocks` key order is JSON object order, not guaranteed) |
+| `blocks.<id>` | `{title, lines[]}`, the **same** source as `--verbose` blocks (`doctor_block_lines`) |
+
+**Not promised**: `lines[]` is **human text** (wording changes) — scripts read `verdict` and the `blocks` **key set**;
+secrets only ever appear as "set / unset / configured (hidden)" — never the value (`tests/doctor_cli.rs` pins that).
+Exit code is always 0 (`doctor` is diagnostics, not a gate): read `verdict.ok`.
+`--json` wins when combined with `--verbose`.
+
 ## `chat --output json` one JSON line per turn (historical; entry removed)
 
 > **Removed**: `crabmate chat --output json` is no longer available. Fields below describe the old stdout JSON line for migration only.

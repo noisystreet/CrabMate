@@ -11,7 +11,7 @@ use crate::config::layer_precedence::LayerTrace;
 use crate::config::{ExposeSecret, LlmHttpAuthMode};
 use crate::llm::fetch_models_report;
 
-fn resolve_workspace_dir(cfg: &AgentConfig, workspace_cli: Option<&str>) -> PathBuf {
+pub(crate) fn resolve_workspace_dir(cfg: &AgentConfig, workspace_cli: Option<&str>) -> PathBuf {
     let raw = workspace_cli
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -20,14 +20,14 @@ fn resolve_workspace_dir(cfg: &AgentConfig, workspace_cli: Option<&str>) -> Path
     raw.canonicalize().unwrap_or(raw)
 }
 
-fn api_key_line(cfg: &AgentConfig) -> String {
+pub(crate) fn api_key_line(cfg: &AgentConfig) -> String {
     match std::env::var("API_KEY") {
         Err(std::env::VarError::NotPresent) => {
             if cfg.llm.llm_http_auth_mode == LlmHttpAuthMode::None {
                 "API_KEY: 未设置（llm_http_auth_mode=none 时 chat / models / probe 可不依赖密钥）"
                     .to_string()
             } else {
-                "API_KEY: 未设置（llm_http_auth_mode=bearer 时 chat / models / probe 不可用）"
+                "API_KEY: 未设置（llm_http_auth_mode=bearer：chat 靠 Client 的 client_llm.api_key；models / probe 需本环境变量）"
                     .to_string()
             }
         }
@@ -43,7 +43,16 @@ fn api_key_line(cfg: &AgentConfig) -> String {
     }
 }
 
-fn path_status_line(label: &str, p: &Path) {
+/// `web_api_bearer_token` 是否非空（**只回答是否**，值永不外泄）。
+pub(crate) fn bearer_token_set(cfg: &AgentConfig) -> bool {
+    !cfg.web_api
+        .web_api_bearer_token
+        .expose_secret()
+        .trim()
+        .is_empty()
+}
+
+fn path_status_line(label: &str, p: &Path) -> String {
     let st = if p.is_file() {
         "文件存在"
     } else if p.is_dir() {
@@ -51,119 +60,124 @@ fn path_status_line(label: &str, p: &Path) {
     } else {
         "不存在"
     };
-    println!("  {}: {} ({})", label, st, p.display());
+    format!("  {}: {} ({})", label, st, p.display())
 }
 
-fn print_doctor_config_block(cfg: &AgentConfig) {
-    println!("【配置摘要】");
-    println!("  api_base: {}", cfg.llm.api_base.trim());
-    println!("  model: {}", cfg.llm.model.trim());
-    println!(
-        "  llm_http_auth_mode: {}",
-        cfg.llm.llm_http_auth_mode.as_str()
-    );
+/// 配置摘要块正文（不含标题）。
+fn doctor_config_lines(cfg: &AgentConfig) -> Vec<String> {
+    let mut lines = vec![
+        format!("  api_base: {}", cfg.llm.api_base.trim()),
+        format!("  model: {}", cfg.llm.model.trim()),
+        format!(
+            "  llm_http_auth_mode: {}",
+            cfg.llm.llm_http_auth_mode.as_str()
+        ),
+    ];
     if crate::cm_tools::tools::allowlist_allows_all(&cfg.command_exec.allowed_commands) {
-        println!(
+        lines.push(
             "  allowed_commands: 全部放行（`*`；命令名不做校验，通常来自 `serve --yes` 或 CM_ALLOWED_COMMANDS=*）"
+                .to_string(),
         );
     } else {
-        println!(
+        lines.push(format!(
             "  allowed_commands: {} 条（默认见 config/tools.toml；可被覆盖配置或 CM_ALLOWED_COMMANDS 替换）",
             cfg.command_exec.allowed_commands.len()
-        );
+        ));
     }
-    println!(
+    lines.push(format!(
         "  run_command_working_dir: {}",
         cfg.command_exec.run_command_working_dir.trim()
-    );
-    println!(
+    ));
+    lines.push(format!(
         "  command_timeout_secs / command_max_output_len: {} / {}",
         cfg.command_exec.command_timeout_secs, cfg.command_exec.command_max_output_len
-    );
-    println!(
+    ));
+    lines.push(format!(
         "  mcp_enabled: {}  mcp_tool_timeout_secs: {}",
         cfg.mcp_client.mcp_enabled, cfg.mcp_client.mcp_tool_timeout_secs
-    );
-    println!(
+    ));
+    lines.push(format!(
         "  api_timeout_secs: {}",
         cfg.llm_http_retry.api_timeout_secs
-    );
-    println!(
+    ));
+    lines.push(format!(
         "  web_api_bearer_token: {}",
-        if cfg
-            .web_api
-            .web_api_bearer_token
-            .expose_secret()
-            .trim()
-            .is_empty()
-        {
-            "未配置"
-        } else {
+        if bearer_token_set(cfg) {
             "已配置（值已隐藏）"
+        } else {
+            "未配置"
         }
-    );
-    println!(
+    ));
+    lines.push(format!(
         "  web_api_require_bearer: {}",
         if cfg.web_api.web_api_require_bearer {
             "true（serve 须配非空 web_api_bearer_token）"
         } else {
             "false"
         }
-    );
-    println!("  orchestration_profile: react（运行时固定；对应配置键已移除）");
-    println!(
+    ));
+    lines.push("  orchestration_profile: react（运行时固定；对应配置键已移除）".to_string());
+    lines.push(
         "  有效编排路径（静态）: react outer loop（session_mode / Act 句启发式 → ReAct 外循环）"
+            .to_string(),
     );
+    lines
 }
 
-fn print_doctor_serve_deployment_block(cfg: &AgentConfig) {
-    println!("【serve 单独部署（安全）】");
-    let bearer_set = !cfg
-        .web_api
-        .web_api_bearer_token
-        .expose_secret()
-        .trim()
-        .is_empty();
+/// serve 单独部署（安全）块正文。
+fn doctor_serve_deployment_lines(cfg: &AgentConfig) -> Vec<String> {
+    let bearer_set = bearer_token_set(cfg);
     let require = cfg.web_api.web_api_require_bearer;
     let audit = cfg.web_api.web_audit_log_write_tools;
-    println!(
-        "  web_api_bearer_token: {}",
-        if bearer_set {
-            "已配置（值已隐藏）"
-        } else {
-            "未配置"
-        }
-    );
-    println!("  web_api_require_bearer: {}", require);
-    println!("  web_audit_log_write_tools: {}", audit);
+    let mut lines = vec![
+        format!(
+            "  web_api_bearer_token: {}",
+            if bearer_set {
+                "已配置（值已隐藏）"
+            } else {
+                "未配置"
+            }
+        ),
+        format!("  web_api_require_bearer: {require}"),
+        format!("  web_audit_log_write_tools: {audit}"),
+    ];
     if !bearer_set {
-        println!(
+        lines.push(
             "  [!] 非本机部署：须配置 CM_WEB_API_BEARER_TOKEN，并建议 web_api_require_bearer=true"
+                .to_string(),
         );
-        println!(
+        lines.push(
             "  [!] TLS 反代 + systemd 示例：docs/个人VPS部署指南.md；按用户账号/配额在网关/BFF（docs/未来规划功能.md）"
+                .to_string(),
         );
     } else if !require {
-        println!("  [i] 已配共享密钥但未强制 require_bearer；生产建议 CM_WEB_API_REQUIRE_BEARER=1");
+        lines.push(
+            "  [i] 已配共享密钥但未强制 require_bearer；生产建议 CM_WEB_API_REQUIRE_BEARER=1"
+                .to_string(),
+        );
     } else {
-        println!("  OK  Bearer 启动校验已启用（进程内为共享密钥，非按用户账号）");
+        lines.push("  OK  Bearer 启动校验已启用（进程内为共享密钥，非按用户账号）".to_string());
     }
     if !audit {
-        println!("  [!] 建议开启 web_audit_log_write_tools 记录写副作用工具");
+        lines.push("  [!] 建议开启 web_audit_log_write_tools 记录写副作用工具".to_string());
     }
+    lines
 }
 
-fn print_doctor_workspace_block(ws: &Path) {
-    println!("【工作区路径】");
-    println!("  当前目录: {}", ws.display());
-    path_status_line("Cargo.toml", &ws.join("Cargo.toml"));
-    path_status_line("target", &ws.join("target"));
-    path_status_line(".crabmate/workflows", &ws.join(".crabmate/workflows"));
+/// 工作区路径块正文。
+fn doctor_workspace_lines(ws: &Path) -> Vec<String> {
+    let mut lines = vec![
+        format!("  当前目录: {}", ws.display()),
+        path_status_line("Cargo.toml", &ws.join("Cargo.toml")),
+        path_status_line("target", &ws.join("target")),
+        path_status_line(".crabmate/workflows", &ws.join(".crabmate/workflows")),
+    ];
     if let Ok(root) = canonical_workspace_root(ws)
         && root != *ws
     {
-        println!("  （解析到的仓库根）: {}", root.display());
+        lines.push(format!("  （解析到的仓库根）: {}", root.display()));
     }
+    lines
 }
 
 fn doctor_validate_workflow_file(path: &Path) -> Result<(), String> {
@@ -189,39 +203,57 @@ fn doctor_validate_workflow_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn print_doctor_workflows_block(ws: &Path) {
-    println!("【工作流作者层（.crabmate/workflows）】");
+/// `.crabmate/workflows` 下的可校验文件（已排序）；目录不存在返回空表。
+fn doctor_workflow_files(ws: &Path) -> Result<Vec<PathBuf>, String> {
     let wf_dir = ws.join(".crabmate/workflows");
     if !wf_dir.is_dir() {
-        println!("  目录不存在（可选；可添加 .crabmate/workflows/*.yaml，见 docs/工具说明.md）");
-        return;
+        return Ok(Vec::new());
     }
-
-    let mut files: Vec<PathBuf> = match std::fs::read_dir(&wf_dir) {
-        Ok(rd) => rd
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| {
-                p.is_file()
-                    && p.extension()
-                        .and_then(|x| x.to_str())
-                        .is_some_and(|ext| matches!(ext, "yaml" | "yml" | "md"))
-            })
-            .collect(),
-        Err(e) => {
-            println!("  无法读取目录: {e}");
-            return;
-        }
+    let rd = std::fs::read_dir(&wf_dir).map_err(|e| format!("  无法读取目录: {e}"))?;
+    let is_workflow = |p: &Path| {
+        p.is_file()
+            && p.extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|ext| matches!(ext, "yaml" | "yml" | "md"))
     };
+    let mut files: Vec<PathBuf> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| is_workflow(p))
+        .collect();
     files.sort();
+    Ok(files)
+}
 
+/// 校验失败的工作流文件数（**结论**用，不打印）。
+pub(crate) fn doctor_workflow_fail_count(ws: &Path) -> usize {
+    let Ok(files) = doctor_workflow_files(ws) else {
+        return 0;
+    };
+    files
+        .iter()
+        .filter(|p| doctor_validate_workflow_file(p).is_err())
+        .count()
+}
+
+/// 工作流作者层块正文。
+fn doctor_workflows_lines(ws: &Path) -> Vec<String> {
+    if !ws.join(".crabmate/workflows").is_dir() {
+        return vec![
+            "  目录不存在（可选；可添加 .crabmate/workflows/*.yaml，见 docs/工具说明.md）"
+                .to_string(),
+        ];
+    }
+    let files = match doctor_workflow_files(ws) {
+        Ok(f) => f,
+        Err(e) => return vec![e],
+    };
     if files.is_empty() {
-        println!("  （目录为空）");
-        return;
+        return vec!["  （目录为空）".to_string()];
     }
 
-    let mut ok = 0usize;
-    let mut fail = 0usize;
+    let mut lines = Vec::new();
+    let (mut ok, mut fail) = (0usize, 0usize);
     for path in &files {
         let rel = path
             .strip_prefix(ws)
@@ -230,146 +262,191 @@ fn print_doctor_workflows_block(ws: &Path) {
         match doctor_validate_workflow_file(path) {
             Ok(()) => {
                 ok += 1;
-                println!("  OK  {rel}");
+                lines.push(format!("  OK  {rel}"));
             }
             Err(e) => {
                 fail += 1;
-                println!("  FAIL {rel}: {e}");
+                lines.push(format!("  FAIL {rel}: {e}"));
             }
         }
     }
-    println!("  合计: {ok} 通过, {fail} 失败（compile + DAG 校验）");
+    lines.push(format!(
+        "  合计: {ok} 通过, {fail} 失败（compile + DAG 校验）"
+    ));
+    lines
 }
 
-fn print_doctor_rust_toolchain_block() {
-    println!("【Rust 工具链】");
-    if let Some(s) = capture_trimmed("rustc", &["-V"]) {
-        println!("  rustc -V: {}", s);
-    } else {
-        println!("  rustc -V: 无法执行或失败");
-    }
-    if let Some(s) = capture_trimmed("cargo", &["-V"]) {
-        println!("  cargo -V: {}", s);
-    } else {
-        println!("  cargo -V: 无法执行或失败");
-    }
-    if let Some(s) = capture_trimmed("rustup", &["default"]) {
-        let line = s.lines().next().unwrap_or(s.as_str()).trim();
-        println!("  rustup default: {}", line);
-    } else {
-        println!("  rustup default: 不可用或未安装");
-    }
+/// Rust 工具链块正文。
+fn doctor_rust_toolchain_lines() -> Vec<String> {
+    let mut lines = Vec::new();
+    lines.push(match capture_trimmed("rustc", &["-V"]) {
+        Some(s) => format!("  rustc -V: {s}"),
+        None => "  rustc -V: 无法执行或失败".to_string(),
+    });
+    lines.push(match capture_trimmed("cargo", &["-V"]) {
+        Some(s) => format!("  cargo -V: {s}"),
+        None => "  cargo -V: 无法执行或失败".to_string(),
+    });
+    lines.push(match capture_trimmed("rustup", &["default"]) {
+        Some(s) => format!(
+            "  rustup default: {}",
+            s.lines().next().unwrap_or(s.as_str()).trim()
+        ),
+        None => "  rustup default: 不可用或未安装".to_string(),
+    });
+    lines
 }
 
 /// 提示 UI 托管边界：`serve` 永远纯 API，UI 由 Client 仓自行托管。
-fn print_doctor_frontend_block() {
-    println!("【Web UI（由 Client 仓托管）】");
-    println!("  官方 UI：同级 crabmate-client（cd ../crabmate-client && make frontend）");
-    println!("  serve：永远纯 API，不托管 SPA；Client 经 CORS（web_cors_allowed_origins）接入");
+fn doctor_frontend_lines() -> Vec<String> {
+    vec![
+        "  官方 UI：同级 crabmate-client（cd ../crabmate-client && make frontend）".to_string(),
+        "  serve：永远纯 API，不托管 SPA；Client 经 CORS（web_cors_allowed_origins）接入"
+            .to_string(),
+    ]
 }
 
-fn print_doctor_tty_approval_block(cfg: &AgentConfig) {
-    println!(
-        "【说明】模型侧自动排障请用工具 **diagnostic_summary**（与本命令互补）。\
-         **models** / **probe**：`llm_http_auth_mode=bearer` 时需有效 **API_KEY**；`none` 时可不设。部分网关不提供 OpenAI 兼容 GET /models。"
-    );
-    println!();
-    println!("【工具审批（Web SSE）】");
-    println!(
-        "  非白名单 **run_command** 与未匹配前缀的 **http_fetch** / **http_request**：仅 **Web** `/chat/stream`（`approval_session_id`）经 SSE 人工审批；运维 CLI 无同进程对话审批。"
-    );
-    println!(
-        "  官方对话请用 Client **crabmate-tui** / Web；或扩大 **allowed_commands** / 匹配 **http_fetch_allowed_prefixes**（仅可信环境）。同进程 **chat** / 终端审批已移除（D2.2）。"
-    );
+/// 说明块正文（`models` / `probe` 与 `diagnostic_summary` 的分工）。
+fn doctor_note_lines() -> Vec<String> {
+    vec![
+        "  模型侧自动排障请用工具 **diagnostic_summary**（与本命令互补）。 **models** / **probe**：`llm_http_auth_mode=bearer` 时需有效 **API_KEY**；`none` 时可不设。部分网关不提供 OpenAI 兼容 GET /models。"
+            .to_string(),
+    ]
+}
+
+/// 工具审批（Web SSE）块正文。
+fn doctor_tool_approval_lines(cfg: &AgentConfig) -> Vec<String> {
     let prefixes = &cfg.http_fetch.http_fetch_allowed_prefixes;
     let allow_any = crate::cm_tools::tools::http_fetch::prefixes_include_allow_any(prefixes);
-    println!(
-        "  http_fetch_allowed_prefixes: {} 条{}（未匹配时需 Web SSE 审批通道）",
-        prefixes.len(),
-        if allow_any {
-            "（含 `*`：任意 http/https 直接执行）"
-        } else {
-            ""
-        }
-    );
-    println!(
-        "  退出码与 JSON 行协议摘要：**docs/命令行契约.md**；SSE 流错误码：**docs/SSE协议.md**。"
-    );
+    vec![
+        "  非白名单 **run_command** 与未匹配前缀的 **http_fetch** / **http_request**：仅 **Web** `/chat/stream`（`approval_session_id`）经 SSE 人工审批；运维 CLI 无同进程对话审批。".to_string(),
+        "  官方对话请用 Client **crabmate-tui** / Web；或扩大 **allowed_commands** / 匹配 **http_fetch_allowed_prefixes**（仅可信环境）。同进程 **chat** / 终端审批已移除（D2.2）。".to_string(),
+        format!(
+            "  http_fetch_allowed_prefixes: {} 条{}（未匹配时需 Web SSE 审批通道）",
+            prefixes.len(),
+            if allow_any {
+                "（含 `*`：任意 http/https 直接执行）"
+            } else {
+                ""
+            }
+        ),
+        "  退出码与 JSON 行协议摘要：**docs/命令行契约.md**；SSE 流错误码：**docs/SSE协议.md**。".to_string(),
+    ]
 }
 
-/// 同步打印一页诊断（不要求 API_KEY）。
+/// 全部诊断块：`(id, 标题, 正文行)`，固定顺序。
+///
+/// `--verbose` 的人读打印与 `--json` 的 `blocks` 键**共用这一份**，两边的块与文案不会各自漂移
+/// （加块 / 改文案只改这里）。
+pub fn doctor_block_lines(
+    cfg: &AgentConfig,
+    ws: &Path,
+    trace: &LayerTrace,
+) -> Vec<(&'static str, &'static str, Vec<String>)> {
+    vec![
+        ("config", "配置摘要", doctor_config_lines(cfg)),
+        (
+            "serve_deployment",
+            "serve 单独部署（安全）",
+            doctor_serve_deployment_lines(cfg),
+        ),
+        (
+            "secrets",
+            "密钥状态",
+            vec![format!("  {}", api_key_line(cfg))],
+        ),
+        ("workspace", "工作区路径", doctor_workspace_lines(ws)),
+        (
+            "workflows",
+            "工作流作者层（.crabmate/workflows）",
+            doctor_workflows_lines(ws),
+        ),
+        (
+            "rust_toolchain",
+            "Rust 工具链",
+            doctor_rust_toolchain_lines(),
+        ),
+        (
+            "frontend",
+            "Web UI（由 Client 仓托管）",
+            doctor_frontend_lines(),
+        ),
+        ("user_data", "本机用户数据", doctor_user_data_lines()),
+        (
+            "context_gates",
+            "上下文双闸对照（#1342）",
+            doctor_context_gates_lines(cfg),
+        ),
+        (
+            "conversation_layout",
+            "会话布局覆盖率（B4/P4 门禁）",
+            doctor_conversation_layout_lines(cfg),
+        ),
+        (
+            "config_layers",
+            "配置层溯源（#1342）",
+            doctor_config_layer_lines(cfg, trace),
+        ),
+        ("note", "说明", doctor_note_lines()),
+        (
+            "tool_approval",
+            "工具审批（Web SSE）",
+            doctor_tool_approval_lines(cfg),
+        ),
+    ]
+}
+
+/// `--verbose`：打印**全量**诊断块（默认的精简视图见 `cli_doctor_report::print_doctor_brief`）。
 ///
 /// `trace` 为配置层溯源（#1342 P2），由调用方用
 /// `cm_cli::config_load::load_cli_agent_config_traced` 一并取回。
 pub fn print_doctor_report(cfg: &AgentConfig, workspace_cli: Option<&str>, trace: &LayerTrace) {
-    println!("CrabMate doctor（人读摘要；密钥与令牌永不打印）");
+    let ws = resolve_workspace_dir(cfg, workspace_cli);
+    println!("CrabMate doctor（全量；密钥与令牌永不打印）");
     println!("版本: {}", env!("CARGO_PKG_VERSION"));
     println!();
-    print_doctor_config_block(cfg);
-    println!();
-    print_doctor_serve_deployment_block(cfg);
-    println!();
-    println!("【密钥状态】");
-    println!("  {}", api_key_line(cfg));
-    println!();
-
-    let ws = resolve_workspace_dir(cfg, workspace_cli);
-    print_doctor_workspace_block(&ws);
-    println!();
-
-    print_doctor_workflows_block(&ws);
-    println!();
-
-    print_doctor_rust_toolchain_block();
-    println!();
-
-    print_doctor_frontend_block();
-    println!();
-
-    print_doctor_user_data_block();
-    println!();
-
-    print_doctor_context_gates_block(cfg);
-    println!();
-    print_doctor_conversation_layout_block(cfg);
-    println!();
-
-    print_doctor_config_layer_block(cfg, trace);
-    println!();
-
-    print_doctor_tty_approval_block(cfg);
+    let blocks = doctor_block_lines(cfg, &ws, trace);
+    let last = blocks.len().saturating_sub(1);
+    for (i, (_, title, lines)) in blocks.iter().enumerate() {
+        println!("【{title}】");
+        for line in lines {
+            println!("{line}");
+        }
+        if i != last {
+            println!();
+        }
+    }
 }
 
-fn print_doctor_user_data_block() {
+/// 本机用户数据块正文。
+fn doctor_user_data_lines() -> Vec<String> {
     use crate::user_data::{load_meta, secrets_status, user_data_root};
-    println!("【本机用户数据】");
     let root = user_data_root();
-    println!("  根目录: {}", root.display());
     let meta = load_meta();
+    let st = secrets_status();
+    let mut lines = vec![format!("  根目录: {}", root.display())];
     if meta.migrated_from.is_empty() {
-        println!(
+        lines.push(format!(
             "  meta: schema_version={}（尚未记录迁移来源）",
             meta.schema_version
-        );
+        ));
     } else {
-        println!(
+        lines.push(format!(
             "  meta: schema_version={} migrated_from={:?}",
             meta.schema_version, meta.migrated_from
-        );
+        ));
     }
-    let st = secrets_status();
-    println!(
+    lines.push(format!(
         "  system-keyring/web_api_bearer: {}",
         if st.web_api_bearer.set {
             "已设置（值已隐藏）"
         } else {
             "未设置"
         }
-    );
-    println!(
-        "  模型密钥：权威在 Client（请求体 client_llm.api_key）；服务端不再持有 client_llm/executor_llm/saved_model 钥匙串槽"
-    );
-    println!("  详见 docs/design/user_data_dir.md");
+    ));
+    lines.push("  模型密钥：权威在 Client（请求体 client_llm.api_key）；服务端不再持有 client_llm/executor_llm/saved_model 钥匙串槽".to_string());
+    lines.push("  详见 docs/design/user_data_dir.md".to_string());
+    lines
 }
 
 /// `crabmate models`：打印模型 id 列表。
@@ -443,19 +520,12 @@ pub async fn run_probe_cli(
     Ok(())
 }
 
-/// 上下文「双闸」对照（#1342）：只读打印 token 预算与条数闸的等效水位，并指出先到者。
+/// 上下文「双闸」对照（#1342）：token 预算与条数闸的等效水位，并指出先到者（**不含**标题）。
 ///
 /// 目的：让「为什么上下文才两三成就丢历史」不必读源码就能回答（#1339）。
 /// 假定 token/条 的取值与配置自检同源（`cm_config::context_gates`），不参与任何裁剪判定。
-fn print_doctor_context_gates_block(cfg: &AgentConfig) {
-    println!("【上下文双闸对照（#1342）】");
-    for line in doctor_context_gates_lines(cfg) {
-        println!("{line}");
-    }
-}
-
-/// 双闸对照块正文（**不含**标题）：拆出来是为了让测试直接断言两条线的数值与「先到者」，
-/// 不必抓 stdout（`cargo test` 默认吞掉 `println!`）。
+/// 返回行而不是直接打印：`--verbose` 与 `--json` 共用同一份数据，测试也不必抓 stdout
+/// （`cargo test` 默认吞掉 `println!`）。
 fn doctor_context_gates_lines(cfg: &AgentConfig) -> Vec<String> {
     let Some(alignment) = crate::cm_config::context_gates::context_gate_alignment(cfg) else {
         return vec![
@@ -501,18 +571,10 @@ fn doctor_context_gates_lines(cfg: &AgentConfig) -> Vec<String> {
     lines
 }
 
-/// 配置层溯源（#1342 P2）：关键键最终被哪一层改动，以及层序表本身。
+/// 配置层溯源（#1342 P2）：关键键最终被哪一层改动，以及层序表本身（**不含**标题）。
 ///
 /// 目的：回答「这个值到底谁定的」不必再读调用序列（#1340）。密钥类键只显示
 /// 「已设置/未设置」，永不打印明文。
-fn print_doctor_config_layer_block(cfg: &AgentConfig, trace: &LayerTrace) {
-    println!("【配置层溯源（#1342）】");
-    for line in doctor_config_layer_lines(cfg, trace) {
-        println!("{line}");
-    }
-}
-
-/// 溯源块正文（不含标题），测试直接断言内容而不抓 stdout。
 fn doctor_config_layer_lines(cfg: &AgentConfig, trace: &LayerTrace) -> Vec<String> {
     let layers: Vec<&str> = crate::config::layer_precedence::LAYERS
         .iter()
@@ -527,48 +589,54 @@ fn doctor_config_layer_lines(cfg: &AgentConfig, trace: &LayerTrace) -> Vec<Strin
 ///
 /// 用途是给「删 legacy 读路径」提供数据（Issue #1333 关闭条件 4）。阈值**不**在代码里硬编码：
 /// 数据出来后在 Issue 与 `docs/Turn布局设计.md` §16.5 回填，避免把一次拍板写死进程序。
-fn print_doctor_conversation_layout_block(cfg: &AgentConfig) {
-    println!("【会话布局覆盖率（B4/P4 门禁）】");
+/// 会话布局覆盖率块正文。
+fn doctor_conversation_layout_lines(cfg: &AgentConfig) -> Vec<String> {
     let raw = cfg
         .conversation_persistence
         .conversation_store_sqlite_path
         .trim();
     if raw.is_empty() {
-        println!("  conversation_store_sqlite_path 未配置（纯内存后端，无持久化行可统计）");
-        return;
+        return vec![
+            "  conversation_store_sqlite_path 未配置（纯内存后端，无持久化行可统计）".to_string(),
+        ];
     }
     let path = std::path::Path::new(raw);
     if !path.exists() {
-        println!("  会话库尚不存在: {}（首次落盘后才有数据）", path.display());
-        return;
+        return vec![format!(
+            "  会话库尚不存在: {}（首次落盘后才有数据）",
+            path.display()
+        )];
     }
+    let mut lines = Vec::new();
     match crate::conversation_store::layout_coverage(path) {
         Ok(cov) => {
-            if cov.total == 0 {
-                println!("  会话行 0（空库，占比无意义）");
+            lines.push(if cov.total == 0 {
+                "  会话行 0（空库，占比无意义）".to_string()
             } else {
-                println!(
+                format!(
                     "  会话行 {} / 无 layout 行 {}（{:.1}%）/ 损坏或 v1 {}",
                     cov.total,
                     cov.without_layout,
                     cov.legacy_ratio().unwrap_or(0.0) * 100.0,
                     cov.unusable_layout
-                );
-            }
-            if cov.unusable() == 0 {
-                println!("  [#1338 S3] 库内无不可用 layout 行：删读路径的数据侧前置满足");
+                )
+            });
+            lines.push(if cov.unusable() == 0 {
+                "  [#1338 S3] 库内无不可用 layout 行：删读路径的数据侧前置满足".to_string()
             } else {
-                println!(
+                format!(
                     "  [#1338 S3] 仍有 {} 行不可用：先跑 `crabmate backfill-layout`",
                     cov.unusable()
-                );
-            }
+                )
+            });
         }
-        Err(e) => println!("  [!] 无法读取会话库 {}: {e}", path.display()),
+        Err(e) => lines.push(format!("  [!] 无法读取会话库 {}: {e}", path.display())),
     }
-    println!(
+    lines.push(
         "  口径: layout_meta_json 为 NULL / 空白（缺失），或坏 JSON / layout_schema_version < 2（不可用）"
+            .to_string(),
     );
+    lines
 }
 
 #[cfg(test)]

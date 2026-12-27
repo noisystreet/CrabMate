@@ -67,6 +67,18 @@ impl ServeCmd {
     }
 }
 
+/// `doctor` 的选项：默认只给**结论 + 关键行**（≤ 15 行）。
+#[derive(Parser, Debug, Clone, Default)]
+pub struct DoctorCmd {
+    /// 输出机器可读 JSON（`schema` / `verdict` / `blocks`，键与 `--verbose` 的分块一一对应）
+    #[arg(long)]
+    pub json: bool,
+
+    /// 展开全量诊断块（默认只给结论 + 关键行）
+    #[arg(long)]
+    pub verbose: bool,
+}
+
 /// 批量测评
 #[derive(Parser, Debug, Clone)]
 pub struct BenchCmd {
@@ -446,7 +458,7 @@ pub enum Commands {
     Config,
     /// 一页本地诊断（Rust/npm/前端路径、白名单条数等；人读，脱敏；不要求 API_KEY）
     #[command(display_order = 2)]
-    Doctor,
+    Doctor(DoctorCmd),
     /// 设置/查询/清除 Web API Bearer（系统钥匙串；不要求 API_KEY）
     #[command(name = "web-bearer", display_order = 3)]
     WebBearer(WebBearerCmd),
@@ -498,7 +510,7 @@ impl Commands {
             Commands::Serve(_) => "serve",
             Commands::Bench(_) => "bench",
             Commands::Config => "config",
-            Commands::Doctor => "doctor",
+            Commands::Doctor(_) => "doctor",
             Commands::WebBearer(_) => "web-bearer",
             Commands::Models => "models",
             Commands::Probe => "probe",
