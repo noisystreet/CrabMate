@@ -35,6 +35,7 @@ mod user_config_xdg;
 mod validate;
 mod web_cors;
 mod workspace_roots;
+pub mod written_layers;
 /// XDG 配置/缓存根的**转发层**（实现在 `crate::cm_xdg`）。
 ///
 /// `pub(crate)` 而非私有：`cm_xdg` 的测试要借用这里的 `test_env_lock`——三处旧实现

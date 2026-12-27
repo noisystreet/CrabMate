@@ -69,7 +69,7 @@ async fn dispatch_offline(
         Commands::BackfillLayout(cmd) => offline::run_backfill_layout(&global, cmd),
         // 自己按需加载配置。
         Commands::Doctor(cmd) => diagnostics::run_doctor(&global, &cmd),
-        Commands::Config => diagnostics::run_dry_run(&global).await,
+        Commands::Config(cmd) => diagnostics::run_config(&global, &cmd),
         Commands::Models => diagnostics::run_models_or_probe(&global, false).await,
         Commands::Probe => diagnostics::run_models_or_probe(&global, true).await,
         Commands::SaveSession(cmd) => offline::run_save_session(&global, cmd),

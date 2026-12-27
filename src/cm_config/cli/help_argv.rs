@@ -234,7 +234,41 @@ mod help_argv_tests {
     #[test]
     fn parse_config_routes_to_config() {
         let p = parse_args_from_argv(vec!["crabmate".to_string(), "config".to_string()]).unwrap();
-        assert!(matches!(p.command, Commands::Config));
+        assert!(matches!(p.command, Commands::Config(_)));
+    }
+
+    /// #1640：`config` 的子命令可解析；**不带子命令**仍合法（原配置检查，向后兼容）。
+    #[test]
+    fn config_subcommands_parse() {
+        use crate::cm_config::cli::definitions::ConfigSubCmd;
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "config".to_string(),
+            "get".to_string(),
+            "max_tokens".to_string(),
+        ])
+        .unwrap();
+        assert!(
+            matches!(&p.command, Commands::Config(c) if matches!(c.sub.as_ref(), Some(ConfigSubCmd::Get(g)) if g.key == "max_tokens")),
+            "config get <key> 要解出键名"
+        );
+        let p = parse_args_from_argv(vec![
+            "crabmate".to_string(),
+            "config".to_string(),
+            "show".to_string(),
+            "--effective".to_string(),
+            "--json".to_string(),
+        ])
+        .unwrap();
+        assert!(
+            matches!(&p.command, Commands::Config(c) if matches!(c.sub.as_ref(), Some(ConfigSubCmd::Show(s)) if s.effective && s.json)),
+            "config show --effective --json 要解出两个开关"
+        );
+        let p = parse_args_from_argv(vec!["crabmate".to_string(), "config".to_string()]).unwrap();
+        assert!(
+            matches!(&p.command, Commands::Config(c) if c.sub.is_none()),
+            "裸 config 必须仍然可解析"
+        );
     }
 
     #[test]

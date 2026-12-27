@@ -5,6 +5,7 @@
 pub mod benchmark;
 pub use crate::cm_runtime::session_export;
 pub mod cli;
+pub mod cli_config_report;
 pub mod cli_doctor;
 pub mod cli_doctor_report;
 pub use crate::cm_runtime::cli_exit;

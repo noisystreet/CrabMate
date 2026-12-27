@@ -103,6 +103,23 @@ secrets only ever appear as "set / unset / configured (hidden)" — never the va
 Exit code is always 0 (`doctor` is diagnostics, not a gate): read `verdict.ok`.
 `--json` wins when combined with `--verbose`.
 
+## `crabmate config show --effective --json` (#1640)
+
+**Single-line** JSON (`stdout`), `schema` = **`crabmate.config.effective.v1`**:
+
+| Key | Meaning |
+|-----|---------|
+| `schema` | `crabmate.config.effective.v1`; bump when the shape changes |
+| `version` | This binary's version (`CARGO_PKG_VERSION`) |
+| `keys[]` | The 5 watched keys, fixed order: `llm_context_tokens` / `max_tokens` / `max_message_history` / `tool_registry_disabled_tools` / `web_api_bearer_token` |
+| `keys[].value` | Effective value (**redacted**: secrets are only "set (hidden)" / "unset"; `tool_registry_disabled_tools` reports a count only) |
+| `keys[].layer` | The layer that last changed it (`embedded` / `user_toml` / `env` / `user_data` / `cli`); `null` = nobody changed it |
+| `keys[].source` | Where that layer lives (file path / `CM_*` var / `llm_overrides.json` / CLI flag); `null` when `layer` is `null` |
+
+**Not promised**: the `source` **wording** — scripts read `layer` and the `keys[]` key set.
+Only these 5 watched keys are covered (`WatchedKey::ALL`); the effective value of *arbitrary* keys is not part of
+this contract (use `config get <key>` for the write side). `config get` is human-readable only (no JSON contract).
+
 ## `chat --output json` one JSON line per turn (historical; entry removed)
 
 > **Removed**: `crabmate chat --output json` is no longer available. Fields below describe the old stdout JSON line for migration only.

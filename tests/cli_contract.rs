@@ -237,7 +237,7 @@ fn fixture_parse_args_from_argv_contract() {
 
             assert_extra_cli(name, case, &p);
             assert_eq!(
-                matches!(&p.command, Commands::Config),
+                matches!(&p.command, Commands::Config(_)),
                 case["dry_run"].as_bool().unwrap(),
                 "{name} dry_run"
             );

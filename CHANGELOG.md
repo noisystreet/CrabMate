@@ -12,6 +12,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **配置可发现性：`crabmate config get <key>` / `config show --effective [--json]`（#1640）。**
+  `config get <key>`（TOML 平铺键名）按 **`LAYERS`** 顺序逐层读**原始载体**（内嵌 7 分片 → 用户 TOML
+  （**带实际文件路径**）→ `llm_overrides.json` / 钥匙串 → CLI flag），报「哪一层写过 / 写成什么 / 写在哪」+
+  最后写入的层；受监视的 5 个键另附**生效值**（与 `doctor` 的「配置层溯源」同源）。
+  未知键给最近似候选，用的是「未知配置键」报错**同一套**表（`known_keys::<T>()` + `nearest_known_key`
+  提成 `pub(crate)`）；**不新建键清单**，新增配置键自动可查。
+  `config show --effective --json` 是新机器契约（`schema`=`crabmate.config.effective.v1`），
+  **只承诺 `WatchedKey::ALL` 5 个键**；`config get` 给的是**写入值**，不是 `finalize()` 派生值（口径已写进
+  `docs/配置说明.md`）。**裸 `crabmate config` 保持原样**（一行「配置检查通过」）——`Commands::Config`
+  改成 `Config(ConfigCmd{sub: Option<…>})`，连带改 `help_argv` / `cli_contract` 的断言。
+  `LayerTrace` 顺带把 user TOML 的**实际加载路径**带出来（原先 `merge_user_config_layers` 丢掉了它）。
+  新文件：`src/cm_config/written_layers.rs`（写入侧）、`src/runtime/cli_config_report.rs`（渲染）、
+  `tests/config_provenance_cli.rs`（真进程 4 条）。文档：`docs/配置说明.md`、`docs/命令行与路由.md`、
+  `docs/en/CLI.md`、`docs/命令行契约.md`（+ en）、`docs/开发文档.md`、CHANGELOG。
+
 - **`crabmate doctor` 结论先行 + `--json`，`serve` 起完给下一步（#1639）。**
   默认视图**瘦身到 ≤ 15 行**、第一行就是结论（能跑 / 不能跑 + 阻塞 code），并给一行可复制的修复命令；
   `--verbose` 才是原来那 12 个全量块，`--json` 是**单行**机器可读（`schema`=`crabmate.doctor.v1`、

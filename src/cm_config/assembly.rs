@@ -25,6 +25,20 @@ const SANDBOX_DEFAULT_CONFIG: &str = include_str!("../../config/sandbox.toml");
 const PLANNING_DEFAULT_CONFIG: &str = include_str!("../../config/planning.toml");
 const MEMORY_DEFAULT_CONFIG: &str = include_str!("../../config/memory.toml");
 
+/// 内嵌 TOML 分片 `(文件名, 文本)`，顺序 = [`apply_embedded_config_shards`] 的应用顺序。
+///
+/// 给「写入侧溯源」查「内嵌层写过哪个键」（#1640）——与真正应用的常量**同一批**，不另抄一份。
+/// 工具分片（`tools.toml`）是 `[agent]` + `[tool_registry]` 的 bundle，解析照旧走 `toml::Value`。
+pub(crate) const EMBEDDED_SHARDS: &[(&str, &str)] = &[
+    ("default_config.toml", DEFAULT_CONFIG),
+    ("session.toml", SESSION_DEFAULT_CONFIG),
+    ("context_inject.toml", CONTEXT_INJECT_DEFAULT_CONFIG),
+    ("tools.toml", TOOLS_DEFAULT_CONFIG),
+    ("sandbox.toml", SANDBOX_DEFAULT_CONFIG),
+    ("planning.toml", PLANNING_DEFAULT_CONFIG),
+    ("memory.toml", MEMORY_DEFAULT_CONFIG),
+];
+
 fn apply_embedded_agent_shard(
     b: &mut ConfigBuilder,
     shard_label: &'static str,

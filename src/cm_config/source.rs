@@ -492,6 +492,41 @@ fn known_keys<T: Default + Serialize>() -> BTreeSet<String> {
     }
 }
 
+/// `config get` 的键空间 = **TOML 表里的键**（`[agent]` / `[tool_registry]` / 顶层 / 两个行类型）。
+///
+/// 与「未知配置键」报错**同一套表**（#1640）——不另建清单：新增配置键时 serde 表类型跟着长，
+/// 这里自动认得。返回该键所属的表名（人读提示用）。
+pub(crate) fn classify_known_toml_key(key: &str) -> Option<&'static str> {
+    let tables: [(&'static str, BTreeSet<String>); 5] = [
+        ("[agent]", known_keys::<AgentSection>()),
+        ("[tool_registry]", known_keys::<ToolRegistrySection>()),
+        ("顶层", known_keys::<ConfigFile>()),
+        ("[[agent_roles]]", known_keys::<AgentRoleRow>()),
+        (
+            "[[scheduled_agent_task]]",
+            known_keys::<ScheduledAgentTaskRow>(),
+        ),
+    ];
+    tables
+        .into_iter()
+        .find(|(_, known)| known.contains(key))
+        .map(|(table, _)| table)
+}
+
+/// 最近似已知键（跨全部表；用的就是报错路径那条 [`nearest_known_key`]，不做第二份）。
+pub(crate) fn suggest_known_toml_key(key: &str) -> Option<String> {
+    let mut known = known_keys::<AgentSection>();
+    for extra in [
+        known_keys::<ToolRegistrySection>(),
+        known_keys::<ConfigFile>(),
+        known_keys::<AgentRoleRow>(),
+        known_keys::<ScheduledAgentTaskRow>(),
+    ] {
+        known.extend(extra);
+    }
+    nearest_known_key(key, &known)
+}
+
 fn first_unknown<'a>(
     mut keys: impl Iterator<Item = &'a String>,
     known: &BTreeSet<String>,

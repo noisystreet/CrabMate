@@ -10,9 +10,12 @@ use super::user_config_xdg::{
 };
 
 /// 合并用户 TOML（步骤 8–9），返回 `system_prompt_file` 相对路径解析用的配置目录栈（先发现者在前，后加载在后）。
+///
+/// `loaded_files` 收**实际加载**的配置文件（按加载顺序，#1640：`crabmate config get` 要报「这一层的来源」）。
 pub(super) fn merge_user_config_layers(
     config_path: Option<&str>,
     b: &mut ConfigBuilder,
+    loaded_files: &mut Vec<PathBuf>,
 ) -> Result<Vec<PathBuf>, String> {
     // 无显式 `--config` 时：
     // 1) cwd 已有 `config.toml` / `.agent_demo.toml` → 合并二者（项目本地优先）
@@ -42,6 +45,7 @@ pub(super) fn merge_user_config_layers(
         effective_path,
         b,
         &mut system_prompt_search_bases,
+        loaded_files,
     )?;
     merge_agent_roles_sidecar(effective_path, b)?;
 
@@ -53,10 +57,11 @@ fn merge_from_primary_user_files(
     config_path: Option<&str>,
     b: &mut ConfigBuilder,
     system_prompt_search_bases: &mut Vec<PathBuf>,
+    loaded_files: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     for path in config_paths {
         if Path::new(path).exists() {
-            apply_one_existing_user_config(path, b, system_prompt_search_bases)?;
+            apply_one_existing_user_config(path, b, system_prompt_search_bases, loaded_files)?;
             if config_path.is_some() {
                 break;
             }
@@ -71,8 +76,10 @@ fn apply_one_existing_user_config(
     path: &str,
     b: &mut ConfigBuilder,
     system_prompt_search_bases: &mut Vec<PathBuf>,
+    loaded_files: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     system_prompt_search_bases.push(directory_containing_config_file(path));
+    loaded_files.push(PathBuf::from(path));
     let s =
         std::fs::read_to_string(path).map_err(|e| format!("无法读取配置文件 \"{path}\": {e}"))?;
     let (agent_opt, role_rows, tr_opt, sched_rows) = parse_config_file_roles(&s)
@@ -168,7 +175,8 @@ mod discovery_tests {
         std::env::set_current_dir(&cwd).unwrap();
 
         let mut b = ConfigBuilder::default();
-        let bases = merge_user_config_layers(None, &mut b).unwrap();
+        let mut loaded = Vec::new();
+        let bases = merge_user_config_layers(None, &mut b, &mut loaded).unwrap();
 
         let _ = std::env::set_current_dir(&prev);
         unsafe {
@@ -177,6 +185,11 @@ mod discovery_tests {
 
         assert_eq!(b.llm.model, "from-cwd");
         assert_eq!(bases, vec![cwd]);
+        assert_eq!(
+            loaded.len(),
+            1,
+            "user TOML 层要带出**实际加载**的文件（#1640 的来源）"
+        );
     }
 
     #[test]
@@ -198,7 +211,8 @@ mod discovery_tests {
         std::env::set_current_dir(&cwd).unwrap();
 
         let mut b = ConfigBuilder::default();
-        let bases = merge_user_config_layers(None, &mut b).unwrap();
+        let mut loaded = Vec::new();
+        let bases = merge_user_config_layers(None, &mut b, &mut loaded).unwrap();
 
         let _ = std::env::set_current_dir(&prev);
         unsafe {
