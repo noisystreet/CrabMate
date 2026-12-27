@@ -26,6 +26,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **CLI `--help` 信息架构（#1638）：`--web-ready-json` 变主名、`serve` 位置参数 `PORT` 删除（BREAKING）、子命令分层、doc 注释去掉 Markdown。**
+  - **BREAKING**：`crabmate serve 8080` 不再可用（位置参数 `PORT` 已删），改用 `--port 8080`（clap 报未知参数）。
+  - `--web-ready-json` 为主名，`--desktop-ready-json` 退为 `visible_alias`（**仍接受**、未删；老脚本不用改）。
+  - 子命令列表改为按「日常」（serve / config / doctor / web-bearer / models / probe / save-session）在前、
+    运维与开发在后排序（`display_order`），后 8 项的 about 带 `【运维与开发】` 前缀 —— clap 4 的子命令列表
+    只有一个标题（`subcommand_help_heading`），不能按子命令分组。
+  - 面向终端的 doc 注释去掉 `**` 与反引号；`man/*.1` 已重生成；`tests/fixtures/cli/parse_contract.json` 里
+    两条位置参数 `PORT` 用例随之删除（新增断言：位置参数被拒、旧旗标名仍作为别名解析）。
+
 - **用户数据加乐观锁：`revision` + `ETag`/`If-Match` + 409 `USER_DATA_CONFLICT`（#1621）。**
   `PUT /user-data/prefs` 与 `PUT /user-data/workspaces/current/sessions` 此前是**整表覆盖**、无版本 —— 多窗口 / 多进程
   各写一次时先到者的改动被静默丢掉（桌面多窗口即踩到）。现文件带 `revision: u64`（旧文件读成 0，每次成功写 +1）：

@@ -36,7 +36,7 @@ Help: `crabmate --help`, `crabmate help`,
 
 | Subcommand | Description |
 |------------|-------------|
-| `serve [PORT]` | HTTP API (always API-only, never hosts a SPA, port **8080**). With **`bearer`**, may **start without `API_KEY`**; set the **LLM** key in sidebar **Settings** (`client_llm`, authority on the Client) before chatting. When **`web_api_bearer_token`** / **`CM_WEB_API_BEARER_TOKEN`** is set, also save the **same** shared secret under **Settings → Web API shared secret** (not the LLM key). **Temporary skip**: `unset` the secret and bind **`127.0.0.1`**, or clear it and set **`CM_ALLOW_INSECURE_NO_AUTH_FOR_NON_LOOPBACK=true`** before **`0.0.0.0`** (see **`docs/en/CONFIGURATION.md`**). **Desktop Tauri** is a thin client: start **`serve`** yourself, then connect from the shell (see Client [`desktop-tauri/DEVELOPMENT.md`](https://github.com/noisystreet/crabmate-client/blob/main/desktop-tauri/DEVELOPMENT.md)). |
+| `serve` | HTTP API (always API-only, never hosts a SPA, port **8080**). With **`bearer`**, may **start without `API_KEY`**; set the **LLM** key in sidebar **Settings** (`client_llm`, authority on the Client) before chatting. When **`web_api_bearer_token`** / **`CM_WEB_API_BEARER_TOKEN`** is set, also save the **same** shared secret under **Settings → Web API shared secret** (not the LLM key). **Temporary skip**: `unset` the secret and bind **`127.0.0.1`**, or clear it and set **`CM_ALLOW_INSECURE_NO_AUTH_FOR_NON_LOOPBACK=true`** before **`0.0.0.0`** (see **`docs/en/CONFIGURATION.md`**). **Desktop Tauri** is a thin client: start **`serve`** yourself, then connect from the shell (see Client [`desktop-tauri/DEVELOPMENT.md`](https://github.com/noisystreet/crabmate-client/blob/main/desktop-tauri/DEVELOPMENT.md)). |
 | `bench` | Batch eval: `--benchmark`, `--batch`, etc. |
 | `config` | Config + **`API_KEY`** status self-check (takes no options). |
 | `doctor` | Local diagnostics (**no** `API_KEY`); includes the **two-gate context comparison** (token `trigger` vs message-count equivalent, which fires first, #1342) and **conversation-layout coverage** (legacy-row ratio). |
@@ -82,9 +82,9 @@ The only remaining argv normalization is the **`help` subcommand**: `crabmate he
 |--------|-------------|
 | `--config <path>` | Config file (prefer before subcommand) |
 | `--host <ADDR>` | With `serve` |
-| `--port 0` | With `serve`: OS-assigned free port; startup log and **`web_ready`** **`port`/`url`** use **`local_addr()`** after bind |
-| `--desktop-ready-json` | With `serve`: after listen succeeds, print one **`web_ready`** JSON line to **stdout** (`{"event":"web_ready","host":"…","port":…,"url":"http://…/","auth_enabled":…,"instance_id":…}`; **`instance_id`** comes from **`CM_INSTANCE_ID`** and is `null` when unset) for scripts/tools; the desktop shell **no longer** depends on it. **Deprecated name**; prefer alias **`--web-ready-json`** (same behavior) |
-| `--web-ready-json` | Alias of `--desktop-ready-json` |
+| `--port <PORT>` | With `serve`: listen port (default 8080). **The positional `PORT` was removed** (#1638); `--port 0` picks an OS-assigned free port, and the startup log / **`--web-ready-json`** **`port`/`url`** use **`local_addr()`** after bind |
+| `--web-ready-json` | With `serve`: after listen succeeds, print one **`web_ready`** JSON line to **stdout** (`{"event":"web_ready","host":"…","port":…,"url":"http://…/","auth_enabled":…,"instance_id":…}`; **`instance_id`** comes from **`CM_INSTANCE_ID`** and is `null` when unset) for scripts/tools; the desktop shell **no longer** depends on it |
+| `--desktop-ready-json` | **Legacy alias** of `--web-ready-json` (still accepted, deprecated; the primary name switched in #1638) |
 | `--yes` | With `serve`: skip the command allowlist (`allowed_commands` → `*`), so **`run_command` no longer checks the command name** and allows everything. Trusted/isolated (container or dedicated host) environments only; does **not** affect workspace-external path approval or argument safety checks |
 | `--workspace <path>` | Override initial workspace |
 | `--no-tools` | Disable tools |
@@ -128,9 +128,8 @@ python3 scripts/humaneval_score_benchmark_results.py --tasks tasks.jsonl --resul
 cargo run -- serve
 cargo run -- --config /path/to/my.toml serve
 RUST_LOG=debug cargo run -- --log /tmp/crabmate.log serve
-cargo run -- serve 3000
-cargo run -- serve --port 3000               # same as above
-cargo run -- --workspace /path/to/project serve 8080
+cargo run -- serve --port 3000
+cargo run -- --workspace /path/to/project serve --port 8080
 cargo run -- serve --host 0.0.0.0            # mind auth & safety
 cargo run -- serve --host 127.0.0.1 --port 0 --web-ready-json   # optional: print web_ready for scripts (legacy alias: --desktop-ready-json)
 cargo run -- --no-tools serve

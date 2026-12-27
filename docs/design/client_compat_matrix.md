@@ -40,5 +40,5 @@
 | 项 | 状态 |
 |----|------|
 | 主仓 `desktop-tauri` / `mobile-tauri` / `crabmate-connect` | **已移除**（Phase 4.1；权威仅在 `crabmate-client`） |
-| `serve --desktop-ready-json` | **保留别名** `--web-ready-json`；壳不依赖；脚本仍可用 |
+| `serve --desktop-ready-json` | **旧名别名**（仍可用、已弃用）；主名自 #1638 起是 **`--web-ready-json`**；壳不依赖 |
 | 本仓同进程 `crabmate chat|repl|tui` | **命令入口已移除**（D2.1）；请用 Client **`crabmate-tui`** + `serve`；实现硬删见 [`client_shell_split.md`](./client_shell_split.md) §2.5 **D2.2** |

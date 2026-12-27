@@ -84,36 +84,10 @@
     "save_session_format": null
   },
   {
-    "name": "serve_port_8080",
-    "argv": [
-      "crabmate",
-      "serve",
-      "8080"
-    ],
-    "extra_cli": "None",
-    "dry_run": false,
-    "serve_port": 8080,
-    "save_session_format": null
-  },
-  {
     "name": "serve_long_port_9090",
     "argv": [
       "crabmate",
       "serve",
-      "--port",
-      "9090"
-    ],
-    "extra_cli": "None",
-    "dry_run": false,
-    "serve_port": 9090,
-    "save_session_format": null
-  },
-  {
-    "name": "serve_flag_overrides_positional_port",
-    "argv": [
-      "crabmate",
-      "serve",
-      "8080",
       "--port",
       "9090"
     ],

@@ -97,8 +97,8 @@ mod help_argv_tests {
 
     #[test]
     fn explicit_subcommand_unchanged() {
-        let v = norm(&["crabmate", "serve", "3000"]);
-        assert_eq!(v, vec!["crabmate", "serve", "3000"]);
+        let v = norm(&["crabmate", "serve", "--port", "3000"]);
+        assert_eq!(v, vec!["crabmate", "serve", "--port", "3000"]);
     }
 
     #[test]
