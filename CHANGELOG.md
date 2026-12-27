@@ -23,8 +23,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `docs/配置说明.md`）。**裸 `crabmate config` 保持原样**（一行「配置检查通过」）——`Commands::Config`
   改成 `Config(ConfigCmd{sub: Option<…>})`，连带改 `help_argv` / `cli_contract` 的断言。
   `LayerTrace` 顺带把 user TOML 的**实际加载路径**带出来（原先 `merge_user_config_layers` 丢掉了它）。
+  env 层命中用**约定**（`CM_` + 键名大写）+ `fixtures/env_override_keys.txt`（`env_override_guard.py` 守着的
+  `CM_*` 键 golden）校验，命中时**点名变量名**；`env_overrides` 表驱动化留作 follow-up。
   新文件：`src/cm_config/written_layers.rs`（写入侧）、`src/runtime/cli_config_report.rs`（渲染）、
-  `tests/config_provenance_cli.rs`（真进程 4 条）。文档：`docs/配置说明.md`、`docs/命令行与路由.md`、
+  `tests/config_provenance_cli.rs`（真进程 5 条）。文档：`docs/配置说明.md`、`docs/命令行与路由.md`、
   `docs/en/CLI.md`、`docs/命令行契约.md`（+ en）、`docs/开发文档.md`、CHANGELOG。
 
 - **`crabmate doctor` 结论先行 + `--json`，`serve` 起完给下一步（#1639）。**
