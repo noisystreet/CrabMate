@@ -16,6 +16,7 @@ use crate::cm_api_contract::chat::{
     ChatJobStatusResponseBody, ChatRequestBodyWire, ChatResponseBody, ClientLlmBody,
     ConversationMessagesResponseBodyOpenApi, ExecutorLlmBody, StreamResumeBody,
 };
+use crate::cm_api_contract::conversation_title::{ConversationTitlePatch, ConversationTitleView};
 use crate::cm_api_contract::health::HealthReportView;
 use crate::cm_api_contract::permission::PermissionView;
 use crate::cm_api_contract::session_state::{ConversationStatePatch, ConversationStateView};
@@ -337,6 +338,8 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
     insert_adapted_schema::<PermissionView>(&mut map, "PermissionView");
     insert_adapted_schema::<ConversationStatePatch>(&mut map, "ConversationStatePatch");
     insert_adapted_schema::<ConversationStateView>(&mut map, "ConversationStateView");
+    insert_adapted_schema::<ConversationTitlePatch>(&mut map, "ConversationTitlePatch");
+    insert_adapted_schema::<ConversationTitleView>(&mut map, "ConversationTitleView");
     insert_adapted_schema::<HealthReportView>(&mut map, "HealthReportView");
     insert_adapted_schema::<WorkspaceResponse>(&mut map, "WorkspaceResponse");
     insert_adapted_schema::<WorkspaceSetBody>(&mut map, "WorkspaceSetBody");
@@ -523,6 +526,8 @@ mod tests {
         let body = ConversationMessagesResponseBody {
             conversation_id: "c".into(),
             revision: 1,
+            title: None,
+            title_source: crate::cm_api_contract::conversation_title::ConversationTitleSource::None,
             active_agent_role: None,
             active_session_mode: None,
             active_permission_level: None,

@@ -4,7 +4,7 @@
 //! （`AppState`），也有运维 CLI（`cli_run_serve`）。搬出 `web/` 之前，`cli_run_serve.rs`
 //! 直接写着 `web::ConversationBacking`，运维 CLI 反向依赖 Web 层；现在两边都只认本模块。
 //!
-//! **端口面**：[`SessionStore`] 是执行面实际消费的那 9 个方法，[`ConversationBacking`]
+//! **端口面**：[`SessionStore`] 是执行面实际消费的那 10 个方法，[`ConversationBacking`]
 //! （内存 / SQLite 两态枚举）是当前唯一实现。端口只收 owned 入参 + 已存在的公开 DTO
 //! （`ConversationRetention` / `SaveConversationOutcome` / `BranchTruncateOutcome` /
 //! `ArchiveRow` / [`ConversationTurnSeed`]），不新增语义。
@@ -37,11 +37,14 @@ pub struct ConversationTurnSeed {
     pub persisted_active_session_mode: Option<String>,
     /// 持久化的权限等级**意图**（chat/…/unrestricted）；`None` 表示未设置。
     pub persisted_active_permission_level: Option<String>,
+    /// 显式会话标题（`PATCH /conversation/{conversation_id}`）；`None` 表示从未写过，
+    /// 读侧回落「首条真实用户消息」派生（口径在 [`crate::cm_api_contract::conversation_title`]）。
+    pub persisted_title: Option<String>,
     /// 可选布局元数据；缺省时 GET 省略。会话级，不随消息分页切片。
     pub layout: Option<ConversationLayoutMeta>,
 }
 
-/// 会话存储端口：执行面只需要这 9 个能力（S1-b）。
+/// 会话存储端口：执行面只需要这 10 个能力（S1-b）。
 ///
 /// 入参一律 owned / `&str`，不借 `web` 的类型：运维 CLI、`save-session` 与未来的终端
 /// 可以直接用同一个端口，而不必把 Web 层拖进来。
@@ -97,6 +100,13 @@ pub trait SessionStore: Send + Sync {
         mode: Option<&str>,
         level: Option<&str>,
     ) -> Result<bool, String>;
+
+    /// 只改 `title` 列（`PATCH /conversation/{conversation_id}`）；`None` = 清除显式标题。
+    ///
+    /// 与 [`Self::set_active_state`] 同属窄列写：不碰消息、**不** bump `revision`
+    /// （否则进行中回合的 CAS 落盘会变成 `Conflict`）。
+    async fn set_title(&self, conversation_id: String, title: Option<&str>)
+    -> Result<bool, String>;
 
     /// 会话正文里仍引用的 `/uploads/<filename>`（清理附图时跳过）。
     async fn referenced_upload_filenames(&self) -> HashSet<String>;
@@ -190,6 +200,14 @@ mod tests {
             _role: Option<&str>,
             _mode: Option<&str>,
             _level: Option<&str>,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+
+        async fn set_title(
+            &self,
+            _conversation_id: String,
+            _title: Option<&str>,
         ) -> Result<bool, String> {
             Ok(false)
         }

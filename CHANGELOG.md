@@ -10,6 +10,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- **会话标题：`PATCH /conversation/{conversation_id}` + `GET /conversation/messages` 回带 `title`（#1657）。**
+  标题权威从 Client 侧栏挪到 serve 的会话记录（新增 `title` 列，`TEXT NOT NULL DEFAULT ''`，空串 = 从未写过显式标题）：
+  Client 侧栏行的 `title` 自此是**缓存**（绑定了 `server_conversation_id` 的行以服务端为准，未绑定或 404 才回落本地）。
+  **生效标题 = 显式优先，否则派生**自首条**真实**用户消息（判据取 `user_message_counts_for_branch_truncation`，
+  与 `POST /chat/branch` 同一份「真实用户发言」定义）；口径只有一份，在 `cm_api_contract/conversation_title.rs`，
+  `GET /conversation/messages` 与 `PATCH` 的响应都回 `title` + `title_source`（`explicit` / `derived` / `none`），
+  TUI 与 Web 从此读同一个字。请求体 `{title}` 三态：字符串写入（`trim` 后校验，空 / 纯空白 / 含换行或控制字符 /
+  超 200 **字符** → 400 `INVALID_CONVERSATION_TITLE`）、`null` 清除并回落派生、缺字段 400
+  `EMPTY_CONVERSATION_TITLE_PATCH`；会话不存在 404（不 upsert）；同名重复写幂等。
+  **与 `POST /conversation/state` 同属窄列写**：不碰消息、不 bump `revision`（改标题不会让进行中回合的落盘变成
+  `CONVERSATION_CONFLICT`），回合落盘也不会覆盖 `title`。不动 `SSE_PROTOCOL_VERSION`。
+  设计翻案记录见 `docs/design/conversation_management_api.md` §2.1；文档同步 `docs/命令行与路由.md`、
+  `docs/en/CLI.md`、`docs/开发文档.md`、`README.md`、`README.zh.md`、`docs/openapi.json`。
+  新文件：`src/cm_api_contract/conversation_title.rs`、`src/web/conversation_title/`（handler + HTTP 冒烟）、
+  `src/conversation_store/title_tests.rs`。
+
 ### Changed
 
 - **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**

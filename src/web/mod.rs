@@ -28,6 +28,7 @@ pub(crate) fn json_error_response(
         })),
     )
 }
+mod conversation_title;
 mod memory;
 mod permission;
 

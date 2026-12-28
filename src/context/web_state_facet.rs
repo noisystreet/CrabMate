@@ -192,6 +192,19 @@ impl AppStateConversationRuntime {
             .set_active_state(conversation_id, role, mode, level)
             .await
     }
+
+    /// 只改会话 `title` 列（`PATCH /conversation/{conversation_id}`）；`None` = 清除显式标题。
+    ///
+    /// 与 [`Self::set_conversation_active_state`] 同属窄列写：不碰消息、不 bump `revision`。
+    /// `Ok(false)` = 会话不存在；`Err` = 存储层失败。
+    pub(crate) async fn set_conversation_title(
+        &self,
+        conversation_id: String,
+        title: Option<&str>,
+    ) -> Result<bool, String> {
+        let backing = self.conversation_backing.read().await;
+        backing.set_title(conversation_id, title).await
+    }
 }
 
 /// 队列 worker 所需的 AppState **消费面**：会话落盘、审批表、`ProcessHandles`
@@ -277,6 +290,69 @@ mod tests {
             // 幂等：重复删除不 panic
             rt.delete_conversation_record("c1").await;
             rt.delete_conversation_record("never-existed").await;
+        }
+    }
+
+    /// 标题写入口的**双后端**不变量（内存 / SQLite 同语义）：写入后 `load_seed` 读得到、
+    /// **不** bump `revision`、`None` 清除后等价于「没写过」、会话不存在回 `false` 且不 upsert。
+    ///
+    /// 单测 `conversation_store::title_tests` 只覆盖 SQLite 的 SQL 层，HTTP 冒烟跑的是
+    /// `start_test_serve` 的**内存**后端——`ConversationBacking` 两个分派的接线靠这条补齐。
+    #[tokio::test]
+    async fn set_conversation_title_roundtrips_on_both_backends() {
+        for sqlite in [false, true] {
+            let rt = runtime(sqlite).await;
+            save(&rt, "c1").await;
+            let rev_before = rt
+                .load_conversation_seed("c1")
+                .await
+                .expect("seed")
+                .expected_revision;
+
+            assert!(
+                rt.set_conversation_title("c1".to_string(), Some("  发布排查 "))
+                    .await
+                    .expect("写入标题"),
+                "sqlite={sqlite}"
+            );
+            let seed = rt.load_conversation_seed("c1").await.expect("seed");
+            assert_eq!(
+                seed.persisted_title.as_deref(),
+                Some("发布排查"),
+                "sqlite={sqlite}"
+            );
+            assert_eq!(
+                seed.expected_revision, rev_before,
+                "改标题不得 bump revision：sqlite={sqlite}"
+            );
+
+            // `None` = 清除显式标题：内存存 `None`、SQLite 落空串，读回来都必须等价于「没写过」。
+            assert!(
+                rt.set_conversation_title("c1".to_string(), None)
+                    .await
+                    .expect("清除标题"),
+                "sqlite={sqlite}"
+            );
+            assert!(
+                rt.load_conversation_seed("c1")
+                    .await
+                    .expect("seed")
+                    .persisted_title
+                    .is_none(),
+                "sqlite={sqlite}"
+            );
+
+            // 不存在的会话：`Ok(false)`（调用方据此回 404），且不 upsert 出行来。
+            assert!(
+                !rt.set_conversation_title("never-existed".to_string(), Some("x"))
+                    .await
+                    .expect("空写"),
+                "sqlite={sqlite}"
+            );
+            assert!(
+                rt.load_conversation_seed("never-existed").await.is_none(),
+                "sqlite={sqlite}"
+            );
         }
     }
 

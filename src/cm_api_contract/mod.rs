@@ -10,6 +10,7 @@
 pub mod api;
 pub mod chat;
 pub mod chat_keys;
+pub mod conversation_title;
 pub mod error_codes;
 pub mod health;
 pub mod openapi;

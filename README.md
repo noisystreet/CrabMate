@@ -47,6 +47,8 @@ This repo is the **Server**: HTTP **`serve`** (always API-only — it never host
   Ask/Plan skip it. One extra LLM call per Act turn — [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md).
 - **Sessions**: **`serve`** persists conversations under **`<workspace>/.crabmate/conversations.db`** by default; retention, deletion,
   and export are configurable — [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md), [docs/en/CLI.md](docs/en/CLI.md).
+  A conversation's **title** is server-authoritative: **`PATCH /conversation/{conversation_id}`** sets it (or clears it
+  with `null`) and **`GET /conversation/messages`** returns the effective `title` + `title_source`, so TUI / Web read the same string.
 - **Client UI**: built and hosted by **[`crabmate-client`](https://github.com/noisystreet/crabmate-client)**; browser UIs connect over CORS. Sessions,
   workspace picker / project pool, editor and PR views, terminal-style chat stream, Ask/Plan/Act, and settings.
 - **Advanced (opt-in)**: staged planning, clarification UI, **`thinking_trace`**, long-term memory, living docs, **MCP**,

@@ -116,7 +116,7 @@ impl TurnEngine for FailingEngine {
     }
 }
 
-/// 外部存储：内存空实现。九个方法都返回「空」语义。
+/// 外部存储：内存空实现。各方法都返回「空」语义。
 struct EmptyStore;
 
 #[async_trait]
@@ -166,6 +166,14 @@ impl SessionStore for EmptyStore {
         _role: Option<&str>,
         _mode: Option<&str>,
         _level: Option<&str>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    async fn set_title(
+        &self,
+        _conversation_id: String,
+        _title: Option<&str>,
     ) -> Result<bool, String> {
         Ok(false)
     }
@@ -223,6 +231,7 @@ fn session_store_is_implementable_from_outside() {
         persisted_active_agent_role: None,
         persisted_active_session_mode: None,
         persisted_active_permission_level: None,
+        persisted_title: None,
         layout: None,
     };
     assert!(seed.messages.is_empty());

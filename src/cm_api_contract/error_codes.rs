@@ -40,6 +40,13 @@ pub const INVALID_SESSION_MODE: &str = "INVALID_SESSION_MODE";
 pub const INVALID_AGENT_ROLE: &str = "INVALID_AGENT_ROLE";
 /// `POST /conversation/state` 没给任何字段（空 patch）。
 pub const EMPTY_CONVERSATION_STATE_PATCH: &str = "EMPTY_CONVERSATION_STATE_PATCH";
+/// `PATCH /conversation/{conversation_id}` 的 `title` 非法：空 / 纯空白 / 含控制字符 / 超长。
+///
+/// 刻意不静默回落：空标题不是「清除」（那是 JSON `null` 的语义），把两者混起来会让
+/// 客户端拼错一个字段就悄悄抹掉用户的标题。
+pub const INVALID_CONVERSATION_TITLE: &str = "INVALID_CONVERSATION_TITLE";
+/// `PATCH /conversation/{conversation_id}` 没给 `title` 字段（空 patch）。
+pub const EMPTY_CONVERSATION_TITLE_PATCH: &str = "EMPTY_CONVERSATION_TITLE_PATCH";
 /// 会话存储写入失败（锁中毒 / SQLite 报错 / 阻塞任务崩溃）。
 ///
 /// 与 [`CONVERSATION_NOT_FOUND`] 分开：库故障不能伪装成「会话不存在」，
