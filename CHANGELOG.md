@@ -10,6 +10,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**
+  advisory 的补丁版本只有 `zbus >= 6.9.0`，而本仓这条链仍钉 zbus ^5（`keyring 4.2.0` →
+  `zbus-secret-service-keyring-store 1.0.0` → `secret-service 5.1.0`）：稳定版没有能升的版本
+  （换 zbus 6 要 `keyring 5.0.0-alpha` 或 store 2.0.0，而 `keyring 4.2.0` 要求 store `^1`）。
+  CI（`.github/workflows/dependency-security.yml`）改 `cargo audit --ignore RUSTSEC-2026-0724`，
+  `deny.toml` 的 `[advisories] ignore` 同步一条；移除条件与记账见 `docs/待办清单.md` P0。
+  官方 Client 仓对同一条 advisory 采用同一处理（那边由 tauri 插件链钉 zbus ^5）。
+
 ## [0.11.0] - 2026-12-27
 
 ### Added
