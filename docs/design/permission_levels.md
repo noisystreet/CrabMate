@@ -917,6 +917,13 @@ dst.permission.permission_level_max =
 
 同理，`POST /config/reload` 对 `permission_level_max` 只允许**降**（fail-safe），升需重启（MB-2）。
 
+**口径要写在能到达消费侧的地方**：官方 Client 钉的是 crates.io 的 `crabmate` + `protocol`，**不带** `docs/`。
+  所以「没有写路由」除了本文件与 `docs/命令行与路由.md`，还必须出现在
+  `cm_api_contract::permission::PermissionView` 的 `ceiling` / `ceiling_source` **字段 doc**
+  （编译进 crate、并经 JSON Schema 的 `description` 发出去），由
+  `ceiling_fields_doc_state_they_are_read_only` 钉住。此前只写了前两处，Client 侧于是把「不能改上限」
+  当成了缺口（crabmate-client #1661）。
+
 ### 16.4 一致性：`GET /tools` 与等级
 
 `GET /tools`（见 [`tool_management_api.md`](tool_management_api.md)）现在枚举三源全部工具。等级会改变可见性，若它仍列全部，

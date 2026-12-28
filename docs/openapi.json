@@ -1714,11 +1714,11 @@
             "description": "六轴投影，与 `self_config_info` 的 `permission` 小节同源（同一个 [`PermissionCapsView`]），\n避免两处漂移。"
           },
           "ceiling": {
-            "description": "服务端生效上限（启动期冻结；热重载只降不升）。",
+            "description": "服务端生效上限（启动期冻结；热重载只降不升）。\n\n**只读**：没有任何 HTTP 写路由——`POST /config/reload` 对上限**只允许降**（升需重启），\n而「给管理员开提权接口」在**按用户身份的鉴权**落地前不存在\n（设计 `permission_levels.md` §16.3「严禁：写 `ceiling` 的接口」：Web 鉴权是共享 Bearer，\n拦不住「先把上限抬到 `unrestricted` 再请求 L4」，那等于把分级归零）。\n因此客户端**不要**为它留「改上限」的入口；能选什么只看 [`Self::available`]，\n被哪一轴夹住看 [`Self::clamped_by`]。",
             "type": "string"
           },
           "ceiling_source": {
-            "description": "上限来源：`config` / `derived_loopback` / `derived_non_loopback`。",
+            "description": "上限来源：`config` / `derived_loopback` / `derived_non_loopback`。\n与 [`Self::ceiling`] 一样**只读**（同 §16.3）。",
             "type": "string"
           },
           "clamped_by": {
