@@ -45,6 +45,8 @@
   [docs/配置说明.md](docs/配置说明.md)。
 - **会话**：**`serve`** 默认在 **`<workspace>/.crabmate/conversations.db`** 持久化对话；保留策略、
   删除与导出可配置——见 [docs/配置说明.md](docs/配置说明.md)、[docs/命令行与路由.md](docs/命令行与路由.md)。
+  会话**标题**的权威在服务端：**`PATCH /conversation/{conversation_id}`** 设置（传 `null` 清除），
+  `GET /conversation/messages` 回带生效的 `title` 与 `title_source`，TUI 与 Web 读同一个字。
 - **Client UI**：由 **[`crabmate-client`](https://github.com/noisystreet/crabmate-client)** 构建并托管；浏览器 UI 经 CORS 接入。含会话、
   工作区/项目池、编辑器与 PR 视图、终端流聊天、Ask/Plan/Act、设置。
 - **进阶（按需开启）**：分阶段规划、澄清问卷、**`thinking_trace`**、长期记忆、活文档、**MCP**、

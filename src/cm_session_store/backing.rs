@@ -35,6 +35,8 @@ pub(crate) struct MemoryConversationEntry {
     active_session_mode: Option<String>,
     /// 当前会话权限等级**意图**；`None` 表示未显式设置（回落配置默认）。
     active_permission_level: Option<String>,
+    /// 显式会话标题；`None` 表示从未写过（读侧回落派生）。
+    title: Option<String>,
     /// B2：与 SQLite `layout_meta_json` 同语义，每次按当前 `messages` 派生写入。
     layout: Option<ConversationLayoutMeta>,
     revision: u64,
@@ -209,6 +211,7 @@ impl SessionStore for ConversationBacking {
                     persisted_active_agent_role: entry.active_agent_role.clone(),
                     persisted_active_session_mode: entry.active_session_mode.clone(),
                     persisted_active_permission_level: entry.active_permission_level.clone(),
+                    persisted_title: entry.title.clone(),
                     layout: entry.layout.clone(),
                 })
             }
@@ -253,6 +256,7 @@ impl SessionStore for ConversationBacking {
                     persisted_active_permission_level: nonempty_persisted_column(
                         row.active_permission_level,
                     ),
+                    persisted_title: nonempty_persisted_column(row.title),
                     layout: row.layout,
                 })
             }
@@ -347,6 +351,7 @@ impl SessionStore for ConversationBacking {
                             active_agent_role: role_owned,
                             active_session_mode: mode_owned,
                             active_permission_level: level_owned,
+                            title: None,
                             layout,
                             revision: 1,
                             updated_at: now,
@@ -502,6 +507,45 @@ impl SessionStore for ConversationBacking {
                             mode.as_deref(),
                             level.as_deref(),
                         )
+                    },
+                )
+                .await
+            }
+        }
+    }
+
+    /// 只改 `title` 列（`PATCH /conversation/{conversation_id}`）；`None` = 清除显式标题。
+    ///
+    /// `Ok(false)` = 会话不存在；`Err` = 存储层失败（锁中毒 / SQLite 报错 / 任务崩）。
+    async fn set_title(
+        &self,
+        conversation_id: String,
+        title: Option<&str>,
+    ) -> Result<bool, String> {
+        match self {
+            Self::Memory(map) => {
+                let mut guard = map.write().await;
+                match guard.get_mut(&conversation_id) {
+                    Some(entry) => {
+                        // 与 SQLite 侧的 `title` 列同语义：`None` / 空白都归一成「没写过」。
+                        entry.title = title
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        Ok(true)
+                    }
+                    None => Ok(false),
+                }
+            }
+            Self::Sqlite(conn) => {
+                let c = Arc::clone(conn);
+                let owned = title.map(str::to_string);
+                sqlite_conversation_store_op(
+                    c,
+                    conversation_id.clone(),
+                    "写入会话标题",
+                    move |g| {
+                        crate::conversation_store::set_title(g, &conversation_id, owned.as_deref())
                     },
                 )
                 .await

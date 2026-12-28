@@ -19,6 +19,8 @@ mod coverage_tests;
 mod layout_column;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod title_tests;
 
 // A3/A4 接线前，lib 构建下暂无调用方；保留原 `conversation_store::…` 路径。
 #[allow(unused_imports)]
@@ -85,7 +87,17 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     ensure_active_session_mode_column(conn)?;
     ensure_active_permission_level_column(conn)?;
     ensure_layout_meta_json_column(conn)?;
+    ensure_title_column(conn)?;
     Ok(())
+}
+
+/// 会话标题（`PATCH /conversation/{conversation_id}` 的显式值）。
+///
+/// 空串 = 从未写过显式标题，读回时回落「首条真实用户消息」派生
+/// （口径见 [`crate::cm_api_contract::conversation_title`]）。与 `active_*` 列同一约定，
+/// 便于 `ensure_text_column` 复用。
+fn ensure_title_column(conn: &Connection) -> Result<(), rusqlite::Error> {
+    ensure_text_column(conn, "title")
 }
 
 fn ensure_layout_meta_json_column(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -183,6 +195,8 @@ pub struct LoadedConversation {
     pub active_session_mode: String,
     /// 会话级权限等级意图；空串 = 未指定（调用方须回落配置默认）。
     pub active_permission_level: String,
+    /// 显式会话标题；空串 = 从未写过（调用方须回落「首条真实用户消息」派生）。
+    pub title: String,
     pub layout: Option<ConversationLayoutMeta>,
 }
 
@@ -193,6 +207,7 @@ struct ConversationFetchRow {
     active_role: String,
     active_mode: String,
     active_permission_level: String,
+    title: String,
     layout_meta_json: Option<String>,
 }
 
@@ -244,7 +259,7 @@ pub fn load(
     let row: Option<ConversationFetchRow> = conn
         .query_row(
             &format!(
-                "SELECT messages_json, revision, updated_at_unix, active_agent_role, active_session_mode, active_permission_level, layout_meta_json FROM {TABLE} WHERE id = ?1"
+                "SELECT messages_json, revision, updated_at_unix, active_agent_role, active_session_mode, active_permission_level, title, layout_meta_json FROM {TABLE} WHERE id = ?1"
             ),
             params![id],
             |r| {
@@ -255,7 +270,8 @@ pub fn load(
                     active_role: r.get(3)?,
                     active_mode: r.get(4)?,
                     active_permission_level: r.get(5)?,
-                    layout_meta_json: r.get(6)?,
+                    title: r.get(6)?,
+                    layout_meta_json: r.get(7)?,
                 })
             },
         )
@@ -301,6 +317,7 @@ fn load_row_after_fetch(
         active_agent_role: row.active_role,
         active_session_mode: row.active_mode,
         active_permission_level: row.active_permission_level,
+        title: row.title,
         layout: layout_meta_from_column(id, row.layout_meta_json.as_deref()),
     }))
 }
@@ -444,6 +461,32 @@ pub fn set_active_state(
     values.push(Value::Text(id.to_string()));
     let sql = format!("UPDATE {TABLE} SET {} WHERE id = ?", assigns.join(", "));
     let n = conn.execute(&sql, rusqlite::params_from_iter(values))?;
+    Ok(n > 0)
+}
+
+/// 只改 `title` 列（`PATCH /conversation/{conversation_id}`）。
+///
+/// 与 [`set_active_state`] 同属**窄列写**：**不**碰 `messages_json`、**不** bump `revision`、
+/// **不**动 `updated_at_unix`。理由一样——回合结束时拿「回合开始读到的 revision」做 CAS，
+/// 这里一 bump 就会把进行中的那轮落盘判成 `Conflict`：用户只是改了个标题，整轮对话却不落盘。
+/// `updated_at_unix` 也刻意不动（与 `set_active_state` 同口径）：这两个写入口都不延长会话寿命，
+/// `title` 与 `active_*` 同寿，随 TTL 一起淘汰（`docs/design/conversation_management_api.md` §2.1）。
+/// 反过来，回合落盘的 `UPDATE` 也没有 `title` 列，不会用旧快照把标题冲掉。
+///
+/// `title` 传 `None` = **清除**显式标题（落空串），读侧随回落派生；这个语义由契约层的
+/// `ConversationTitlePatch` 的三态给出（`null` 清除 / 缺字段 400），存储层只认最终值。
+///
+/// 返回 `false` 表示该会话不存在（调用方据此回 404）。
+pub fn set_title(
+    conn: &Connection,
+    id: &str,
+    title: Option<&str>,
+) -> Result<bool, rusqlite::Error> {
+    let value = title.map(str::trim).unwrap_or("");
+    let n = conn.execute(
+        &format!("UPDATE {TABLE} SET title = ?1 WHERE id = ?2"),
+        params![value, id],
+    )?;
     Ok(n > 0)
 }
 

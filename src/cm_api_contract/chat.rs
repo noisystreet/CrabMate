@@ -7,6 +7,7 @@ use crate::cm_api_contract::api::ApiError;
 use crate::cm_api_contract::chat_keys::{
     reject_unknown_async_chat_body_keys, reject_unknown_chat_body_keys,
 };
+use crate::cm_api_contract::conversation_title::ConversationTitleSource;
 
 fn schema_open_json_object(_gen: &mut SchemaGenerator) -> Schema {
     json_schema!({
@@ -207,6 +208,12 @@ pub struct ConversationLayoutMeta {
 pub struct ConversationMessagesResponseBodyOpenApi {
     pub conversation_id: String,
     pub revision: u64,
+    /// 生效会话标题（显式优先，否则从首条**真实**用户消息派生）；`title_source == "none"` 时省略，
+    /// 占位文案由客户端决定。口径与 `PATCH /conversation/{conversation_id}` 同一份。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// 标题来源：`explicit` / `derived` / `none`。
+    pub title_source: ConversationTitleSource,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_agent_role: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,6 +388,11 @@ pub struct ConversationMessagesQuery {
 pub struct ConversationMessagesResponseBody<M> {
     pub conversation_id: String,
     pub revision: u64,
+    /// 生效会话标题（显式优先，否则派生）；`None` = `title_source == None`，客户端自定占位。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// 标题来源：`explicit` / `derived` / `none`。
+    pub title_source: ConversationTitleSource,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_agent_role: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -557,6 +569,8 @@ mod p4_layout_contract_tests {
         let body = ConversationMessagesResponseBody {
             conversation_id: "c1".to_string(),
             revision: 1,
+            title: None,
+            title_source: ConversationTitleSource::None,
             active_agent_role: None,
             active_session_mode: None,
             active_permission_level: None,

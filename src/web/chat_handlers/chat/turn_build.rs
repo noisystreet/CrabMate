@@ -427,6 +427,8 @@ async fn build_new_conversation_turn(
         persisted_active_agent_role: None,
         persisted_active_session_mode: Some(mode.as_str().to_string()),
         persisted_active_permission_level: parts.permission_level.map(str::to_string),
+        // 新会话第一轮：还没写过显式标题（读侧回落首条真实用户消息派生）。
+        persisted_title: None,
         layout: None,
     })
 }

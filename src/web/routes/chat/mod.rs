@@ -16,6 +16,7 @@ use crate::web::chat_handlers::{
     conversation_delete_handler, conversation_messages_handler, delete_uploads_handler,
     get_upload_file_handler, upload_handler,
 };
+use crate::web::conversation_title::conversation_title_handler;
 
 /// 需要挂进程内限流层的两条回合入口（`/chat`、`/chat/stream`）。
 ///
@@ -40,7 +41,7 @@ pub(crate) fn router() -> Router<Arc<AppState>> {
         .route("/conversation/messages", get(conversation_messages_handler))
         .route(
             "/conversation/{conversation_id}",
-            delete(conversation_delete_handler),
+            delete(conversation_delete_handler).patch(conversation_title_handler),
         )
         .route("/upload", post(upload_handler))
         .route("/uploads/{filename}", get(get_upload_file_handler))

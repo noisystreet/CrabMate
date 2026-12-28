@@ -395,6 +395,52 @@ static CHAT_DECLS: &[RouteDecl] = &[
         override_kind: Override::None,
     },
     RouteDecl {
+        path: "/conversation/{conversation_id}",
+        method: HttpMethod::Patch,
+        tag: "chat",
+        summary: "设置 / 清除会话标题（元数据局部改）",
+        description: Some(
+            "会话**元数据**的空闲态写入口（当前只有 `title`）。请求体 `{title}` 三态：字符串 = 写显式标题（`trim` 后校验）；`null` = 清除显式标题、回落「首条真实用户消息」派生；缺字段 = **400** `EMPTY_CONVERSATION_TITLE_PATCH`（不猜意图；拼错的键也落这一条——不用 `deny_unknown_fields`，不让它在 axum 提取阶段变成 422）。与 `POST /conversation/state` 同属窄列写：**不**碰消息、**不** bump `revision`（改标题不会让进行中回合的落盘变成 `CONVERSATION_CONFLICT`），回合落盘也不会覆盖标题。会话不存在 **404**（不做 upsert）；库写失败 **500** `CONVERSATION_STORE_ERROR`。响应回带**生效**标题与 `title_source`（`explicit` / `derived` / `none`），与 `GET /conversation/messages` 同一口径。标题权威在服务端，Client 侧栏行的 `title` 自此是缓存。",
+        ),
+        protected: true,
+        params: &[ParamDecl {
+            name: "conversation_id",
+            location: ParamLocation::Path,
+            required: true,
+            description: Some(
+                "与 `/chat*` 的 `x-conversation-id` 同一命名空间；仅允许字母、数字、- _ . :，长度上限 128",
+            ),
+            schema: SchemaDecl::Str,
+        }],
+        request: Some(RequestBody {
+            required: true,
+            media: MediaDecl::JsonRef("ConversationTitlePatch"),
+        }),
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "写入后的生效标题与来源",
+                body: RespBody::Json(SchemaDecl::Ref("ConversationTitleView")),
+            },
+            RespDecl {
+                status: "400",
+                description: "参数错误：INVALID_CONVERSATION_ID / INVALID_CONVERSATION_TITLE / EMPTY_CONVERSATION_TITLE_PATCH",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "404",
+                description: "会话不存在或已过期（CONVERSATION_NOT_FOUND）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "500",
+                description: "会话存储写入失败（CONVERSATION_STORE_ERROR）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+        ],
+        override_kind: Override::None,
+    },
+    RouteDecl {
         path: "/conversation/state",
         method: HttpMethod::Post,
         tag: "chat",

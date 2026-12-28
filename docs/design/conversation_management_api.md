@@ -21,13 +21,15 @@
 | 隐式创建 / 续写 | `POST /chat`、`POST /chat/stream`、`POST /chat/async` 带 `conversation_id`；SSE 回 `x-conversation-id` | [`save_conversation_messages_if_revision`](../../src/web/app_state.rs#L333) |
 | 读取 | `GET /conversation/messages?conversation_id=…` | 路由 [routes/chat/mod.rs](../../src/web/routes/chat/mod.rs#L29)；查询契约 [cm_api_contract/chat.rs](../../src/cm_api_contract/chat.rs#L327) |
 | 分叉 / 截断 | `POST /chat/branch` | [app_state.rs](../../src/web/app_state.rs#L454-L467) |
+| 设置 / 清除标题 | `PATCH /conversation/{conversation_id}`（`{title}`；`null` = 清除，回落派生） | handler [web/conversation_title/](../../src/web/conversation_title/mod.rs)；口径 [cm_api_contract/conversation_title.rs](../../src/cm_api_contract/conversation_title.rs) |
 | 切换存储后端 | `POST /config/session/conversation-store` | [session_conversation_store.rs](../../src/web/chat_handlers/session_conversation_store.rs) |
 
 **存储与生命周期**
 
 - 表结构 `crabmate_conversations`：
-  `id` / `messages_json` / `revision` / `updated_at_unix` / `active_agent_role` / `active_session_mode` / `layout_meta_json` —— **无** `title`、
-  **无** workspace 维度、**无** `created_at`、**无**消息条数（[migrate](../../src/conversation_store.rs#L33-L49)）。
+  `id` / `messages_json` / `revision` / `updated_at_unix` / `active_agent_role` / `active_session_mode` /
+  `layout_meta_json` / `title`（`title` 由 #1657 增列，见 §2.1）—— **无** workspace 维度、**无** `created_at`、
+  **无**消息条数（[migrate](../../src/conversation_store.rs#L33-L49)）。
 - 保留策略是**编译期常量**：TTL 24h、最多 512 条（[conversation_store.rs](../../src/conversation_store.rs#L21-L23)），
   仅在**每次保存的尾部**顺带 prune（[L294](../../src/conversation_store.rs#L294)、[L421](../../src/conversation_store.rs#L421)）；
   内存后端同规则（[app_state.rs](../../src/web/app_state.rs#L25)、[L314-L331](../../src/web/app_state.rs#L314-L331)）。SQLite 路径**没有**后台清理任务。
@@ -55,8 +57,34 @@
 | **删除会话** | **应补（P0）** | 唯一删除策略是隐式 TTL/容量淘汰：无法立即删除敏感会话，也无法在 24h 不活跃后继续保留；底层能力已就绪，只差一层 HTTP |
 | **保留策略可配置** | **应补（P1）** | TTL 与条数上限是常量，运维不可调；且 SQLite 仅在 save 时 prune，空闲进程的过期行不会被清理 |
 | **列举会话** | **暂缓（P2，有前置）** | Client 侧栏已持有 title/pin/star/workspace 索引；服务端补列表要先做 schema 迁移并解决跨工作区可见性（§3.3） |
-| **重命名 / 设置标题** | **不采纳** | 标题权威在 Client（侧栏 `title`）；服务端无该列，加列即双写，必然不一致 |
+| **重命名 / 设置标题** | **已补（翻案，见 §2.1）** | 「标题权威在 Client」的前提随 TUI 拆仓失效；现为 `PATCH /conversation/{conversation_id}`，标题权威归 serve |
 | **会话级置顶 / 收藏** | **不采纳** | 同属 Client 侧栏语义（`pinned` / `starred`），服务端不重复存储 |
+
+### 2.1 翻案记录：标题权威归 serve（issue #1657）
+
+旧结论「不采纳，标题权威在 Client」的前提是「客户端侧栏索引覆盖所有交互面」。TUI
+（`crabmate-tui`）拆到 `crabmate-client` 之后这条前提不成立了：
+
+- TUI 没有本地侧栏索引，标题只能来自服务端会话记录；
+- 同一个 `conversation_id` 在两个端能看到两个不同的标题；
+- 「改一个标题」是读全表 → 改一行 → 写回全表（`PUT /user-data/workspaces/current/sessions`），
+  多窗口并发时后写的整表会盖掉先写的那次。
+
+定案（契约见 `docs/命令行与路由.md` 的 `PATCH /conversation/{conversation_id}`）：
+
+- **权威在 serve 的会话记录**：新增 `title` 列（`TEXT NOT NULL DEFAULT ''`，空串 = 从未写过显式标题）。
+  Client 侧栏行的 `title` 自此是**缓存**：绑定了 `server_conversation_id` 的行以服务端为准，
+  未绑定（或服务端 404）才回落本地值。
+- **生效标题 = 显式优先，否则派生**自首条**真实**用户消息（判据取
+  `user_message_counts_for_branch_truncation`，与 `POST /chat/branch` 同一份「真实用户发言」定义）。
+  口径只有一份（`cm_api_contract::conversation_title`）：`GET /conversation/messages` 与
+  `PATCH` 的响应都回 `title` + `title_source`（`explicit` / `derived` / `none`）。
+- **窄列写**（与 `POST /conversation/state` 同一条通路）：不碰消息、不 bump `revision`，改标题不会让
+  进行中回合的落盘变成 `CONVERSATION_CONFLICT`；反过来回合落盘也不覆盖 `title`。
+- **生命周期一致**：`title` 随会话行 TTL 淘汰一起消失，不另建标题表（否则会出现「有标题没消息」
+  的幽灵会话）；Client 侧栏的本地行仍可兜底缓存。
+- **仍不采纳**：置顶 / 收藏（纯侧栏排序语义，留在 Client）；标题变更的 SSE 推送（验收只要求
+  「刷新后看到」）；`GET /conversations` 列表（仍按 §3.3 的触发条件）。
 
 ---
 
@@ -102,8 +130,8 @@
 1. expand：新增可空 `workspace_root` 列 + 索引；
 2. 双写：save 时写入当前 `chat_workspace_root`；
 3. 历史行留 NULL，视为「未知作用域」，按 `workspace_root` 过滤时排除；
-4. 契约：`GET /conversations?workspace_root=…&limit&before_updated_at`，返回 `id` / `revision` / `updated_at_unix` / `active_agent_role` / 消息条数；
-  **不**由服务端派生 `title`。
+4. 契约：`GET /conversations?workspace_root=…&limit&before_updated_at`，返回 `id` / `revision` / `updated_at_unix` / `active_agent_role` / 消息条数，
+   外加 `title` + `title_source`——**复用** `resolve_conversation_title`（#1657 已把口径落到服务端），不要另写第二套派生。
 
 **触发条件**（满足其一再做）：出现不依赖官方 Client 的第二消费者；或出现「跨设备 / 跨浏览器会话列表」需求。当前 Client 侧栏索引已覆盖该场景。
 

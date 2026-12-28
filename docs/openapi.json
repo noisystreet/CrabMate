@@ -715,6 +715,19 @@
             ],
             "nullable": true
           },
+          "title": {
+            "description": "生效会话标题（显式优先，否则从首条**真实**用户消息派生）；`title_source == \"none\"` 时省略，\n占位文案由客户端决定。口径与 `PATCH /conversation/{conversation_id}` 同一份。",
+            "nullable": true,
+            "type": "string"
+          },
+          "title_source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationTitleSource"
+              }
+            ],
+            "description": "标题来源：`explicit` / `derived` / `none`。"
+          },
           "total_count": {
             "default": 0,
             "description": "过滤后（客户端可见）的消息总条数，不随本页窗口变化。",
@@ -733,6 +746,7 @@
         "required": [
           "conversation_id",
           "revision",
+          "title_source",
           "layout",
           "messages"
         ],
@@ -801,6 +815,71 @@
           "permission"
         ],
         "title": "ConversationStateView",
+        "type": "object"
+      },
+      "ConversationTitlePatch": {
+        "description": "`PATCH /conversation/{conversation_id}` 请求体。\n\n`title` 是**三态**：\n- `\"新标题\"` → 写显式标题（`trim` 后校验，见 [`normalize_explicit_conversation_title`]）；\n- `null` → 清除显式标题，回落到派生；\n- 缺字段 → 400 `EMPTY_CONVERSATION_TITLE_PATCH`（不猜意图）。\n\n**不**用 `deny_unknown_fields`（与 [`crate::cm_api_contract::session_state`] 的\n`ConversationStatePatch` 同取向）：键名拼错（`{\"name\": …}`）按「没给 `title`」处理、落本端点\n自己的 400 机器可读错误，而不是在 axum 的 `Json` 提取阶段变成 **422** + serde 原文——本端点\n的响应表只声明了 400/401/404/500，不该多长一种错误体。",
+        "properties": {
+          "title": {
+            "description": "三态见类型文档；schema 按可空字符串投影（`Option<Option<_>>` 的嵌套 null 在\nOpenAPI 里表达不出，靠这段说明补足）。",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "title": "ConversationTitlePatch",
+        "type": "object"
+      },
+      "ConversationTitleSource": {
+        "description": "标题从哪来。`none` 表示既没写过显式标题、也没有可派生的用户消息（空会话 / 只有注入条）。\n\n服务端**不**给「新会话」这类展示文案：占位字由客户端决定（i18n 在 UI 侧）。",
+        "oneOf": [
+          {
+            "description": "显式写过（`PATCH /conversation/{id}`），原样回显。",
+            "enum": [
+              "explicit"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "未写过：从首条**真实**用户消息派生（空白折叠 + 截到 [`CONVERSATION_TITLE_MAX_CHARS`]）。",
+            "enum": [
+              "derived"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "没有标题可给。",
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "ConversationTitleView": {
+        "description": "`PATCH /conversation/{conversation_id}` 响应：写入后**生效**的标题。\n\n回带整份生效视图（含 `title_source`），Client 不必再打一次\n`GET /conversation/messages` 才知道自己看到的是显式名还是派生名。",
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "title": {
+            "description": "生效标题；`None` = 没有可展示的字（`title_source == \"none\"`），由客户端决定占位。",
+            "nullable": true,
+            "type": "string"
+          },
+          "title_source": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationTitleSource"
+              }
+            ],
+            "description": "标题来源：`explicit` / `derived` / `none`。"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "title_source"
+        ],
+        "title": "ConversationTitleView",
         "type": "object"
       },
       "DeleteUploadsBody": {
@@ -4772,6 +4851,135 @@
           }
         ],
         "summary": "删除已持久化会话（幂等）",
+        "tags": [
+          "chat"
+        ]
+      },
+      "patch": {
+        "description": "会话**元数据**的空闲态写入口（当前只有 `title`）。请求体 `{title}` 三态：字符串 = 写显式标题（`trim` 后校验）；`null` = 清除显式标题、回落「首条真实用户消息」派生；缺字段 = **400** `EMPTY_CONVERSATION_TITLE_PATCH`（不猜意图；拼错的键也落这一条——不用 `deny_unknown_fields`，不让它在 axum 提取阶段变成 422）。与 `POST /conversation/state` 同属窄列写：**不**碰消息、**不** bump `revision`（改标题不会让进行中回合的落盘变成 `CONVERSATION_CONFLICT`），回合落盘也不会覆盖标题。会话不存在 **404**（不做 upsert）；库写失败 **500** `CONVERSATION_STORE_ERROR`。响应回带**生效**标题与 `title_source`（`explicit` / `derived` / `none`），与 `GET /conversation/messages` 同一口径。标题权威在服务端，Client 侧栏行的 `title` 自此是缓存。",
+        "operationId": "patchConversationByConversationId",
+        "parameters": [
+          {
+            "description": "与 `/chat*` 的 `x-conversation-id` 同一命名空间；仅允许字母、数字、- _ . :，长度上限 128",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationTitlePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationTitleView"
+                }
+              }
+            },
+            "description": "写入后的生效标题与来源",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数错误：INVALID_CONVERSATION_ID / INVALID_CONVERSATION_TITLE / EMPTY_CONVERSATION_TITLE_PATCH",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话不存在或已过期（CONVERSATION_NOT_FOUND）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "会话存储写入失败（CONVERSATION_STORE_ERROR）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "summary": "设置 / 清除会话标题（元数据局部改）",
         "tags": [
           "chat"
         ]

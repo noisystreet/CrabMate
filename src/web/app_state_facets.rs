@@ -229,6 +229,20 @@ impl WebChatAppFacet {
             .await
     }
 
+    /// 只改会话 `title` 列（`PATCH /conversation/{conversation_id}`）；`None` = 清除显式标题。
+    ///
+    /// `Ok(false)` = 会话不存在；`Err` = 存储层失败（见
+    /// [`AppStateConversationRuntime::set_conversation_title`]）。
+    pub(crate) async fn set_conversation_title(
+        &self,
+        conversation_id: String,
+        title: Option<&str>,
+    ) -> Result<bool, String> {
+        self.conversation
+            .set_conversation_title(conversation_id, title)
+            .await
+    }
+
     /// 读取会话归档原文（`GET /conversation/messages` 带 `include_archive=true`）。
     pub(crate) async fn load_conversation_archive_messages(
         &self,

@@ -368,9 +368,18 @@ pub(crate) async fn conversation_messages_handler(
             .into_iter()
             .filter_map(|artifact| serde_json::to_value(artifact).ok())
             .collect();
+    // 标题与 `PATCH /conversation/{id}` 同一口径（显式优先、否则派生首条真实用户消息）；
+    // TUI / Web / Desktop 都从这条响应拿同一份字，不必各自再算一遍「首条用户消息」。
+    let (title, title_source) =
+        crate::cm_api_contract::conversation_title::resolve_conversation_title(
+            seed.persisted_title.as_deref(),
+            &seed.messages,
+        );
     Ok(Json(ConversationMessagesHttpResponse {
         conversation_id: cid,
         revision,
+        title,
+        title_source,
         active_agent_role,
         active_session_mode,
         active_permission_level,
