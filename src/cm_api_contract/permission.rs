@@ -41,8 +41,16 @@ pub struct PermissionView {
     /// `level` 的来源：`config` / `persisted`。
     pub level_source: PermissionLevelSource,
     /// 服务端生效上限（启动期冻结；热重载只降不升）。
+    ///
+    /// **只读**：没有任何 HTTP 写路由——`POST /config/reload` 对上限**只允许降**（升需重启），
+    /// 而「给管理员开提权接口」在**按用户身份的鉴权**落地前不存在
+    /// （设计 `permission_levels.md` §16.3「严禁：写 `ceiling` 的接口」：Web 鉴权是共享 Bearer，
+    /// 拦不住「先把上限抬到 `unrestricted` 再请求 L4」，那等于把分级归零）。
+    /// 因此客户端**不要**为它留「改上限」的入口；能选什么只看 [`Self::available`]，
+    /// 被哪一轴夹住看 [`Self::clamped_by`]。
     pub ceiling: String,
     /// 上限来源：`config` / `derived_loopback` / `derived_non_loopback`。
+    /// 与 [`Self::ceiling`] 一样**只读**（同 §16.3）。
     pub ceiling_source: String,
     /// 选择器选项集：全部 `≤` 上限，并已扣除角色上限与会话模式钳制；自低到高。
     pub available: Vec<String>,
@@ -88,5 +96,48 @@ mod tests {
         // 空 `clamped_by` 仍要出现在响应里（客户端按数组判断，不能用缺键推断）。
         assert!(json["clamped_by"].is_array());
         assert_eq!(json["caps"]["approval"], "gate");
+    }
+
+    /// `ceiling` / `ceiling_source` 的**字段 doc** 是官方 Client 唯一能看到的那份
+    /// （它钉的是 crates.io 的 `crabmate` + `protocol`，**不带** `docs/`）：`docs/design/permission_levels.md`
+    /// §16.3 的「严禁写 `ceiling` 的接口」若只写在 design 文档里，Client 就会把「不能改上限」当成缺口
+    /// （crabmate-client #1661）。
+    ///
+    /// 钉在 **schema** 上而不是源码注释上：JSON Schema 的 description 才是随契约发出去的那一份
+    /// —— 与 `run_command_args_docs_cover_shell_semantics` 同一口径。
+    #[test]
+    fn ceiling_fields_doc_state_they_are_read_only() {
+        let schema = serde_json::to_value(schemars::schema_for!(PermissionView))
+            .expect("PermissionView schema 应可序列化");
+        let props = schema
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+            .expect("PermissionView schema 应有 properties");
+        let desc_of = |field: &str| {
+            props
+                .get(field)
+                .and_then(|v| v.get("description"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+        };
+
+        let ceiling_doc = desc_of("ceiling");
+        assert!(
+            ceiling_doc.contains("只读"),
+            "`ceiling` doc 未写明只读：{ceiling_doc}"
+        );
+        assert!(
+            ceiling_doc.contains("没有任何 HTTP 写路由"),
+            "`ceiling` doc 未写明没有写路由：{ceiling_doc}"
+        );
+        assert!(
+            ceiling_doc.contains("§16.3"),
+            "`ceiling` doc 未指向设计依据 §16.3：{ceiling_doc}"
+        );
+        assert!(
+            desc_of("ceiling_source").contains("只读"),
+            "`ceiling_source` doc 未写明只读：{}",
+            desc_of("ceiling_source")
+        );
     }
 }
