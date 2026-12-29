@@ -197,6 +197,21 @@ pub(super) struct IngestSseState<'a> {
     pub(super) thinking_trace_enabled: bool,
     /// SSE 末尾帧提取的 usage。
     pub(super) usage: &'a mut Option<crate::cm_types::Usage>,
+    /// 无法反序列化为 `StreamChunk` 的 data 帧计数（**兼容性观测面**）。
+    ///
+    /// **静默丢弃仍是行为**（不打断流：网关多给一个字段就整段失败更糟），但不该不可见：
+    /// 网关少一个必填字段（如收尾帧没有 `delta`）时，症状是「回答莫名少一段」而不是报错。
+    pub(super) dropped_chunks: &'a mut u32,
+}
+
+/// 取 SSE 行的 `data:` 载荷。**冒号后的单个空格是可选的**（SSE 规范如此）：有的网关发
+/// `data: {…}`，有的发 `data:{…}`。
+///
+/// 后者原先因 `strip_prefix("data: ")` 不匹配，被当成「非 data 行」**静默忽略**——连
+/// `dropped_chunks` 都进不去（那时还没走到解析）。非 data 行（`: keepalive` 注释、`event:`、
+/// 空行）返回 `None`，由调用方跳过。
+fn sse_data_payload(line: &str) -> Option<&str> {
+    line.strip_prefix("data:").map(str::trim)
 }
 
 async fn ingest_sse_residual_buffer_if_needed(
@@ -209,10 +224,9 @@ async fn ingest_sse_residual_buffer_if_needed(
     }
     let line = String::from_utf8_lossy(buf);
     let line = line.trim();
-    if !line.starts_with("data: ") {
+    let Some(payload) = sse_data_payload(line) else {
         return Ok(());
-    }
-    let payload = line.strip_prefix("data: ").unwrap_or("").trim();
+    };
     if payload == "[DONE]" {
         return Ok(());
     }
@@ -226,7 +240,7 @@ async fn ingest_openai_sse_trimmed_line(
     line: &str,
     state: IngestSseState<'_>,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    let Some(payload) = line.strip_prefix("data: ").map(str::trim) else {
+    let Some(payload) = sse_data_payload(line) else {
         return Ok(false);
     };
     if payload == "[DONE]" {
@@ -406,9 +420,19 @@ pub(super) async fn ingest_sse_data_payload(
         coop_cancel,
         thinking_trace_enabled,
         usage,
+        dropped_chunks,
     } = state;
     let Ok(chunk) = serde_json::from_slice::<crate::cm_types::StreamChunk>(payload.as_bytes())
     else {
+        *dropped_chunks += 1;
+        if *dropped_chunks == 1 {
+            // 只记首条：坏流可能整段都缺同一个字段，逐帧打日志会把日志冲垮。
+            log::warn!(
+                target: "crate::cm_llm",
+                "SSE data 帧无法解析为 StreamChunk（本条与后续同类只计数，不中断流）：preview={}",
+                crate::text_util::truncate_chars(payload, 120)
+            );
+        }
         return Ok(());
     };
     // 提取 choices（可能有）
@@ -466,6 +490,8 @@ pub(super) struct SseStreamAccum {
     pub(super) usage: Option<crate::cm_types::Usage>,
     /// 层 1：是否观察到正常的 `[DONE]`/收尾帧；为 `false` 且 `finish_reason` 为空说明流被切断。
     pub(super) stream_done: bool,
+    /// 无法反序列化的 data 帧条数（`> 0` 即「上游形状和我们不一致」，见 `IngestSseState`）。
+    pub(super) dropped_chunks: u32,
 }
 
 pub(super) struct ConsumeSseStreamOpts<'a> {
@@ -486,6 +512,7 @@ struct SseConsumeScratch {
     minimax_reasoning_snaps: Vec<String>,
     usage: Option<crate::cm_types::Usage>,
     stream_done: bool,
+    dropped_chunks: u32,
 }
 
 impl SseConsumeScratch {
@@ -502,6 +529,7 @@ impl SseConsumeScratch {
             minimax_reasoning_snaps: Vec::new(),
             usage: None,
             stream_done: false,
+            dropped_chunks: 0,
         }
     }
 
@@ -527,6 +555,7 @@ impl SseConsumeScratch {
             coop_cancel: cancel,
             thinking_trace_enabled,
             usage: &mut self.usage,
+            dropped_chunks: &mut self.dropped_chunks,
         }
     }
 
@@ -538,6 +567,7 @@ impl SseConsumeScratch {
             finish_reason: self.finish_reason,
             usage: self.usage,
             stream_done: self.stream_done,
+            dropped_chunks: self.dropped_chunks,
         }
     }
 }
@@ -622,6 +652,14 @@ where
 
     flush_sse_delta_buffer(host, &mut scratch.pending_sse_delta, opts.out, opts.cancel).await;
 
+    if scratch.dropped_chunks > 0 {
+        log::warn!(
+            target: "crate::cm_llm",
+            "本次流式响应丢弃了 {} 个无法解析的 data 帧（首条已在发生时记录；请检查上游形状是否变了）",
+            scratch.dropped_chunks
+        );
+    }
+
     Ok(scratch.into_accum())
 }
 
@@ -662,7 +700,7 @@ mod stream_done_tests {
     use crate::cm_types::{ChatRequest, Message};
 
     /// 最小宿主：测试仅关心 `stream_done` 置位，故除 `sse_out_send` 外均不产生副作用。
-    struct NoopHost;
+    pub(super) struct NoopHost;
 
     #[async_trait::async_trait]
     impl StreamChatHost for NoopHost {
@@ -773,3 +811,7 @@ mod stream_done_tests {
         assert!(acc.finish_reason.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "sse_parser_tests.rs"]
+mod sse_parser_tests;

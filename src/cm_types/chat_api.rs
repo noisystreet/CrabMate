@@ -127,6 +127,11 @@ pub struct StreamDelta {
 
 #[derive(Debug, Deserialize)]
 pub struct StreamToolCallDelta {
+    /// 流**内全局**下标（`merge_tool_call_deltas` 按它合并分片）。
+    ///
+    /// **故意不加 `#[serde(default)]`**：缺 `index` 时按 0 处理会把多个并行工具调用的
+    /// `arguments` 拼进同一个（参数 JSON 崩掉，还看不出来）。宁可整帧被丢弃并计入
+    /// `dropped_chunks` 让人看见。
     pub index: usize,
     pub id: Option<String>,
     #[serde(rename = "type")]
@@ -146,6 +151,11 @@ pub struct StreamChoice {
     #[serde(default)]
     #[allow(dead_code)]
     pub index: u32,
+    /// 部分网关的**收尾帧**只给 `finish_reason`、不带 `delta`；缺省按空 delta 处理。
+    ///
+    /// 没有这个 `default` 时，整帧会因反序列化失败被丢弃（静默）→ `finish_reason` 丢失 →
+    /// 流被误判成「被切断」。该计数见 `sse_parser` 的 `dropped_chunks` 与那条 warn。
+    #[serde(default)]
     pub delta: StreamDelta,
     pub finish_reason: Option<String>,
 }
