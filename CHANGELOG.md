@@ -64,6 +64,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `deny.toml` 的 `[advisories] ignore` 同步一条；移除条件与记账见 `docs/待办清单.md` P0。
   官方 Client 仓对同一条 advisory 采用同一处理（那边由 tauri 插件链钉 zbus ^5）。
 
+### Fixed
+
+- **`crabmate e2e` 报告的「期望输出匹配」判错了对象（工具回合里恒 ❌）。**
+  `expected_output_matched` 与 `final_output_preview` 取的是 `messages.last()`，而回合末尾会被追加
+  非 assistant 的簿记消息（`context_inject` 的 system 标记、短答纠偏注入的 user 提示），于是真机工具回合
+  跑出「成功 ✅ / 期望输出匹配 ❌ / 末条角色 system」——`success` 只看 `turn_result.is_ok()`，两者本不是
+  一回事。现取**最后一条带正文的 assistant 消息**（`e2e_scenario::final_assistant_text`），预览与匹配同源；
+  `last_role` 仍是字面末条，字段 doc 写明它不等于回复角色。新增 `src/e2e_scenario_tests.rs`
+  （该文件此前 0 个测试）。回归来源：GLM-5.4 真机工具回合。
+
 ## [0.11.0] - 2026-12-27
 
 ### Added

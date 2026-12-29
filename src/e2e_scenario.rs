@@ -153,9 +153,12 @@ pub struct TestRunMetrics {
     pub tool_names: Vec<String>,
     /// 总消息数。
     pub total_messages: usize,
-    /// 末条消息的角色。
+    /// 消息列表**字面最后一条**的角色（诊断用）。
+    ///
+    /// **不等于**最终回复的角色：回合末尾常追加非 assistant 的簿记消息（`context_inject`
+    /// 的 system 标记、短答纠偏注入的 user 提示）。最终回复见 `final_output_preview`。
     pub last_role: String,
-    /// 末条消息内容的前 300 字符（方便快速审查）。
+    /// **最终回复**（最后一条带正文的 assistant 消息）内容的前 300 字符（方便快速审查）。
     pub final_output_preview: String,
     /// 最终回复是否包含期望关键词。
     pub expected_output_matched: bool,
@@ -550,6 +553,21 @@ async fn run_single_agent_turn(
     Ok(())
 }
 
+/// 最后一条**带正文的 assistant** 消息（= 最终回复）。
+///
+/// 不能用 `messages.last()`：回合末尾会被追加非 assistant 的簿记消息（`context_inject` 的
+/// system 标记、短答纠偏注入的 user 提示）。工具回合里那条 system 标记曾让
+/// `expected_output_matched` 恒为 false，而 `success` 只看 `turn_result.is_ok()`，于是报告
+/// 出现「成功 ✅ / 期望输出匹配 ❌ / 末条角色 system」的自相矛盾。
+fn final_assistant_text(messages: &[Message]) -> Option<&str> {
+    messages
+        .iter()
+        .rev()
+        .filter(|m| m.role == "assistant")
+        .filter_map(|m| crate::message_content_as_str(&m.content))
+        .find(|t| !t.trim().is_empty())
+}
+
 /// 从 messages 中提取结构化指标。
 fn extract_metrics(
     scenario: &TestScenario,
@@ -607,22 +625,15 @@ fn extract_metrics(
         true
     };
 
-    // 最终回复预览
-    let final_output_preview = last
-        .and_then(|m| crate::message_content_as_str(&m.content))
-        .unwrap_or("")
-        .chars()
-        .take(300)
-        .collect::<String>();
+    // 最终回复（**不是** `messages.last()`：末尾可能是 `context_inject` 之类的簿记消息）
+    let final_text = final_assistant_text(messages).unwrap_or("");
+    let final_output_preview = final_text.chars().take(300).collect::<String>();
 
-    // 期望关键词匹配
+    // 期望关键词匹配（判在最终回复上，与预览同源）
     let expected_output_matched = if scenario.expected_output_contains.is_empty() {
         true
     } else {
-        let body = last
-            .and_then(|m| crate::message_content_as_str(&m.content))
-            .unwrap_or("")
-            .to_lowercase();
+        let body = final_text.to_lowercase();
         scenario
             .expected_output_contains
             .iter()
@@ -880,3 +891,7 @@ async fn judge_scenario(
         .unwrap_or("{}");
     parse_judge_json_content(content)
 }
+
+#[cfg(test)]
+#[path = "e2e_scenario_tests.rs"]
+mod tests;
