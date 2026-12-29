@@ -42,6 +42,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   记账：变更集仍是**进程内**的（serve 重启后没有可还原对象），hunk 级还原与持久化留 follow-up。
   文档：`docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/开发文档.md`、`README.md`(+zh)、`docs/openapi.json`。
 
+- **会话工作区变更集：落盘 + 按 hunk 还原（#1655 PR2）。**
+  - **持久化**：新增 `crabmate_changelist` 表（与会话共库 `conversation_store_sqlite_path`、同 TTL 淘汰），
+    `WorkspaceChangelistRegistry` 加 `ChangelistPersistence` 端口（`SqliteChangelistPersistence`）：每次
+    `record_mutation` / 还原都写穿，取某作用域时缺则**懒加载** ⇒ 重启 `serve` 后 `revision` 连续、仍可还原。
+    内存会话后端不落盘（行为同 PR1）。
+  - **hunk 级还原**：`GET /workspace/changelog` 的 `files[i]` 加 `hunk_count`（当前 diff 的 `@@` 段数，
+    与 markdown 的 diff 块同分组 `grouped_ops(3)`）；`POST /workspace/changelog/restore` 请求体加
+    **`hunks: [{path, indices}]`**（与 `paths` 二选一，同时给 400）；只支持 `modified` 文件（新建 / 删除 → 400）、
+    下标越界 → 400、同路径重复取并集；落盘的是**混合**文件、`current` 随之更新（`commit_restore`）、
+    响应在 **`hunks_restored`** 回报。冲突 / 过期 / 要么全做要么不做 与整文件同口径。
+  - 文档：`docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/开发文档.md`、`docs/openapi.json`（bless）。
+
 ### Changed
 
 - **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**

@@ -105,6 +105,8 @@ pub(crate) struct WebChatAppFacet {
     pub(crate) cfg: SharedAgentConfig,
     pub(crate) conversation: AppStateConversationRuntime,
     pub(crate) approval_sessions: Arc<tokio::sync::RwLock<HashMap<String, ApprovalSessionSlot>>>,
+    /// 会话变更集的注册表挂在这里（`POST /config/session/conversation-store` 换库时要跟着换落盘端口）。
+    pub(crate) process_handles: Arc<ProcessHandles>,
 }
 
 /// 回合入队面：`POST /chat`、`/chat/stream`、`/chat/async`（及 job status）。
@@ -299,9 +301,16 @@ impl WebChatAppFacet {
             };
             let mut w = self.conversation.conversation_backing.write().await;
             *w = new_backing;
+            // 变更集的落盘端口跟着会话库后端走（与 `serve` 启动时同一处推导）。
+            self.process_handles
+                .workspace_changelist_registry
+                .set_persistence(crate::cm_session_store::changelist_persistence_for(&w));
         } else {
             let mut w = self.conversation.conversation_backing.write().await;
             *w = ConversationBacking::memory_default();
+            self.process_handles
+                .workspace_changelist_registry
+                .set_persistence(None);
         }
         Ok(())
     }
@@ -427,6 +436,7 @@ impl FromRef<Arc<AppState>> for WebChatAppFacet {
             cfg: Arc::clone(&state.http.cfg),
             conversation: state.conversation.clone(),
             approval_sessions: Arc::clone(&state.aux.approval_sessions),
+            process_handles: Arc::clone(&state.aux.process_handles),
         }
     }
 }
