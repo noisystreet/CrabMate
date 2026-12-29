@@ -84,6 +84,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `last_role` 仍是字面末条，字段 doc 写明它不等于回复角色。新增 `src/e2e_scenario_tests.rs`
   （该文件此前 0 个测试）。回归来源：GLM-5.4 真机工具回合。
 
+- **SSE 帧「静默丢弃」不再无声；收尾帧缺 `delta` 不再丢 `finish_reason`。**
+  两处网关形状差异原先都是**一声不响**地丢整帧：① `StreamChunk` 反序列化失败直接 `return Ok(())`
+  （无日志无计数）；② `StreamChoice.delta` 是必填字段，网关的收尾帧若只给 `finish_reason` 不给
+  `delta`，该帧整帧被丢 → `finish_reason` 丢失 → 流被误判成「被切断」（`STREAM_TRUNCATED`）。
+  现：`delta` 加 `#[serde(default)]`；反序列化失败计入 `SseStreamAccum::dropped_chunks`，
+  首条打一条 warn（**不**中断流，也**不**透传原文，只给 120 字符 preview），消费结束时再打一条
+  汇总，`chat completions 流式响应拼装完成` 那条 debug 也带 `dropped_chunks=`。
+  `StreamToolCallDelta.index` **故意仍为必填**（按 0 兜底会把并行调用的 `arguments` 拼进同一个），
+  缺 `index` 就走上面的计数。另把 `data:` **冒号后的空格改为可选**（SSE 规范即如此）：`data:{…}`
+  原先被当成「非 data 行」静默忽略——连 `dropped_chunks` 都进不去（还没走到解析），现在与
+  `data: {…}` 等价；`event:` / `: keepalive` / 空行仍跳过。补 18 个用例：
+  `src/cm_llm/api/sse_parser_tests.rs`（TCP 拆包 / CRLF / `: keepalive` / 无换行残留行 / 坏帧计数 /
+  只带 `finish_reason` 的收尾帧 / 缺 `index` / `arguments` 为 object / 分片拼装 / usage-only 帧 /
+  `data:` 无空格 / 非 data 行跳过）与 `sse_turn_segment_emit.rs` 的 `merge_tool_call_deltas`
+  5 个（分片、交错并行、id/name 重复、下标空洞、**index 每帧复位会塌成一个调用**这一已知限制的 characterization）。
+
 ## [0.11.0] - 2026-12-27
 
 ### Added

@@ -302,13 +302,17 @@ async fn streaming_chat_response(
         acc.finish_reason.clone()
     };
     let usage = acc.usage;
+    // 兼容性观测：这一轮有多少 data 帧**没解析成功**（形状与 `StreamChunk` 不符，见 `sse_parser`）。
+    // 非 0 时循环里已打过一条 warn，这里再落进既有汇总行，便于按会话/模型回溯。
+    let dropped_chunks = acc.dropped_chunks;
     let msg = message_from_sse_accum(acc);
     debug!(
         target: "crabmate",
-        "chat completions 流式响应拼装完成 finish_reason={} content_len={} tool_calls={} assistant_preview={}",
+        "chat completions 流式响应拼装完成 finish_reason={} content_len={} tool_calls={} dropped_chunks={} assistant_preview={}",
         finish,
         message_content_byte_len_for_estimate(&msg.content),
         msg.tool_calls.as_ref().map(|t| t.len()).unwrap_or(0),
+        dropped_chunks,
         host.assistant_message_preview_for_log(&msg)
     );
     let terminal_end_reason = stream_end_reason_from_finish_and_message(&finish, &msg);

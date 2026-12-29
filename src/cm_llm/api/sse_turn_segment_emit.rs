@@ -159,3 +159,124 @@ pub(super) async fn ingest_sse_tool_calls_from_delta(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::merge_tool_call_deltas;
+    use crate::cm_types::{StreamFunctionDelta, StreamToolCallDelta};
+
+    /// 累积形状：`(id, type, name, arguments)`。
+    type Acc = Vec<(String, String, String, String)>;
+
+    fn delta(
+        index: usize,
+        id: Option<&str>,
+        name: Option<&str>,
+        args: Option<&str>,
+    ) -> StreamToolCallDelta {
+        StreamToolCallDelta {
+            index,
+            id: id.map(str::to_string),
+            typ: None,
+            function: Some(StreamFunctionDelta {
+                name: name.map(str::to_string),
+                arguments: args.map(str::to_string),
+            }),
+        }
+    }
+
+    fn merge(deltas: Vec<StreamToolCallDelta>) -> Acc {
+        let mut acc: Acc = Vec::new();
+        merge_tool_call_deltas(deltas, &mut acc);
+        acc
+    }
+
+    /// 一个工具调用分片到达：`id` / `name` 只在首帧，`arguments` 逐帧续接。
+    /// 空串首帧（部分网关会发 `""`）也不能把后续内容吃掉。
+    #[test]
+    fn fragmented_arguments_concatenate_into_one_call() {
+        let acc = merge(vec![
+            delta(0, Some("call_1"), Some("read_file"), Some("")),
+            delta(0, None, None, Some("{\"pa")),
+            delta(0, None, None, Some("th\":\"a.txt\"}")),
+        ]);
+        assert_eq!(acc.len(), 1);
+        assert_eq!(acc[0].0, "call_1");
+        assert_eq!(acc[0].1, "function", "缺 typ 时默认 function");
+        assert_eq!(acc[0].2, "read_file");
+        assert_eq!(acc[0].3, "{\"path\":\"a.txt\"}");
+    }
+
+    /// `name` / `id` 每帧都重复发（部分网关如此）——结果必须与只发一次相同。
+    #[test]
+    fn repeated_id_and_name_are_idempotent() {
+        let acc = merge(vec![
+            delta(0, Some("call_1"), Some("read_file"), Some("{")),
+            delta(0, Some("call_1"), Some("read_file"), Some("}")),
+        ]);
+        assert_eq!(acc.len(), 1);
+        assert_eq!(
+            (acc[0].0.as_str(), acc[0].2.as_str()),
+            ("call_1", "read_file")
+        );
+        assert_eq!(acc[0].3, "{}");
+    }
+
+    /// 并行多工具：下标各自独立，**交错到达**也不能串味。
+    #[test]
+    fn interleaved_parallel_tools_stay_separate() {
+        let acc = merge(vec![
+            delta(0, Some("call_a"), Some("read_file"), Some("{\"path\":")),
+            delta(
+                1,
+                Some("call_b"),
+                Some("run_command"),
+                Some("{\"command\":"),
+            ),
+            delta(0, None, None, Some("\"a\"}")),
+            delta(1, None, None, Some("\"ls\"}")),
+        ]);
+        assert_eq!(acc.len(), 2);
+        assert_eq!(acc[0].0, "call_a");
+        assert_eq!(acc[0].2, "read_file");
+        assert_eq!(acc[0].3, "{\"path\":\"a\"}");
+        assert_eq!(acc[1].0, "call_b");
+        assert_eq!(acc[1].2, "run_command");
+        assert_eq!(acc[1].3, "{\"command\":\"ls\"}");
+    }
+
+    /// 下标空洞（只来了 index 1）→ 用默认项补齐到该下标，不能 panic。
+    #[test]
+    fn sparse_index_pads_with_empty_slots() {
+        let acc = merge(vec![delta(1, Some("call_b"), Some("x"), Some("{}"))]);
+        assert_eq!(acc.len(), 2);
+        assert!(acc[0].0.is_empty(), "下标 0 是占位项");
+        assert_eq!(acc[1].0, "call_b");
+    }
+
+    /// **已知限制**（characterization）：下标被当作「流内全局下标」。
+    ///
+    /// 若某网关每帧把 `index` 从 0 重新数（串行发两个工具、每轮 index 都是 0），两个调用会被
+    /// 拼成**一个**（`id` 被后者覆盖、`arguments` 首尾相接成非法 JSON）。这里把「当前行为」
+    /// 钉住：将来若支持这种网关，必须先让这条测试红掉，再决定按 `id` 分段。
+    #[test]
+    fn index_restart_per_chunk_collapses_into_one_call_known_limitation() {
+        let acc = merge(vec![
+            delta(
+                0,
+                Some("call_a"),
+                Some("read_file"),
+                Some("{\"path\":\"a\"}"),
+            ),
+            delta(
+                0,
+                Some("call_b"),
+                Some("read_file"),
+                Some("{\"path\":\"b\"}"),
+            ),
+        ]);
+        assert_eq!(acc.len(), 1, "当前按 index 合并：两个调用塌成一个");
+        assert_eq!(acc[0].0, "call_b", "id 被后一帧覆盖");
+        assert_eq!(acc[0].3, "{\"path\":\"a\"}{\"path\":\"b\"}", "参数首尾相接");
+    }
+}
