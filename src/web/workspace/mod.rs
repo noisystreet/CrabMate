@@ -7,6 +7,9 @@ mod git_projection;
 #[cfg(test)]
 mod git_projection_tests;
 mod handlers;
+mod handlers_changelist_restore;
+#[cfg(test)]
+mod handlers_changelist_restore_http_tests;
 mod handlers_dir_archive;
 mod handlers_dir_archive_zip;
 mod handlers_dir_tests;
@@ -31,6 +34,7 @@ mod projects;
 
 pub use clone_stream::workspace_clone_stream_handler;
 pub use handlers::*;
+pub use handlers_changelist_restore::workspace_changelist_restore_handler;
 pub use handlers_dir_archive::workspace_dir_archive_handler;
 pub use handlers_file_delete::workspace_file_delete_handler;
 pub use handlers_file_download::workspace_file_download_handler;

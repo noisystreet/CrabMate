@@ -286,8 +286,71 @@ pub struct WorkspaceChangelogQuery {
 pub struct WorkspaceChangelogResponse {
     pub revision: u64,
     pub markdown: String,
+    /// **结构化**投影：逐路径 + 状态，顺序 = 首次触碰顺序（与 `markdown` 同源、同一次读取）。
+    ///
+    /// 这是让 Client 不必再解析 Markdown 的最小集；`diff` / 截断标志 / 规模上限仍归 #1656。
+    #[serde(default)]
+    pub files: Vec<WorkspaceChangelistFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// 变更集里的一个路径（`GET /workspace/changelog` 的 `files` 每项）。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+pub struct WorkspaceChangelistFile {
+    /// 工作区相对路径（与写工具参数同一个字符串）。
+    pub path: String,
+    pub status: WorkspaceChangelistFileStatus,
+}
+
+/// 相对「会话内首次触碰」基线的状态。`unchanged` = 净差异为零（含已还原回基线）。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceChangelistFileStatus {
+    /// 会话内新建（基线不存在）。
+    Added,
+    /// 相对基线有改动。
+    Modified,
+    /// 会话内删除（当前不存在）。
+    Deleted,
+    /// 与基线相同。
+    Unchanged,
+}
+
+/// `POST /workspace/changelog/restore` 请求体。
+///
+/// 语义是**把 `baseline` 写回磁盘**（不碰 git）：`baseline` 不存在的路径 → 删除该文件。
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceChangelogRestoreBody {
+    /// 会话语义与 `GET /workspace/changelog` 相同；缺省 = 默认作用域。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    /// 防过期：`GET /workspace/changelog` 回的那份 `revision`。对不上 → 409。
+    pub expected_revision: u64,
+    /// 只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+}
+
+/// `POST /workspace/changelog/restore` 响应（**200**）。
+///
+/// 三个列表互斥且覆盖本次选中的路径：`restored`（写回基线）/ `deleted`（基线不存在，删掉）/
+/// `skipped`（已经就是基线，幂等）。**冲突时整个请求 409、一个文件都不写**
+/// （`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceChangelogRestoreResponse {
+    /// 还原后的变更集 `revision`（有实际改动时 +1；什么都没做则原样）。
+    pub revision: u64,
+    #[serde(default)]
+    pub restored: Vec<String>,
+    #[serde(default)]
+    pub deleted: Vec<String>,
+    #[serde(default)]
+    pub skipped: Vec<String>,
+    /// 还原后工作区里仍 dirty、且**不在**变更集里的路径（best-effort：非 git 工作区省略）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residual: Option<Vec<String>>,
 }
 
 /// `GET /workspace/git` 查询参数：`refresh=true` 只跳过缓存读（仍回写缓存）。

@@ -28,6 +28,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   新文件：`src/cm_api_contract/conversation_title.rs`、`src/web/conversation_title/`（handler + HTTP 冒烟）、
   `src/conversation_store/title_tests.rs`。
 
+- **会话工作区变更集：允许还原到「会话内首次触碰」基线（#1655）。**
+  新增 `POST /workspace/changelog/restore`：把 `WorkspaceChangelist` 记的 `baseline` 写回磁盘（**不碰 git**，非 git 工作区同样可用）
+  —— `baseline` 不存在（会话内新建）→ 删除该文件；`current` 不存在（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。
+  **要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → 409 `RESTORE_CONFLICT`
+  （点名冲突路径）且一个文件都不写；`expected_revision` 对不上 → 409 `CHANGELIST_REVISION_MISMATCH`；`paths` 给了必须都在变更集里
+  （否则 400 `INVALID_RESTORE_PATHS`）。响应 `{revision, restored[], deleted[], skipped[], residual?}`（`revision` 有实际改动才 +1；
+  `residual` = 还原后仍 dirty 且**不在**变更集里的路径，best-effort，非 git 工作区省略该键）。
+  `GET /workspace/changelog` 同时加**结构化** `files`（`{path, status}`，`status` = `added` / `modified` / `deleted` / `unchanged`）
+  —— Client 不必再解析 Markdown；`diff` / 截断标志 / 规模上限归 #1656。
+  **只还原变更集里的路径**（`run_command` 等没走 `record_mutation` 的改动不在范围内）；权限与既有工作区写路由同档
+  （Bearer + 路径沙箱，**不**看 `permission_level`——那是 agent 回合的工具面）。
+  记账：变更集仍是**进程内**的（serve 重启后没有可还原对象），hunk 级还原与持久化留 follow-up。
+  文档：`docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/开发文档.md`、`README.md`(+zh)、`docs/openapi.json`。
+
 ### Changed
 
 - **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**

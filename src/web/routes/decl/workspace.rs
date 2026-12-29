@@ -638,9 +638,9 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         path: "/workspace/changelog",
         method: HttpMethod::Get,
         tag: "workspace",
-        summary: "本会话工作区变更集 Markdown",
+        summary: "本会话工作区变更集 Markdown + 结构化文件表",
         description: Some(
-            "返回本会话累计的工作区变更集 Markdown；`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+            "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged`，顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         ),
         protected: true,
         params: &[ParamDecl {
@@ -658,6 +658,44 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
             description: "变更集",
             body: RespBody::Json(SchemaDecl::Ref("WorkspaceChangelogResponse")),
         }],
+        override_kind: Override::None,
+    },
+    RouteDecl {
+        path: "/workspace/changelog/restore",
+        method: HttpMethod::Post,
+        tag: "workspace",
+        summary: "把会话变更集里的路径还原到「会话内首次触碰」基线",
+        description: Some(
+            "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。请求体 `{conversation_id?, expected_revision, paths?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`；`paths` 缺省 = 全部，给了必须都在变更集里（否则 **400** `INVALID_RESTORE_PATHS`）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
+        ),
+        protected: true,
+        params: &[],
+        request: Some(RequestBody {
+            required: true,
+            media: MediaDecl::JsonRef("WorkspaceChangelogRestoreBody"),
+        }),
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "还原结果（restored / deleted / skipped / revision / residual）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceChangelogRestoreResponse")),
+            },
+            RespDecl {
+                status: "400",
+                description: "参数错误：INVALID_CONVERSATION_ID / INVALID_RESTORE_PATHS / WORKSPACE_CHANGELIST_DISABLED / WORKSPACE_UNAVAILABLE",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "409",
+                description: "CHANGELIST_REVISION_MISMATCH（变更集已前进）或 RESTORE_CONFLICT（磁盘被改过，未做任何还原）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "500",
+                description: "落盘失败：RESTORE_WRITE_FAILED / RESTORE_DELETE_FAILED（已做的写入不回滚）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+        ],
         override_kind: Override::None,
     },
 ];

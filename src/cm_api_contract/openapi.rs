@@ -27,13 +27,13 @@ use crate::cm_api_contract::tool_jobs::{
 };
 use crate::cm_api_contract::web_ui::WebUiConfigResponse;
 use crate::cm_api_contract::workspace::{
-    WorkspaceChangelogResponse, WorkspaceDirCreateBody, WorkspaceDirCreateResponse,
-    WorkspaceDirDeleteResponse, WorkspaceFileDeleteResponse, WorkspaceFileMoveBody,
-    WorkspaceFileReadResponse, WorkspaceFileWriteBody, WorkspaceFileWriteResponse,
-    WorkspaceGitStatusResponse, WorkspacePickResponse, WorkspaceProfileResponse,
-    WorkspaceProjectPostBody, WorkspaceProjectPostResponse, WorkspaceProjectsListResponse,
-    WorkspaceResponse, WorkspaceSearchBody, WorkspaceSearchResponse, WorkspaceSetBody,
-    WorkspaceSetResponse,
+    WorkspaceChangelogResponse, WorkspaceChangelogRestoreBody, WorkspaceChangelogRestoreResponse,
+    WorkspaceDirCreateBody, WorkspaceDirCreateResponse, WorkspaceDirDeleteResponse,
+    WorkspaceFileDeleteResponse, WorkspaceFileMoveBody, WorkspaceFileReadResponse,
+    WorkspaceFileWriteBody, WorkspaceFileWriteResponse, WorkspaceGitStatusResponse,
+    WorkspacePickResponse, WorkspaceProfileResponse, WorkspaceProjectPostBody,
+    WorkspaceProjectPostResponse, WorkspaceProjectsListResponse, WorkspaceResponse,
+    WorkspaceSearchBody, WorkspaceSearchResponse, WorkspaceSetBody, WorkspaceSetResponse,
 };
 
 fn schema_value_raw<T: JsonSchema>() -> Value {
@@ -363,6 +363,14 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
     insert_adapted_schema::<WorkspaceDirDeleteResponse>(&mut map, "WorkspaceDirDeleteResponse");
     insert_adapted_schema::<WorkspaceFileMoveBody>(&mut map, "WorkspaceFileMoveBody");
     insert_adapted_schema::<WorkspaceChangelogResponse>(&mut map, "WorkspaceChangelogResponse");
+    insert_adapted_schema::<WorkspaceChangelogRestoreBody>(
+        &mut map,
+        "WorkspaceChangelogRestoreBody",
+    );
+    insert_adapted_schema::<WorkspaceChangelogRestoreResponse>(
+        &mut map,
+        "WorkspaceChangelogRestoreResponse",
+    );
     insert_adapted_schema::<WorkspaceGitStatusResponse>(&mut map, "WorkspaceGitStatusResponse");
     map
 }
