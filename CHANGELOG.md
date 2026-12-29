@@ -64,6 +64,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `deny.toml` 的 `[advisories] ignore` 同步一条；移除条件与记账见 `docs/待办清单.md` P0。
   官方 Client 仓对同一条 advisory 采用同一处理（那边由 tauri 插件链钉 zbus ^5）。
 
+- **「终答缺失」判据放宽到「非空」——撤掉 24 字符的绝对下限（#1669）。**
+  `outer_loop_has_visible_final_answer_since_last_user` / `outer_loop_assistant_lacks_visible_final_answer`
+  原先要求 assistant 正文（`trim` 后）≥ `OUTER_LOOP_MISSING_FINAL_ANSWER_MIN_CHARS`（24，常量已删）才算
+  「有可见终答」，于是用户明确要求极短回答时（「只回复那一行」）11 字符的终答被判「没有终答」，
+  连注两次【编排纠偏】、白烧 1–2 轮（真机：kimi-k3.2-flash / mimo-v2.6-pro 各 4 轮 → 放宽后 2 轮）。
+  纠偏文案同步去掉「或过短」（「…但助手终答为空。…」）。
+  **不影响早停**：停不停轮仍由第 ② 层 judge 定，本判据只决定「要不要再催一次」；带 `tool_calls`
+  的过程叙述依旧不算终答（#1414）。**已知代价**：非空但无信息量的答复（`好的` / `Done.`）从此放行。
+  新增两个用例（短非空正文算终答 / 纯空白不算）。
+
 ### Fixed
 
 - **`crabmate e2e` 报告的「期望输出匹配」判错了对象（工具回合里恒 ❌）。**

@@ -17,7 +17,7 @@ fn tool_turn_messages() -> Vec<Message> {
         msg("assistant", "GLM_TOOL_OK"),
         msg(
             "user",
-            "【编排纠偏】本轮工具已执行并产生结果，但助手终答为空或过短",
+            "【编排纠偏】本轮工具已执行并产生结果，但助手终答为空",
         ),
         msg("assistant", "已读取 hello.txt，文件内容为 GLM_TOOL_OK。"),
         msg(

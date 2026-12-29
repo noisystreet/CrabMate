@@ -27,9 +27,6 @@ use crate::cm_agent::completion_judge::{
 /// 最多注入次数，避免与外层迭代上限死磕。
 pub(crate) const OUTER_LOOP_MISSING_FINAL_ANSWER_FEEDBACK_MAX: u32 = 2;
 
-/// 低于该字符数（Unicode scalar）视为「无可见终答」。
-pub(crate) const OUTER_LOOP_MISSING_FINAL_ANSWER_MIN_CHARS: usize = 24;
-
 /// 截断纠偏最多注入次数，避免长输出反复触发与外层迭代上限死磕。
 pub(crate) const OUTER_LOOP_TRUNCATED_FEEDBACK_MAX: u32 = 2;
 
@@ -201,6 +198,11 @@ fn outer_loop_window_has_any_successful_tool(messages: &[Message]) -> bool {
 /// 这条算成终答，早停门照样会在用户拿到结论之前放行）。不看 `tool_calls` 的写法见
 /// [`outer_loop_assistant_lacks_visible_final_answer`]——那是 stop-turn 分支的反向语义，
 /// 两者不可互换。
+///
+/// 判据是**非空**（`trim` 之后）。#1669 撤掉了原先「≥ 24 字符」的绝对下限：用户明确要求
+/// 极短回答时（「只回复那一行」），11 字符的终答会被判「没有终答」并连注两次纠偏、白烧
+/// 1–2 轮（真机：kimi-k3.2-flash / mimo-v2.6-pro 各 4 轮）。停不停轮由第 ② 层 judge 定，
+/// 本判据只决定**要不要再催一次**，故放宽不会放松早停门。
 pub(crate) fn outer_loop_has_visible_final_answer_since_last_user(messages: &[Message]) -> bool {
     let Some(user_idx) = last_real_user_message_index(messages, false) else {
         return false;
@@ -208,23 +210,23 @@ pub(crate) fn outer_loop_has_visible_final_answer_since_last_user(messages: &[Me
     messages[user_idx.saturating_add(1)..].iter().any(|m| {
         m.role == "assistant"
             && m.tool_calls.as_ref().is_none_or(|c| c.is_empty())
-            && message_content_as_str(&m.content).is_some_and(|s| {
-                s.trim().chars().count() >= OUTER_LOOP_MISSING_FINAL_ANSWER_MIN_CHARS
-            })
+            && message_content_as_str(&m.content).is_some_and(|s| !s.trim().is_empty())
     })
 }
 
+/// [`outer_loop_has_visible_final_answer_since_last_user`] 的**单条**版本（stop-turn 分支用）：
+/// 非空正文即算有终答（#1669 之后不看字符数）。
 pub(crate) fn outer_loop_assistant_lacks_visible_final_answer(msg: &Message) -> bool {
     if msg.tool_calls.as_ref().is_some_and(|c| !c.is_empty()) {
         return false;
     }
     let text = message_content_as_str(&msg.content).unwrap_or("").trim();
-    text.chars().count() < OUTER_LOOP_MISSING_FINAL_ANSWER_MIN_CHARS
+    text.is_empty()
 }
 
 pub(crate) fn outer_loop_missing_final_answer_feedback_body() -> String {
     format!(
-        "{prefix}本轮工具已执行并产生结果，但助手终答为空或过短。请基于**当前对话与工具输出**，用自然语言向用户给出完整终答：\
+        "{prefix}本轮工具已执行并产生结果，但助手终答为空。请基于**当前对话与工具输出**，用自然语言向用户给出完整终答：\
          说明已完成什么、关键结果/路径/命令输出摘要，以及若仍有未完成项请明确列出。**禁止**再发起无必要的 tool_calls。",
         prefix = OUTER_LOOP_ORCHESTRATION_FEEDBACK_PREFIX
     )
@@ -367,6 +369,37 @@ mod tests {
             !outer_loop_has_visible_final_answer_since_last_user(&messages),
             "夹带 tool_calls 的叙述不得当作可见终答"
         );
+    }
+
+    /// #1669：**非空**就算可见终答——用户明确要短答（「只回复那一行」）时，11 字符的终答
+    /// 不该被判「没有终答」并连注纠偏。原先「≥ 24 字符」的绝对下限已撤。
+    #[test]
+    fn short_non_empty_body_counts_as_visible_final_answer() {
+        let messages = vec![
+            msg("user", "只回复文件里那一行的内容"),
+            msg("assistant", "GLM_TOOL_OK"),
+        ];
+        assert!(outer_loop_has_visible_final_answer_since_last_user(
+            &messages
+        ));
+        assert!(!outer_loop_assistant_lacks_visible_final_answer(
+            &messages[1]
+        ));
+    }
+
+    /// 空白正文仍不算终答（#1414 的原案不受本次放宽影响）。
+    #[test]
+    fn whitespace_only_body_is_not_a_visible_final_answer() {
+        let messages = vec![
+            msg("user", "分析这个 issue 怎么修"),
+            msg("assistant", "  \n\t "),
+        ];
+        assert!(!outer_loop_has_visible_final_answer_since_last_user(
+            &messages
+        ));
+        assert!(outer_loop_assistant_lacks_visible_final_answer(
+            &messages[1]
+        ));
     }
 
     /// 第 ② 层输入只含「任务原文 + 结构化证据」，**不得含 assistant 自述**。
