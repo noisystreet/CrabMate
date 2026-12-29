@@ -145,17 +145,9 @@ pub fn prune(ctx: &Ctx, dry_run: bool, force: bool) -> Result<Vec<PruneItem>, Ct
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cm_ctl::paths::CtlPaths;
-    use crate::cm_ctl::port_pool::PortPool;
     use crate::cm_ctl::record::InstanceState;
-    use std::path::Path;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     #[test]
     fn ls_on_empty_state_dir_returns_empty() {

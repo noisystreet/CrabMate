@@ -40,7 +40,9 @@ fn plugins_dir(working_dir: &Path) -> PathBuf {
 
 const DYNAMIC_TOOLS_DIR: &str = "plugins";
 
-fn truncate_chars(s: &str, max_chars: usize) -> String {
+/// 截断并追加**固定提示** `…（已截断）`（工具输出专用；与 `crate::text_util` 的三份
+/// 契约都不同：那三份只补 `…`，且额度口径各异，故不做合并）。
+fn truncate_with_notice(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         return s.to_string();
     }
@@ -315,11 +317,11 @@ pub fn run_dynamic_tool(
             return format!("错误：动态工具执行失败：{}", e);
         }
     };
-    let stdout = truncate_chars(
+    let stdout = truncate_with_notice(
         &String::from_utf8_lossy(&output.stdout),
         command_max_output_len,
     );
-    let stderr = truncate_chars(
+    let stderr = truncate_with_notice(
         &String::from_utf8_lossy(&output.stderr),
         command_max_output_len,
     );

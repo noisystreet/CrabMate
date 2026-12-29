@@ -5,12 +5,7 @@
 
 use crate::test_serve::start_test_serve;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 /// 先造一个已落库会话，再对它切档（`POST /conversation/state` 要求会话已存在）。
 ///

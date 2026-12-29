@@ -3,12 +3,7 @@
 use crate::cm_config::ChatRateLimitKey;
 use crate::test_serve::start_test_serve_with_config;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 fn rate_limited_config() -> crate::config::AgentConfig {
     let mut cfg = crate::config::load_config(None).expect("默认配置加载失败");

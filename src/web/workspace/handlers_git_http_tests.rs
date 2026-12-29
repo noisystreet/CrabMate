@@ -7,12 +7,7 @@ use std::path::Path;
 
 use crate::test_serve::start_test_serve_with_config;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 fn cfg_default() -> crate::config::AgentConfig {
     crate::config::load_config(None).expect("embed default")

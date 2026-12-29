@@ -6,6 +6,8 @@
 
 use super::*;
 
+use crate::text_util::truncate_chars_within;
+
 /// 注入摘要：有界、只含指针、只列**最新**证据。
 #[test]
 fn task_brief_is_bounded_and_carries_no_output_text() {
@@ -339,12 +341,12 @@ fn scope_cannot_escape_tasks_dir() {
 #[test]
 fn goal_truncation_is_unicode_safe() {
     let s = "äöü中文🙂abcdef";
-    let t = truncate_chars(s, 5);
+    let t = truncate_chars_within(s, 5);
     assert_eq!(t.chars().count(), 5, "{t}");
     assert!(t.ends_with('…'), "{t}");
     // 未超上限时原样返回，不加省略号。
-    assert_eq!(truncate_chars("abc", 5), "abc");
-    assert_eq!(truncate_chars("abc", 0), "");
+    assert_eq!(truncate_chars_within("abc", 5), "abc");
+    assert_eq!(truncate_chars_within("abc", 0), "");
 }
 
 #[test]

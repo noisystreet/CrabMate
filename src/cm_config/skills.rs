@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cm_config::skills_frontmatter::parse_skill_frontmatter;
 use crate::cm_config::types::SkillsConfigSection;
+use crate::text_util::truncate_chars_within;
 
 #[derive(Debug, Clone)]
 pub struct SkillDoc {
@@ -95,7 +96,7 @@ pub fn skill_ui_description(doc: &SkillDoc) -> String {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return truncate_chars(d, MAX);
+        return truncate_chars_within(d, MAX);
     }
     let body = strip_yaml_frontmatter(&doc.content);
     for line in body.lines() {
@@ -107,7 +108,7 @@ pub fn skill_ui_description(doc: &SkillDoc) -> String {
         if t.is_empty() {
             continue;
         }
-        return truncate_chars(t, MAX);
+        return truncate_chars_within(t, MAX);
     }
     String::new()
 }
@@ -139,16 +140,6 @@ fn strip_yaml_frontmatter(content: &str) -> &str {
         offset = after;
     }
     content
-}
-
-fn truncate_chars(s: &str, max: usize) -> String {
-    let count = s.chars().count();
-    if count <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 fn resolve_skills_dir(base_dir: &Path, skills_dir: &str) -> Result<PathBuf, String> {
@@ -538,7 +529,7 @@ fn render_skills_appendix_with_title(docs: &[SkillDoc], max_chars: usize, title:
     if body.chars().count() <= max_chars {
         return body;
     }
-    let mut truncated = crate::cm_config::text_util::truncate_str_to_max_chars(&body, max_chars);
+    let mut truncated = crate::text_util::truncate_chars(&body, max_chars);
     truncated.push_str(
         "\n\n[提示] 技能内容已按 skills_max_chars 截断。后续不得假定未出现在本 system 中的技能条文。",
     );
@@ -579,7 +570,7 @@ fn render_skills_index_appendix(docs: &[SkillDoc], max_chars: usize) -> String {
     if body.chars().count() <= max_chars {
         return body;
     }
-    let mut truncated = crate::cm_config::text_util::truncate_str_to_max_chars(&body, max_chars);
+    let mut truncated = crate::text_util::truncate_chars(&body, max_chars);
     truncated.push_str(
         "\n\n[提示] 技能索引已按 skills_max_chars 截断。后续不得假定未出现在本 system 中的技能条目。",
     );

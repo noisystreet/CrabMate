@@ -30,6 +30,7 @@ use crate::llm::{
     ChatCompletionsBackend, CompleteChatRetryingParams, LlmRetryingTransportOpts,
     complete_chat_retrying, no_tools_chat_request,
 };
+use crate::text_util::truncate_chars_with_ellipsis;
 
 /// 判定器的 system 提示。
 ///
@@ -101,16 +102,6 @@ impl<'a> LlmCompletionJudge<'a> {
     }
 }
 
-/// 按 Unicode scalar 截断。
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if max_chars == 0 || s.chars().count() <= max_chars {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max_chars).collect();
-    out.push('…');
-    out
-}
-
 /// 把一条证据渲染成一行（单行，避免把 prompt 撑成多段）。
 fn render_evidence(e: &JudgedEvidence) -> String {
     let exit = e
@@ -125,7 +116,7 @@ fn render_evidence(e: &JudgedEvidence) -> String {
         e.tool,
         e.ok,
         exit,
-        truncate_chars(&e.detail, MAX_DETAIL_CHARS)
+        truncate_chars_with_ellipsis(&e.detail, MAX_DETAIL_CHARS)
     )
 }
 
@@ -133,7 +124,10 @@ fn render_evidence(e: &JudgedEvidence) -> String {
 fn render_user_body(input: &CompletionJudgeInput) -> String {
     let mut out = String::new();
     out.push_str("### 用户任务\n");
-    out.push_str(&truncate_chars(input.task.trim(), MAX_TASK_CHARS));
+    out.push_str(&truncate_chars_with_ellipsis(
+        input.task.trim(),
+        MAX_TASK_CHARS,
+    ));
     out.push_str("\n\n### 工具执行证据\n");
     if input.evidence.is_empty() {
         out.push_str("（无证据）\n");

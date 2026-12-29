@@ -254,17 +254,10 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::cm_ctl::paths::CtlPaths;
-    use crate::cm_ctl::port_pool::PortPool;
 
     use crate::test_fixtures::tempdir;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     fn decl_path(dir: &Path) -> PathBuf {
         dir.join("config").join(instances::FILE_NAME)

@@ -36,6 +36,8 @@ pub(crate) mod run;
 pub(crate) mod signal;
 pub(crate) mod spawn;
 pub(crate) mod supervise;
+#[cfg(test)]
+pub(crate) mod testing;
 pub(crate) mod toml_unknown;
 pub(crate) mod workspace_bind;
 

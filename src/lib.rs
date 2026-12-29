@@ -157,7 +157,8 @@ pub mod agent;
 // 转发只会让内部桶看起来比实际更中心（S4-P1a，见 #1300），故按本体直连。
 // 不属任何桶的两个顶层模块（§1.4 修正点 2 / 4）：`process_handles` 是进程级句柄集合，
 // 被 tool_host / CLI / run_agent_turn 同时持有，塞进任一个桶都会制造反向依赖；
-// `text_util` 只有 22 行，凑进 obs 只是假结构。S4-P2-0 起两者已是**本地顶层模块**
+// `text_util` 是零依赖的「短字符串截断」单一真源（三份契约见其模块头），
+// 凑进 obs 只是假结构。S4-P2-0 起两者已是**本地顶层模块**
 // （`src/process_handles.rs` / `src/text_util.rs`），不再是 `cm_internal` 的转发。
 #[cfg(feature = "server")]
 mod process_handles;
@@ -239,6 +240,11 @@ mod runtime;
 #[cfg(feature = "web")]
 #[doc(hidden)]
 pub mod test_serve;
+/// 测试专用共享夹具（`#[cfg(test)]`）。模块头写了「什么该放进来」。
+#[cfg(feature = "server")]
+#[cfg(feature = "web")]
+#[cfg(test)]
+mod test_support;
 #[cfg(feature = "server")]
 mod turn_error;
 #[cfg(feature = "server")]

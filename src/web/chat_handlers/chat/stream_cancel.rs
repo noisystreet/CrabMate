@@ -141,12 +141,7 @@ mod tests {
         );
     }
 
-    fn loopback_http_client() -> reqwest::Client {
-        reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .expect("reqwest client")
-    }
+    use crate::test_support::loopback_http_client;
 
     #[tokio::test]
     async fn http_cancel_unknown_job_is_gone() {

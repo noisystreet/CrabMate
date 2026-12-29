@@ -6,12 +6,7 @@
 
 use crate::test_serve::start_test_serve_with_config;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 /// 最小可识别为 Rust 单包的临时工作区（`Cargo.toml` + `src/lib.rs`）。
 fn temp_cargo_workspace() -> tempfile::TempDir {

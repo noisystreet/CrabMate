@@ -270,7 +270,7 @@ fn render_resource(id: &str, rel: &str, content: &str, max_chars: usize) -> Stri
     if out.chars().count() <= max_chars {
         return out;
     }
-    let mut truncated = crate::cm_config::text_util::truncate_str_to_max_chars(&out, max_chars);
+    let mut truncated = crate::text_util::truncate_chars(&out, max_chars);
     truncated.push_str(
         "\n\n[提示] 资源内容已按 skills_max_chars 截断。后续不得假定未出现在本结果中的内容。",
     );

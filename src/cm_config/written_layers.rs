@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use super::assembly::EMBEDDED_SHARDS;
 use super::layer_precedence::{ConfigLayer, LAYERS, SECRET_SET_HIDDEN};
+use crate::text_util::truncate_chars_with_ellipsis;
 
 /// 一次「该层写过这个键」的命中。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,15 +62,6 @@ fn is_secret_key(key: &str) -> bool {
         .any(|needle| k.contains(needle))
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max).collect();
-    out.push('…');
-    out
-}
-
 /// 把 TOML 值渲染成一行（密钥类只看「有没有值」）。
 fn render_toml_value(key: &str, v: &toml::Value) -> String {
     let empty_str = matches!(v, toml::Value::String(s) if s.trim().is_empty());
@@ -84,7 +76,7 @@ fn render_toml_value(key: &str, v: &toml::Value) -> String {
         toml::Value::String(s) => s.clone(),
         other => other.to_string().replace('\n', " "),
     };
-    truncate_chars(&rendered, 80)
+    truncate_chars_with_ellipsis(&rendered, 80)
 }
 
 /// 在 TOML 文档里找 `key`：先看 `[agent]` / `[tool_registry]` 两个表，再退到顶层。
@@ -197,7 +189,7 @@ fn user_data_hits(key: &str, hits: &mut Vec<WrittenHit>) {
         value: if is_secret_key(key) {
             SECRET_SET_HIDDEN.to_string()
         } else {
-            truncate_chars(raw, 80)
+            truncate_chars_with_ellipsis(raw, 80)
         },
     });
 }
@@ -245,7 +237,7 @@ fn env_hits(key: &str, hits: &mut Vec<WrittenHit>) {
         value: if is_secret_key(key) {
             SECRET_SET_HIDDEN.to_string()
         } else {
-            truncate_chars(raw.trim(), 80)
+            truncate_chars_with_ellipsis(raw.trim(), 80)
         },
     });
 }

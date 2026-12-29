@@ -4,16 +4,9 @@
 //! 拆测试是保持该上限的手段；测试路径仍是 `cm_ctl::supervise::tests`。
 
 use super::*;
-use crate::cm_ctl::paths::CtlPaths;
-use crate::cm_ctl::port_pool::PortPool;
 use crate::cm_ctl::record::{self, InstanceState};
 
-fn ctx_at(dir: &std::path::Path) -> Ctx {
-    Ctx {
-        paths: CtlPaths::for_test(dir),
-        pool: PortPool::default_pool(),
-    }
-}
+use crate::cm_ctl::testing::ctx_at;
 
 use crate::test_fixtures::tempdir;
 

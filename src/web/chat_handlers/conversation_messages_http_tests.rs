@@ -22,12 +22,7 @@ const CONVERSATION_ID: &str = "conv_messages_pagination_smoke";
 const SEEDED_MESSAGES_OVER_CAP: u32 = MAX_CONVERSATION_MESSAGES_PAGE_LIMIT + 50;
 const OVER_CAP_CONVERSATION_ID: &str = "conv_messages_pagination_over_cap";
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 /// 第 `index` 条消息的正文；断言靠正文认位置，比靠角色/顺序稳。
 fn message_text(index: u32) -> String {

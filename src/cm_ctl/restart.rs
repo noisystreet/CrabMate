@@ -274,17 +274,10 @@ impl Health {
 mod tests {
     use super::*;
     use crate::cm_ctl::instances::Declaration;
-    use crate::cm_ctl::paths::CtlPaths;
-    use crate::cm_ctl::port_pool::PortPool;
     use crate::cm_ctl::record::{DesiredState, InstanceState};
     use std::collections::BTreeMap;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     use crate::test_fixtures::tempdir;
 
