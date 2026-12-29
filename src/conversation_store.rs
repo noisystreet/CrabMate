@@ -13,6 +13,9 @@ use crate::cm_types::StructuralCommit;
 
 mod archive;
 mod backfill;
+mod changelist_store;
+#[cfg(test)]
+mod changelist_store_tests;
 mod coverage;
 #[cfg(test)]
 mod coverage_tests;
@@ -25,6 +28,11 @@ mod title_tests;
 // A3/A4 接线前，lib 构建下暂无调用方；保留原 `conversation_store::…` 路径。
 #[allow(unused_imports)]
 pub use archive::*;
+/// 会话变更集的落盘（`WorkspaceChangelistRegistry` 的 `ChangelistPersistence` 实现）。
+pub use changelist_store::{
+    ChangelistPersistence, PersistedChangelist, PersistedChangelistEntry,
+    SqliteChangelistPersistence,
+};
 // 生产侧：CLI 用 `backfill_layout_meta`，其返回的报告类型也要能命名（`offline.rs` 的判据）。
 // `backfill_layout_meta_in_conn` 仍只走子模块路径（测试用），不在根上 re-export。
 pub use backfill::{LayoutBackfillReport, backfill_layout_meta};
@@ -88,6 +96,7 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     ensure_active_permission_level_column(conn)?;
     ensure_layout_meta_json_column(conn)?;
     ensure_title_column(conn)?;
+    changelist_store::migrate_changelist(conn)?;
     Ok(())
 }
 
@@ -575,6 +584,8 @@ pub fn prune(
         prune_overflow_entries(&tx, max_entries)?;
     }
     archive::prune_archive(&tx, ttl_secs, archive_max_rows_per_conversation)?;
+    // 会话变更集与会话同寿（同一 `ttl_secs`）。
+    changelist_store::prune_changelist(&tx, ttl_secs)?;
     tx.commit()?;
     Ok(())
 }

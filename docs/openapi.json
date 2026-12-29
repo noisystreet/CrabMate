@@ -2796,6 +2796,13 @@
       "WorkspaceChangelistFile": {
         "description": "变更集里的一个路径（`GET /workspace/changelog` 的 `files` 每项）。",
         "properties": {
+          "hunk_count": {
+            "default": 0,
+            "description": "当前 diff 的 **hunk 块数**（`@@` 段数）：`0..hunk_count` 就是 `hunks` 还原可用的下标。\n\n与 `markdown` 里每个路径的 diff 块**同分组**（context 3）——Client 数 `@@` 段拿到的编号\n与这里一致。非 `modified` 恒为 `0`（hunk 级还原只支持会话改过的文件）。",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "path": {
             "description": "工作区相对路径（与写工具参数同一个字符串）。",
             "type": "string"
@@ -2875,7 +2882,7 @@
       },
       "WorkspaceChangelogRestoreBody": {
         "additionalProperties": false,
-        "description": "`POST /workspace/changelog/restore` 请求体。\n\n语义是**把 `baseline` 写回磁盘**（不碰 git）：`baseline` 不存在的路径 → 删除该文件。",
+        "description": "`POST /workspace/changelog/restore` 请求体。\n\n语义是**把 `baseline` 写回磁盘**（不碰 git）：`baseline` 不存在的路径 → 删除该文件。\n\n两种还原粒度**二选一**（同时给 → **400** `INVALID_RESTORE_PATHS`）：\n- `paths`：整文件还原（缺省 = 变更集里全部路径）；\n- `hunks`：只还原选中的 hunk（下标取自 `files[i].hunk_count`，只支持 `modified` 的文件）。",
         "properties": {
           "conversation_id": {
             "description": "会话语义与 `GET /workspace/changelog` 相同；缺省 = 默认作用域。",
@@ -2888,8 +2895,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "hunks": {
+            "description": "只还原这些 **hunk**（与 `paths` 二选一）。下标 = `files[i].hunk_count` 里的 `0..hunk_count`。",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceChangelogRestoreHunk"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "paths": {
-            "description": "只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。",
+            "description": "只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。与 `hunks` 二选一。",
             "items": {
               "type": "string"
             },
@@ -2903,13 +2918,45 @@
         "title": "WorkspaceChangelogRestoreBody",
         "type": "object"
       },
+      "WorkspaceChangelogRestoreHunk": {
+        "additionalProperties": false,
+        "description": "`hunks` 还原的一组：某路径 + 要打回的 hunk 下标。",
+        "properties": {
+          "indices": {
+            "description": "要还原的 hunk 下标（0-based，升序不要求；重复忽略）。越界 → 400。",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "工作区相对路径（必须在变更集里，且 `status == modified`）。",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "indices"
+        ],
+        "type": "object"
+      },
       "WorkspaceChangelogRestoreResponse": {
-        "description": "`POST /workspace/changelog/restore` 响应（**200**）。\n\n三个列表互斥且覆盖本次选中的路径：`restored`（写回基线）/ `deleted`（基线不存在，删掉）/\n`skipped`（已经就是基线，幂等）。**冲突时整个请求 409、一个文件都不写**\n（`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。",
+        "description": "`POST /workspace/changelog/restore` 响应（**200**）。\n\n三个列表互斥且覆盖本次选中的路径：`restored`（写回基线）/ `deleted`（基线不存在，删掉）/\n`skipped`（已经就是基线，幂等）。`hunks_restored` 列的是**按 hunk 还原**的（不进上面三个列表）。\n**冲突时整个请求 409、一个文件都不写**（`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。",
         "properties": {
           "deleted": {
             "default": [],
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "hunks_restored": {
+            "default": [],
+            "description": "按 hunk 还原的路径与已应用的下标（`paths` 模式的响应里恒为空）。",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceChangelogRestoreHunk"
             },
             "type": "array"
           },
@@ -8917,7 +8964,7 @@
     },
     "/workspace/changelog": {
       "get": {
-        "description": "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged`，顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+        "description": "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         "operationId": "getWorkspaceChangelog",
         "parameters": [
           {
@@ -8984,7 +9031,7 @@
     },
     "/workspace/changelog/restore": {
       "post": {
-        "description": "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。请求体 `{conversation_id?, expected_revision, paths?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`；`paths` 缺省 = 全部，给了必须都在变更集里（否则 **400** `INVALID_RESTORE_PATHS`）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
+        "description": "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。两种粒度**二选一**：`paths`（整文件，缺省 = 全部，给了必须都在变更集里，否则 **400** `INVALID_RESTORE_PATHS`）或 `hunks`（按 hunk：`[{path, indices}]`，下标取自 `files[i].hunk_count`、与 markdown 的 `@@` 段同分组；**只支持 `modified`** 的文件，越界 / 非 modified / 空 `hunks` / 空 `indices` → 400；同一路径多次出现 → 下标取并集；结果写的是**混合**文件、`current` 随之更新、`hunks_restored` 里回报）。请求体 `{conversation_id?, expected_revision, paths? | hunks?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`（校验期间又前进也按这条）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。变更集**随会话库落盘**（`crabmate_changelist` 表）：重启 `serve` 后仍可还原；内存后端不落盘。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
         "operationId": "postWorkspaceChangelogRestore",
         "requestBody": {
           "content": {

@@ -640,7 +640,7 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         tag: "workspace",
         summary: "本会话工作区变更集 Markdown + 结构化文件表",
         description: Some(
-            "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged`，顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+            "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         ),
         protected: true,
         params: &[ParamDecl {
@@ -666,7 +666,7 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         tag: "workspace",
         summary: "把会话变更集里的路径还原到「会话内首次触碰」基线",
         description: Some(
-            "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。请求体 `{conversation_id?, expected_revision, paths?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`；`paths` 缺省 = 全部，给了必须都在变更集里（否则 **400** `INVALID_RESTORE_PATHS`）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
+            "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。两种粒度**二选一**：`paths`（整文件，缺省 = 全部，给了必须都在变更集里，否则 **400** `INVALID_RESTORE_PATHS`）或 `hunks`（按 hunk：`[{path, indices}]`，下标取自 `files[i].hunk_count`、与 markdown 的 `@@` 段同分组；**只支持 `modified`** 的文件，越界 / 非 modified / 空 `hunks` / 空 `indices` → 400；同一路径多次出现 → 下标取并集；结果写的是**混合**文件、`current` 随之更新、`hunks_restored` 里回报）。请求体 `{conversation_id?, expected_revision, paths? | hunks?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`（校验期间又前进也按这条）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。变更集**随会话库落盘**（`crabmate_changelist` 表）：重启 `serve` 后仍可还原；内存后端不落盘。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
         ),
         protected: true,
         params: &[],

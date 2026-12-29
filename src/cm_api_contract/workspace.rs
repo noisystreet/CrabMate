@@ -301,6 +301,12 @@ pub struct WorkspaceChangelistFile {
     /// 工作区相对路径（与写工具参数同一个字符串）。
     pub path: String,
     pub status: WorkspaceChangelistFileStatus,
+    /// 当前 diff 的 **hunk 块数**（`@@` 段数）：`0..hunk_count` 就是 `hunks` 还原可用的下标。
+    ///
+    /// 与 `markdown` 里每个路径的 diff 块**同分组**（context 3）——Client 数 `@@` 段拿到的编号
+    /// 与这里一致。非 `modified` 恒为 `0`（hunk 级还原只支持会话改过的文件）。
+    #[serde(default)]
+    pub hunk_count: u32,
 }
 
 /// 相对「会话内首次触碰」基线的状态。`unchanged` = 净差异为零（含已还原回基线）。
@@ -320,6 +326,10 @@ pub enum WorkspaceChangelistFileStatus {
 /// `POST /workspace/changelog/restore` 请求体。
 ///
 /// 语义是**把 `baseline` 写回磁盘**（不碰 git）：`baseline` 不存在的路径 → 删除该文件。
+///
+/// 两种还原粒度**二选一**（同时给 → **400** `INVALID_RESTORE_PATHS`）：
+/// - `paths`：整文件还原（缺省 = 变更集里全部路径）；
+/// - `hunks`：只还原选中的 hunk（下标取自 `files[i].hunk_count`，只支持 `modified` 的文件）。
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceChangelogRestoreBody {
@@ -328,16 +338,29 @@ pub struct WorkspaceChangelogRestoreBody {
     pub conversation_id: Option<String>,
     /// 防过期：`GET /workspace/changelog` 回的那份 `revision`。对不上 → 409。
     pub expected_revision: u64,
-    /// 只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。
+    /// 只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。与 `hunks` 二选一。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paths: Option<Vec<String>>,
+    /// 只还原这些 **hunk**（与 `paths` 二选一）。下标 = `files[i].hunk_count` 里的 `0..hunk_count`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunks: Option<Vec<WorkspaceChangelogRestoreHunk>>,
+}
+
+/// `hunks` 还原的一组：某路径 + 要打回的 hunk 下标。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceChangelogRestoreHunk {
+    /// 工作区相对路径（必须在变更集里，且 `status == modified`）。
+    pub path: String,
+    /// 要还原的 hunk 下标（0-based，升序不要求；重复忽略）。越界 → 400。
+    pub indices: Vec<u32>,
 }
 
 /// `POST /workspace/changelog/restore` 响应（**200**）。
 ///
 /// 三个列表互斥且覆盖本次选中的路径：`restored`（写回基线）/ `deleted`（基线不存在，删掉）/
-/// `skipped`（已经就是基线，幂等）。**冲突时整个请求 409、一个文件都不写**
-/// （`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。
+/// `skipped`（已经就是基线，幂等）。`hunks_restored` 列的是**按 hunk 还原**的（不进上面三个列表）。
+/// **冲突时整个请求 409、一个文件都不写**（`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceChangelogRestoreResponse {
     /// 还原后的变更集 `revision`（有实际改动时 +1；什么都没做则原样）。
@@ -348,6 +371,9 @@ pub struct WorkspaceChangelogRestoreResponse {
     pub deleted: Vec<String>,
     #[serde(default)]
     pub skipped: Vec<String>,
+    /// 按 hunk 还原的路径与已应用的下标（`paths` 模式的响应里恒为空）。
+    #[serde(default)]
+    pub hunks_restored: Vec<WorkspaceChangelogRestoreHunk>,
     /// 还原后工作区里仍 dirty、且**不在**变更集里的路径（best-effort：非 git 工作区省略）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residual: Option<Vec<String>>,

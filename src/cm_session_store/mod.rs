@@ -118,6 +118,23 @@ pub trait SessionStore: Send + Sync {
     async fn delete(&self, conversation_id: &str);
 }
 
+/// 从会话库后端推出**会话变更集**的落盘端口（`Sqlite` 才有；`Memory` = 纯内存，无持久化）。
+///
+/// 与 `ConversationBacking::Sqlite` **共用同一条连接**（同一把 `Mutex`）：变更集与对话同库、
+/// 同事务域、同 TTL 淘汰（见 `conversation_store::changelist_store`）。
+pub(crate) fn changelist_persistence_for(
+    backing: &ConversationBacking,
+) -> Option<std::sync::Arc<dyn crate::conversation_store::ChangelistPersistence>> {
+    match backing {
+        ConversationBacking::Sqlite(conn) => Some(std::sync::Arc::new(
+            crate::conversation_store::SqliteChangelistPersistence::new(std::sync::Arc::clone(
+                conn,
+            )),
+        )),
+        ConversationBacking::Memory(_) => None,
+    }
+}
+
 /// 从会话 JSON / 消息正文收集 `/uploads/<filename>` 引用。
 pub(crate) fn collect_upload_filenames_from_text(s: &str) -> HashSet<String> {
     let mut out = HashSet::new();

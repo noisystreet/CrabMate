@@ -49,6 +49,12 @@ pub(super) async fn build(
     let chat_queue = crate::chat_job_queue::ChatJobQueue::new(cq_conc, cq_pending);
     let conversation_backing =
         super::store::conversation_backing_from_sqlite_path(paths.conversation_sqlite.trim())?;
+    // 会话变更集跟着会话库落盘（`Memory` 后端 = 无持久化，端口为 `None`）。
+    process_handles
+        .workspace_changelist_registry
+        .set_persistence(crate::cm_session_store::changelist_persistence_for(
+            &conversation_backing,
+        ));
     let long_term_memory = super::store::serve_long_term_memory_runtime(
         paths.long_term_memory_enabled,
         &conversation_backing,

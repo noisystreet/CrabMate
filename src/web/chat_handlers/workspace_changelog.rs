@@ -79,6 +79,7 @@ pub(crate) fn entry_to_contract(
     WorkspaceChangelistFile {
         path: e.path,
         status,
+        hunk_count: e.hunk_count,
     }
 }
 
@@ -107,6 +108,7 @@ mod tests {
             let mapped = entry_to_contract(ChangelistEntry {
                 path: "a.txt".to_string(),
                 state,
+                hunk_count: 0,
             });
             assert_eq!(
                 serde_json::to_value(mapped.status).expect("serialize mapped"),

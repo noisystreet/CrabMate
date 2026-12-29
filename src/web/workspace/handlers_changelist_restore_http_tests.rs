@@ -298,9 +298,9 @@ async fn changelog_files_is_structured_and_independent_of_markdown_budget() {
     assert_eq!(
         body["files"],
         serde_json::json!([
-            { "path": "new.txt", "status": "added" },
-            { "path": "mod.txt", "status": "modified" },
-            { "path": "del.txt", "status": "deleted" },
+            { "path": "new.txt", "status": "added", "hunk_count": 0 },
+            { "path": "mod.txt", "status": "modified", "hunk_count": 1 },
+            { "path": "del.txt", "status": "deleted", "hunk_count": 0 },
         ])
     );
     assert!(
@@ -350,4 +350,164 @@ async fn changelist_restore_rejects_bad_conversation_id() {
     assert_eq!(resp.status(), reqwest::StatusCode::BAD_REQUEST);
     let body: serde_json::Value = resp.json().await.expect("error json");
     assert_eq!(body["code"], "INVALID_CONVERSATION_ID");
+}
+
+/// hunk 级：`files[i].hunk_count` 是 `hunks` 可用的下标范围；按 hunk 还原只打回选中的那块，
+/// 其余保持会话改动；`revision` +1。
+#[tokio::test]
+async fn changelist_hunk_restore_reverts_only_selected_hunks() {
+    let baseline = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\n";
+    let current = "l1\nl2\nL3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n";
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(root.path().join("mod.txt"), current).expect("write mod");
+
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, root.path()).await;
+    seed(&handle, "mod.txt", Some(baseline), Some(current));
+
+    // `files[i].hunk_count` 暴露可用的下标范围。
+    let body: serde_json::Value = client
+        .get(format!("{}/workspace/changelog", handle.base_url))
+        .send()
+        .await
+        .expect("GET /workspace/changelog")
+        .json()
+        .await
+        .expect("changelog json");
+    assert_eq!(body["files"][0]["status"], "modified");
+    assert_eq!(
+        body["files"][0]["hunk_count"], 2,
+        "两处相隔的改动 = 两个 hunk"
+    );
+
+    // 只还原第 1 个 hunk。
+    let resp = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({
+            "expected_revision": 1,
+            "hunks": [{ "path": "mod.txt", "indices": [0] }]
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), reqwest::StatusCode::OK);
+    let body: serde_json::Value = resp.json().await.expect("restore json");
+    assert_eq!(body["revision"], 2, "一次还原 bump 一次");
+    assert_eq!(
+        body["hunks_restored"],
+        serde_json::json!([{ "path": "mod.txt", "indices": [0] }])
+    );
+    assert_eq!(body["restored"], serde_json::json!([]));
+    assert_eq!(body["deleted"], serde_json::json!([]));
+    assert_eq!(body["skipped"], serde_json::json!([]));
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("mod.txt")).expect("read mod"),
+        "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n",
+        "只打回第 1 块，第 2 块保持会话改动"
+    );
+
+    // 剩下的 hunk 数变成 1；越界下标 → 400。
+    let after: serde_json::Value = client
+        .get(format!("{}/workspace/changelog", handle.base_url))
+        .send()
+        .await
+        .expect("GET /workspace/changelog")
+        .json()
+        .await
+        .expect("changelog json");
+    assert_eq!(after["files"][0]["hunk_count"], 1);
+    let oob = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "expected_revision": 2, "hunks": [{ "path": "mod.txt", "indices": [1] }] }),
+    )
+    .await;
+    assert_eq!(oob.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = oob.json().await.expect("error json");
+    assert_eq!(body["code"], "INVALID_RESTORE_PATHS");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("hunk_count"),
+        "越界消息要点名 hunk_count：{body}"
+    );
+
+    // 空 `hunks` / 空 `indices` 都按 400（`hunks` 没有「缺省 = 全部」的语义）。
+    let empty = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "expected_revision": 2, "hunks": [] }),
+    )
+    .await;
+    assert_eq!(empty.status(), reqwest::StatusCode::BAD_REQUEST);
+    let empty_idx = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "expected_revision": 2, "hunks": [{ "path": "mod.txt", "indices": [] }] }),
+    )
+    .await;
+    assert_eq!(empty_idx.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = empty_idx.json().await.expect("error json");
+    assert_eq!(body["code"], "INVALID_RESTORE_PATHS");
+    assert!(
+        body["message"].as_str().unwrap_or("").contains("indices"),
+        "空 indices 要点名：{body}"
+    );
+    // 被拒的请求什么都没动：磁盘仍是上次还原后的内容、revision 还是 2。
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("mod.txt")).expect("read mod"),
+        "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n"
+    );
+    let still: serde_json::Value = client
+        .get(format!("{}/workspace/changelog", handle.base_url))
+        .send()
+        .await
+        .expect("GET /workspace/changelog")
+        .json()
+        .await
+        .expect("changelog json");
+    assert_eq!(still["revision"], 2, "被拒的请求不得推进 revision");
+}
+
+/// `hunks` 与 `paths` 二选一；`hunks` 只支持 `modified` 的文件（新建 / 删除 → 400）。
+#[tokio::test]
+async fn changelist_hunk_restore_rejects_both_modes_and_non_modified_files() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::write(root.path().join("added.txt"), b"new file").expect("write added");
+
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, root.path()).await;
+    seed(&handle, "added.txt", None, Some("new file"));
+
+    let both = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({
+            "expected_revision": 1,
+            "paths": ["added.txt"],
+            "hunks": [{ "path": "added.txt", "indices": [0] }]
+        }),
+    )
+    .await;
+    assert_eq!(both.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = both.json().await.expect("error json");
+    assert_eq!(body["code"], "INVALID_RESTORE_PATHS");
+
+    let added = restore(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "expected_revision": 1, "hunks": [{ "path": "added.txt", "indices": [0] }] }),
+    )
+    .await;
+    assert_eq!(added.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = added.json().await.expect("error json");
+    assert_eq!(body["code"], "INVALID_RESTORE_PATHS");
+    assert!(
+        body["message"].as_str().unwrap_or("").contains("modified"),
+        "要说明只支持 modified：{body}"
+    );
+    assert!(root.path().join("added.txt").exists(), "400 不得动文件");
 }

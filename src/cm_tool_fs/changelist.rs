@@ -2,32 +2,79 @@
 //! 在每次调用模型前注入一条 `user` 消息（见 [`crate::cm_types::CRABMATE_WORKSPACE_CHANGELIST_NAME`]），减少大仓库下路径猜测。
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use similar::TextDiff;
 
 use crate::cm_types::CRABMATE_WORKSPACE_CHANGELIST_NAME;
+use crate::conversation_store::{
+    ChangelistPersistence, PersistedChangelist, PersistedChangelistEntry,
+};
 
 /// `scope_id` → 本会话变更集；由 Web/CLI 入口显式持有 [`Arc<WorkspaceChangelistRegistry>`]，**不**使用进程级 `static`。
 #[derive(Default)]
 pub struct WorkspaceChangelistRegistry {
     scopes: Mutex<HashMap<String, Arc<WorkspaceChangelist>>>,
+    /// 落盘端口（`None` = 纯内存，例如没配会话 SQLite）。`serve` 按会话库后端装上；
+    /// `POST /config/session/conversation-store` 换后端时跟着换。
+    persistence: Mutex<Option<Arc<dyn ChangelistPersistence>>>,
+}
+
+/// 作用域归一：空 / 纯空白 → `__default__`（与 `GET /workspace/changelog` 的 scope 同一口径）。
+fn normalize_scope(scope_id: &str) -> String {
+    let key = scope_id.trim();
+    if key.is_empty() {
+        "__default__".to_string()
+    } else {
+        key.to_string()
+    }
+}
+
+/// 一个变更集的落盘目标：**只记「问谁要端口」**（`Weak` 回 registry）+ 自己的作用域。
+///
+/// 为什么不是直接把 `Arc<dyn ChangelistPersistence>` 存在变更集里：那样 `set_persistence`
+/// （启动时装、`POST /config/session/conversation-store` 换后端时换）对**已经在内存里**的
+/// scopes 不生效——它们会一直往旧端口写。改成每次写穿现查，换后端对全体立刻生效。
+struct PersistTarget {
+    registry: Weak<WorkspaceChangelistRegistry>,
+    scope: String,
 }
 
 impl WorkspaceChangelistRegistry {
-    /// 返回给定作用域的变更集句柄（不存在则插入空表）。
-    pub fn changelist_for_scope(self: &Arc<Self>, scope_id: &str) -> Arc<WorkspaceChangelist> {
-        let key = scope_id.trim();
-        let key_owned = if key.is_empty() {
-            "__default__".to_string()
-        } else {
-            key.to_string()
-        };
-        let mut guard = self.scopes.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .entry(key_owned)
-            .or_insert_with(|| Arc::new(WorkspaceChangelist::default()))
+    /// 装 / 卸落盘端口（`None` = 卸掉，退回纯内存）。
+    ///
+    /// 立刻对**所有**作用域生效（包括已经在内存里的那些）：写穿时现查端口，所以装之前就加载过的
+    /// scopes 从这里开始落盘、卸掉之后立刻停止（内存里那份仍可读 / 还原）。
+    pub fn set_persistence(&self, p: Option<Arc<dyn ChangelistPersistence>>) {
+        *self.persistence.lock().unwrap_or_else(|e| e.into_inner()) = p;
+    }
+
+    /// 当前端口（没装 → `None`）。
+    fn current_persistence(&self) -> Option<Arc<dyn ChangelistPersistence>> {
+        self.persistence
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// 返回给定作用域的变更集句柄（内存里没有 → 先从落盘端口懒加载，再插表）。
+    pub fn changelist_for_scope(self: &Arc<Self>, scope_id: &str) -> Arc<WorkspaceChangelist> {
+        let key_owned = normalize_scope(scope_id);
+        let mut guard = self.scopes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = guard.get(&key_owned) {
+            return Arc::clone(existing);
+        }
+        let loaded = self.current_persistence().and_then(|s| s.load(&key_owned));
+        // 即使现在没端口也带上落盘目标：之后 `set_persistence` 装上去，这个 scope 也会开始落盘。
+        let cl = Arc::new(WorkspaceChangelist::from_persisted(
+            loaded,
+            Some(PersistTarget {
+                registry: Arc::downgrade(self),
+                scope: key_owned.clone(),
+            }),
+        ));
+        guard.insert(key_owned, Arc::clone(&cl));
+        cl
     }
 }
 
@@ -43,6 +90,8 @@ struct TrackedFile {
 #[derive(Default)]
 pub struct WorkspaceChangelist {
     inner: Mutex<ChangelistInner>,
+    /// 落盘目标（`None` = 纯内存：没配会话 SQLite，或还没装端口）。
+    persist: Option<PersistTarget>,
 }
 
 #[derive(Default)]
@@ -55,6 +104,62 @@ struct ChangelistInner {
 }
 
 impl WorkspaceChangelist {
+    /// 用落盘读到的快照建一个（`None` = 磁盘上也没有 → 空表）。
+    fn from_persisted(p: Option<PersistedChangelist>, persist: Option<PersistTarget>) -> Self {
+        let inner = match p {
+            Some(p) => {
+                let mut order = Vec::with_capacity(p.entries.len());
+                let mut files = HashMap::with_capacity(p.entries.len());
+                for e in p.entries {
+                    order.push(e.path.clone());
+                    files.insert(
+                        e.path,
+                        TrackedFile {
+                            baseline: e.baseline,
+                            current: e.current,
+                        },
+                    );
+                }
+                ChangelistInner {
+                    order,
+                    files,
+                    revision: p.revision,
+                }
+            }
+            None => ChangelistInner::default(),
+        };
+        Self {
+            inner: Mutex::new(inner),
+            persist,
+        }
+    }
+
+    /// 调用方**已持锁**：把当前快照整段写盘（现查端口：没装 / 已卸 / registry 已 drop → 空操作）。
+    fn persist_locked(&self, g: &ChangelistInner) {
+        let Some(t) = &self.persist else { return };
+        let Some(store) = t.registry.upgrade().and_then(|r| r.current_persistence()) else {
+            return;
+        };
+        store.save(
+            &t.scope,
+            &PersistedChangelist {
+                revision: g.revision,
+                entries: g
+                    .order
+                    .iter()
+                    .filter_map(|p| {
+                        let f = g.files.get(p)?;
+                        Some(PersistedChangelistEntry {
+                            path: p.clone(),
+                            baseline: f.baseline.clone(),
+                            current: f.current.clone(),
+                        })
+                    })
+                    .collect(),
+            },
+        );
+    }
+
     /// 工具成功改写工作区文件后调用：`rel_path` 为相对工作区路径（与工具参数一致），`before` 为写前全文（`None` = 不存在）。
     pub fn record_mutation(&self, rel_path: &str, before: Option<String>, after: Option<String>) {
         let rel = rel_path.trim();
@@ -65,16 +170,18 @@ impl WorkspaceChangelist {
         g.revision = g.revision.saturating_add(1);
         if let Some(t) = g.files.get_mut(rel) {
             t.current = after;
-            return;
+        } else {
+            g.order.push(rel.to_string());
+            g.files.insert(
+                rel.to_string(),
+                TrackedFile {
+                    baseline: before,
+                    current: after,
+                },
+            );
         }
-        g.order.push(rel.to_string());
-        g.files.insert(
-            rel.to_string(),
-            TrackedFile {
-                baseline: before,
-                current: after,
-            },
-        );
+        // 写穿（在锁内：同一作用域的落盘顺序 = 内存顺序）。
+        self.persist_locked(&g);
     }
 
     /// 本变更集已触碰的**工作区相对路径**（按首次写入顺序）。
@@ -151,21 +258,124 @@ impl WorkspaceChangelist {
     /// 于是「拿到旧 `revision` 的第二个还原请求」会因过期被拒，而不是在已还原的树上再做一次判断。
     /// 返回写入后的 `revision`。
     pub fn mark_restored(&self, paths: &[String]) -> u64 {
+        let updates: Vec<(String, Option<String>)> = {
+            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            paths
+                .iter()
+                .filter_map(|p| g.files.get(p).map(|t| (p.clone(), t.baseline.clone())))
+                .collect()
+        };
+        self.commit_restore(&updates)
+    }
+
+    /// 还原落盘之后同步内存：把各路径的 `current` 换成给定值（`None` = 不存在），整体 bump 一次 `revision`。
+    ///
+    /// 整文件还原传 `(path, baseline)`（[`Self::mark_restored`] 就是它的特例）；**hunk 级还原**传
+    /// `(path, 混合后的全文)`。无实际变化 → 不 bump（幂等）。落盘端口在时写穿。
+    pub fn commit_restore(&self, updates: &[(String, Option<String>)]) -> u64 {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed = false;
-        for p in paths {
-            if let Some(t) = g.files.get_mut(p)
-                && t.current != t.baseline
+        for (path, current) in updates {
+            if let Some(t) = g.files.get_mut(path)
+                && t.current != *current
             {
-                t.current = t.baseline.clone();
+                t.current = current.clone();
                 changed = true;
             }
         }
         if changed {
             g.revision = g.revision.saturating_add(1);
+            self.persist_locked(&g);
         }
         g.revision
     }
+}
+
+/// 当前 diff 的 hunk 块数（`@@` 段数）。
+///
+/// 与 `format_changelist_diff_block` 的 Markdown **同分组**（`grouped_ops(3)` = context 3）：
+/// Client 数 Markdown 里的 `@@` 段拿到的编号就是这里的 `0..hunk_count`。
+/// 只有 `baseline`/`current` 都在（= `modified`）才有 hunk；其余状态返回 0（hunk 级还原不支持它们）。
+#[must_use]
+pub fn grouped_hunk_count(baseline: &str, current: &str) -> u32 {
+    if baseline == current {
+        return 0;
+    }
+    TextDiff::from_lines(baseline, current).grouped_ops(3).len() as u32
+}
+
+/// 把 `current` 里选中的 hunk 换成 `baseline` 的对应片段，返回**混合后的全文**。
+///
+/// `indices` 与 [`grouped_hunk_count`] 同一编号（`0..hunk_count`，可任意顺序，重复会被忽略）。
+/// 任一下标越界 → `None`（调用方按 400 处理：宁可报错也不猜用户想还原哪一块）。
+///
+/// 换行切分必须与 `TextDiff::from_lines` **逐字节一致**（否则下标对不上、拼出来的文件也会变样）——
+/// `split_lines_keep_ending` 照抄它的规则，并由 `split_lines_matches_similar_tokenizer` 钉住。
+#[must_use]
+pub fn revert_hunks(baseline: &str, current: &str, indices: &[usize]) -> Option<String> {
+    let diff = TextDiff::from_lines(baseline, current);
+    let groups = diff.grouped_ops(3);
+    let mut picked: Vec<usize> = indices.to_vec();
+    picked.sort_unstable();
+    picked.dedup();
+    if picked.iter().any(|i| *i >= groups.len()) {
+        return None;
+    }
+    let old_lines = split_lines_keep_ending(baseline);
+    let mut new_lines: Vec<String> = split_lines_keep_ending(current)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    // 从后往前替换：前面的 `new_range` 下标不会因后面的替换而漂移。
+    for gi in picked.into_iter().rev() {
+        let g = &groups[gi];
+        let (Some(first), Some(last)) = (g.first(), g.last()) else {
+            return None;
+        };
+        let old_range = first.old_range().start..last.old_range().end;
+        let new_range = first.new_range().start..last.new_range().end;
+        if old_range.end > old_lines.len() || new_range.end > new_lines.len() {
+            return None;
+        }
+        let replacement: Vec<String> = old_lines[old_range]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        new_lines.splice(new_range, replacement);
+    }
+    Some(new_lines.concat())
+}
+
+/// 按 `similar` 的 `tokenize_lines` 同样规则切行：**保留行尾**（`\n` / `\r\n` / 单独的 `\r`），
+/// 末尾没有换行的残段也算一行。
+///
+/// 与 `str::lines()` 的差别正是「保留行尾」与「单独 `\r` 也断行」——`revert_hunks` 靠它把
+/// 原内容逐字节拼回去。
+fn split_lines_keep_ending(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            out.push(&s[start..i + 1]);
+            start = i + 1;
+        } else if bytes[i] == b'\r' {
+            if bytes.get(i + 1) == Some(&b'\n') {
+                out.push(&s[start..i + 2]);
+                start = i + 2;
+                i += 2;
+                continue;
+            }
+            out.push(&s[start..i + 1]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < bytes.len() {
+        out.push(&s[start..]);
+    }
+    out
 }
 
 /// 变更集里单个路径的**结构化状态**。
@@ -194,12 +404,14 @@ impl ChangelistEntryState {
         }
     }
 }
-
 /// 逐路径状态（`GET /workspace/changelog` 的 `files` 每项）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangelistEntry {
     pub path: String,
     pub state: ChangelistEntryState,
+    /// 当前 diff 的 hunk 块数（`0..hunk_count` 就是 `hunks` 还原能用的编号）；
+    /// 非 `modified` 恒为 0（hunk 级还原只支持会话改过的文件）。
+    pub hunk_count: u32,
 }
 
 /// 还原所需的逐路径快照（`POST /workspace/changelog/restore` 的判据）。
@@ -220,9 +432,18 @@ fn entries_of(g: &ChangelistInner) -> Vec<ChangelistEntry> {
             Some(ChangelistEntry {
                 path: p.clone(),
                 state: entry_state(t),
+                hunk_count: entry_hunk_count(t),
             })
         })
         .collect()
+}
+
+/// 只有 `modified`（`baseline` 与 `current` 都在且不同）才有 hunk：其余状态恒 0。
+fn entry_hunk_count(t: &TrackedFile) -> u32 {
+    match (&t.baseline, &t.current) {
+        (Some(b), Some(c)) => grouped_hunk_count(b, c),
+        _ => 0,
+    }
 }
 
 fn entry_state(t: &TrackedFile) -> ChangelistEntryState {
@@ -378,6 +599,23 @@ pub fn record_file_state_after_write(
 mod tests {
     use super::*;
 
+    /// 落盘端口的测试替身：进程内 map，口径与 SQLite 实现一致（按 scope 整段存取）。
+    #[derive(Default)]
+    struct MemStore {
+        scopes: Mutex<HashMap<String, PersistedChangelist>>,
+    }
+    impl ChangelistPersistence for MemStore {
+        fn load(&self, scope: &str) -> Option<PersistedChangelist> {
+            self.scopes.lock().unwrap().get(scope).cloned()
+        }
+        fn save(&self, scope: &str, cl: &PersistedChangelist) {
+            self.scopes
+                .lock()
+                .unwrap()
+                .insert(scope.to_string(), cl.clone());
+        }
+    }
+
     #[test]
     fn records_and_formats_unified_diff() {
         let cl = WorkspaceChangelist::default();
@@ -478,5 +716,143 @@ mod tests {
         // 已在基线：再调用不 bump。
         let rev2 = cl.mark_restored(&["a.txt".to_string(), "b.txt".to_string()]);
         assert_eq!(rev2, 3, "幂等：没有实际变化就不 bump");
+    }
+
+    /// 落盘端口：写穿 + 「新 registry 懒加载」= 重启后仍能还原的那个不变式。
+    #[test]
+    fn persistence_writes_through_and_new_registry_loads_lazily() {
+        let store = Arc::new(MemStore::default());
+        let reg1 = Arc::new(WorkspaceChangelistRegistry::default());
+        reg1.set_persistence(Some(Arc::clone(&store) as Arc<dyn ChangelistPersistence>));
+        {
+            let cl = reg1.changelist_for_scope("conv-1");
+            cl.record_mutation("a.txt", Some("old".to_string()), Some("new".to_string()));
+            cl.record_mutation("b.txt", None, Some("created".to_string()));
+        }
+        let persisted = store
+            .load("conv-1")
+            .expect("写穿：每次 record_mutation 都落盘");
+        assert_eq!(persisted.revision, 2);
+        assert_eq!(persisted.entries.len(), 2);
+        assert_eq!(persisted.entries[0].path, "a.txt");
+        assert_eq!(persisted.entries[1].baseline, None);
+
+        // 「重启」：新 registry + 同一份落盘 → 懒加载拿到同样的 revision 与条目。
+        let reg2 = Arc::new(WorkspaceChangelistRegistry::default());
+        reg2.set_persistence(Some(Arc::clone(&store) as Arc<dyn ChangelistPersistence>));
+        let cl2 = reg2.changelist_for_scope("conv-1");
+        let (rev, items) = cl2.restore_items();
+        assert_eq!(rev, 2);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].baseline.as_deref(), Some("old"));
+        assert_eq!(items[0].current.as_deref(), Some("new"));
+        assert_eq!(items[1].baseline, None);
+
+        // 还原也会写穿（`commit_restore` 里）。
+        assert_eq!(cl2.mark_restored(&["a.txt".to_string()]), 3);
+        assert_eq!(store.load("conv-1").expect("persisted").revision, 3);
+        assert_eq!(
+            store.load("conv-1").expect("persisted").entries[0]
+                .current
+                .as_deref(),
+            Some("old")
+        );
+
+        // 没写过的 scope 照样是空表。
+        assert!(
+            reg2.changelist_for_scope("conv-2")
+                .restore_items()
+                .1
+                .is_empty()
+        );
+    }
+
+    /// 端口**后装 / 卸掉**对已经加载的 scope 立刻生效（`PersistTarget` 只存 `Weak`、写穿时现查）：
+    /// 这是 `POST /config/session/conversation-store` 换后端时不能漂的那条。
+    #[test]
+    fn attaching_persistence_after_load_takes_effect_immediately() {
+        let store = Arc::new(MemStore::default());
+        let reg = Arc::new(WorkspaceChangelistRegistry::default());
+        // 先无端口：加载 + 写一次 → 只有内存。
+        let cl = reg.changelist_for_scope("conv-1");
+        cl.record_mutation("a.txt", None, Some("v1".to_string()));
+        assert!(store.load("conv-1").is_none(), "没装端口时不落盘");
+
+        // 后装端口：**同一个句柄**的下一次写就落盘（不必重新加载）。
+        reg.set_persistence(Some(Arc::clone(&store) as Arc<dyn ChangelistPersistence>));
+        cl.record_mutation("b.txt", None, Some("v2".to_string()));
+        let p = store.load("conv-1").expect("装上端口后立刻写穿");
+        assert_eq!(p.revision, 2);
+        assert_eq!(p.entries.len(), 2, "内存里原来那条也一起进快照");
+
+        // 卸掉端口：立刻停写（内存里仍保留）。
+        reg.set_persistence(None);
+        cl.record_mutation("c.txt", None, Some("v3".to_string()));
+        assert_eq!(
+            store.load("conv-1").expect("persisted").revision,
+            2,
+            "卸掉后不再写穿"
+        );
+        assert_eq!(cl.touched_paths().len(), 3, "内存里三条都在");
+    }
+
+    #[test]
+    fn hunk_count_and_revert_hunks_roundtrip() {
+        let baseline = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\n";
+        // 两处相隔很远的改动 → 两个 hunk（context 3 不会把它们并到一起）。
+        let current = "l1\nl2\nL3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n";
+        assert_eq!(grouped_hunk_count(baseline, current), 2);
+
+        // 只还原第 1 个 hunk：第 1 处回基线、第 2 处保持会话改动。
+        let mixed = revert_hunks(baseline, current, &[0]).expect("revert hunk 0");
+        assert_eq!(mixed, "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nL12\n");
+        assert_eq!(grouped_hunk_count(baseline, &mixed), 1, "剩一个 hunk");
+
+        // 全选 = 回到基线；空选 = 原样（无操作）。
+        assert_eq!(
+            revert_hunks(baseline, current, &[0, 1]).expect("revert all"),
+            baseline
+        );
+        assert_eq!(
+            revert_hunks(baseline, current, &[]).expect("revert none"),
+            current
+        );
+        // 越界 → None（调用方按 400 处理）。
+        assert!(revert_hunks(baseline, current, &[2]).is_none());
+        // 相同文本没有 hunk。
+        assert_eq!(grouped_hunk_count(baseline, baseline), 0);
+    }
+
+    /// 行切分必须与 `similar` 的 `tokenize_lines` 一致（否则下标的行号对不上、拼出来的文件变样）：
+    /// 这里直接拿 `TextDiff` 的 ops 对拍，覆盖「无尾换行」「CRLF」「单独 CR」三种边界。
+    #[test]
+    fn split_lines_matches_similar_tokenizer() {
+        for (a, b) in [
+            ("a\nb\n", "a\nB\n"),
+            ("a\nb", "a\nb\nc"),          // 无尾换行
+            ("a\r\nb\r\n", "a\r\nB\r\n"), // CRLF
+            ("a\rb\r", "a\rB\r"),         // 单独 CR
+            ("", "x\n"),
+        ] {
+            for s in [a, b] {
+                let lines = split_lines_keep_ending(s);
+                assert_eq!(lines.concat(), s, "切分必须无损可拼回原文：{s:?}");
+            }
+            let diff = TextDiff::from_lines(a, b);
+            let max_old = diff
+                .ops()
+                .iter()
+                .map(|op| op.old_range().end)
+                .max()
+                .unwrap_or(0);
+            let max_new = diff
+                .ops()
+                .iter()
+                .map(|op| op.new_range().end)
+                .max()
+                .unwrap_or(0);
+            assert!(max_old <= split_lines_keep_ending(a).len());
+            assert!(max_new <= split_lines_keep_ending(b).len());
+        }
     }
 }
