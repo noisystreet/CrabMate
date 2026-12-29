@@ -2793,11 +2793,69 @@
         "title": "WebUiConfigResponse",
         "type": "object"
       },
+      "WorkspaceChangelistFile": {
+        "description": "变更集里的一个路径（`GET /workspace/changelog` 的 `files` 每项）。",
+        "properties": {
+          "path": {
+            "description": "工作区相对路径（与写工具参数同一个字符串）。",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkspaceChangelistFileStatus"
+          }
+        },
+        "required": [
+          "path",
+          "status"
+        ],
+        "type": "object"
+      },
+      "WorkspaceChangelistFileStatus": {
+        "description": "相对「会话内首次触碰」基线的状态。`unchanged` = 净差异为零（含已还原回基线）。",
+        "oneOf": [
+          {
+            "description": "会话内新建（基线不存在）。",
+            "enum": [
+              "added"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "相对基线有改动。",
+            "enum": [
+              "modified"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "会话内删除（当前不存在）。",
+            "enum": [
+              "deleted"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "与基线相同。",
+            "enum": [
+              "unchanged"
+            ],
+            "type": "string"
+          }
+        ]
+      },
       "WorkspaceChangelogResponse": {
         "properties": {
           "error": {
             "nullable": true,
             "type": "string"
+          },
+          "files": {
+            "default": [],
+            "description": "**结构化**投影：逐路径 + 状态，顺序 = 首次触碰顺序（与 `markdown` 同源、同一次读取）。\n\n这是让 Client 不必再解析 Markdown 的最小集；`diff` / 截断标志 / 规模上限仍归 #1656。",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceChangelistFile"
+            },
+            "type": "array"
           },
           "markdown": {
             "type": "string"
@@ -2813,6 +2871,81 @@
           "markdown"
         ],
         "title": "WorkspaceChangelogResponse",
+        "type": "object"
+      },
+      "WorkspaceChangelogRestoreBody": {
+        "additionalProperties": false,
+        "description": "`POST /workspace/changelog/restore` 请求体。\n\n语义是**把 `baseline` 写回磁盘**（不碰 git）：`baseline` 不存在的路径 → 删除该文件。",
+        "properties": {
+          "conversation_id": {
+            "description": "会话语义与 `GET /workspace/changelog` 相同；缺省 = 默认作用域。",
+            "nullable": true,
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "防过期：`GET /workspace/changelog` 回的那份 `revision`。对不上 → 409。",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paths": {
+            "description": "只还原这些路径（工作区相对）；缺省 = 变更集里的全部路径。",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "WorkspaceChangelogRestoreBody",
+        "type": "object"
+      },
+      "WorkspaceChangelogRestoreResponse": {
+        "description": "`POST /workspace/changelog/restore` 响应（**200**）。\n\n三个列表互斥且覆盖本次选中的路径：`restored`（写回基线）/ `deleted`（基线不存在，删掉）/\n`skipped`（已经就是基线，幂等）。**冲突时整个请求 409、一个文件都不写**\n（`RESTORE_CONFLICT` / `CHANGELIST_REVISION_MISMATCH`）。",
+        "properties": {
+          "deleted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "residual": {
+            "description": "还原后工作区里仍 dirty、且**不在**变更集里的路径（best-effort：非 git 工作区省略）。",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "restored": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "description": "还原后的变更集 `revision`（有实际改动时 +1；什么都没做则原样）。",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "WorkspaceChangelogRestoreResponse",
         "type": "object"
       },
       "WorkspaceDirCreateBody": {
@@ -8784,7 +8917,7 @@
     },
     "/workspace/changelog": {
       "get": {
-        "description": "返回本会话累计的工作区变更集 Markdown；`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+        "description": "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged`，顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         "operationId": "getWorkspaceChangelog",
         "parameters": [
           {
@@ -8843,7 +8976,127 @@
             "apiKeyAuth": []
           }
         ],
-        "summary": "本会话工作区变更集 Markdown",
+        "summary": "本会话工作区变更集 Markdown + 结构化文件表",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/workspace/changelog/restore": {
+      "post": {
+        "description": "语义 = 把变更集记的 `baseline` **写回磁盘**（不碰 git，非 git 工作区同样可用）：`baseline` 不存在的路径（会话内新建）→ 删除；`current` 不存在的路径（会话内删除）→ 写回基线；磁盘已等于基线 → `skipped`（幂等）。**只还原变更集里的路径**——`run_command` 等没走 `record_mutation` 的改动不在范围内，响应的 `residual` 用来说明「工作区里还有别的 dirty」（非 git 工作区省略该字段），别把它当「已回到会话开始前」。请求体 `{conversation_id?, expected_revision, paths?}`：`expected_revision` 必须是 `GET /workspace/changelog` 回的那份 `revision`，对不上 **409** `CHANGELIST_REVISION_MISMATCH`；`paths` 缺省 = 全部，给了必须都在变更集里（否则 **400** `INVALID_RESTORE_PATHS`）。**要么全做要么不做**：先逐路径校验磁盘现状（须等于记录的 `current`，或已等于 `baseline`），任一不符 → **409** `RESTORE_CONFLICT`（消息里列冲突路径）且一个文件都不写。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
+        "operationId": "postWorkspaceChangelogRestore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceChangelogRestoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceChangelogRestoreResponse"
+                }
+              }
+            },
+            "description": "还原结果（restored / deleted / skipped / revision / residual）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "参数错误：INVALID_CONVERSATION_ID / INVALID_RESTORE_PATHS / WORKSPACE_CHANGELIST_DISABLED / WORKSPACE_UNAVAILABLE",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "CHANGELIST_REVISION_MISMATCH（变更集已前进）或 RESTORE_CONFLICT（磁盘被改过，未做任何还原）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "落盘失败：RESTORE_WRITE_FAILED / RESTORE_DELETE_FAILED（已做的写入不回滚）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "summary": "把会话变更集里的路径还原到「会话内首次触碰」基线",
         "tags": [
           "workspace"
         ]

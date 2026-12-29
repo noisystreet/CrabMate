@@ -102,6 +102,136 @@ impl WorkspaceChangelist {
     pub fn snapshot_markdown(&self, max_total_chars: usize) -> (u64, Option<String>) {
         self.snapshot_revision_and_format(max_total_chars)
     }
+
+    /// **结构化**投影（`GET /workspace/changelog` 的 `files`）：`revision` + 逐路径状态，
+    /// 顺序 = 首次触碰顺序（与 [`Self::touched_paths`] 同源）。同一次加锁读出，二者不会错位。
+    #[must_use]
+    pub fn snapshot_entries(&self) -> (u64, Vec<ChangelistEntry>) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (g.revision, entries_of(&g))
+    }
+
+    /// **一次加锁**读出 `GET /workspace/changelog` 的三个字段（`revision` / `markdown` / 结构化条目）。
+    ///
+    /// 分两次加锁读会让「中间被写一次」的窗口漏出去：`revision` 与 `files` 互相对不上，
+    /// 而 Client 拿这个 `revision` 去 `POST …/restore` 会被判过期。所以只暴露这一个组合口。
+    #[must_use]
+    pub fn snapshot_markdown_with_entries(
+        &self,
+        max_total_chars: usize,
+    ) -> (u64, Option<String>, Vec<ChangelistEntry>) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let body = format_inner(&g, max_total_chars);
+        (g.revision, body, entries_of(&g))
+    }
+
+    /// 还原所需的一对快照（`baseline` = 首次触碰前、`current` = 最近一次写入后），同样连 `revision`
+    /// 一起读出：调用方据此做 `expected_revision` 的过期判定。
+    #[must_use]
+    pub fn restore_items(&self) -> (u64, Vec<ChangelistRestoreItem>) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let items = g
+            .order
+            .iter()
+            .filter_map(|p| {
+                let t = g.files.get(p)?;
+                Some(ChangelistRestoreItem {
+                    path: p.clone(),
+                    baseline: t.baseline.clone(),
+                    current: t.current.clone(),
+                })
+            })
+            .collect();
+        (g.revision, items)
+    }
+
+    /// 还原成功后把 `current` 对齐到 `baseline`（幂等：已是基线则不动）。
+    ///
+    /// **有实际变化时**整体 bump 一次 `revision`（一次还原算一次变更，不按路径数累加）：
+    /// 于是「拿到旧 `revision` 的第二个还原请求」会因过期被拒，而不是在已还原的树上再做一次判断。
+    /// 返回写入后的 `revision`。
+    pub fn mark_restored(&self, paths: &[String]) -> u64 {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed = false;
+        for p in paths {
+            if let Some(t) = g.files.get_mut(p)
+                && t.current != t.baseline
+            {
+                t.current = t.baseline.clone();
+                changed = true;
+            }
+        }
+        if changed {
+            g.revision = g.revision.saturating_add(1);
+        }
+        g.revision
+    }
+}
+
+/// 变更集里单个路径的**结构化状态**。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangelistEntryState {
+    /// 会话内新建（`baseline` 不存在、`current` 存在）。
+    Added,
+    /// 内容相对基线有变化。
+    Modified,
+    /// 会话内删除（`baseline` 存在、`current` 不存在）。
+    Deleted,
+    /// 净差异为零：与基线相同（含「新建后又被删掉」与「还原回基线」）。
+    Unchanged,
+}
+
+impl ChangelistEntryState {
+    /// 线上的取值（与 `cm_api_contract::workspace::WorkspaceChangelistFileStatus` 的
+    /// `snake_case` 一一对应）。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Modified => "modified",
+            Self::Deleted => "deleted",
+            Self::Unchanged => "unchanged",
+        }
+    }
+}
+
+/// 逐路径状态（`GET /workspace/changelog` 的 `files` 每项）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangelistEntry {
+    pub path: String,
+    pub state: ChangelistEntryState,
+}
+
+/// 还原所需的逐路径快照（`POST /workspace/changelog/restore` 的判据）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangelistRestoreItem {
+    pub path: String,
+    /// 首次触碰前的全文；`None` = 当时文件不存在（还原 = 删除它）。
+    pub baseline: Option<String>,
+    /// 最近一次写入后的全文；`None` = 会话内已被删除（还原 = 写回基线）。
+    pub current: Option<String>,
+}
+
+fn entries_of(g: &ChangelistInner) -> Vec<ChangelistEntry> {
+    g.order
+        .iter()
+        .filter_map(|p| {
+            let t = g.files.get(p)?;
+            Some(ChangelistEntry {
+                path: p.clone(),
+                state: entry_state(t),
+            })
+        })
+        .collect()
+}
+
+fn entry_state(t: &TrackedFile) -> ChangelistEntryState {
+    match (&t.baseline, &t.current) {
+        (None, Some(_)) => ChangelistEntryState::Added,
+        (Some(_), None) => ChangelistEntryState::Deleted,
+        (Some(b), Some(c)) if b != c => ChangelistEntryState::Modified,
+        _ => ChangelistEntryState::Unchanged,
+    }
 }
 
 fn format_inner(inner: &ChangelistInner, max_total_chars: usize) -> Option<String> {
@@ -294,5 +424,59 @@ mod tests {
             crate::cm_types::message_content_as_str(&msgs[2].content)
                 .is_some_and(|c| c.contains("a.txt"))
         );
+    }
+
+    /// 结构化投影的四种状态；顺序 = 首次触碰顺序。
+    #[test]
+    fn snapshot_entries_classifies_added_modified_deleted_unchanged() {
+        let cl = WorkspaceChangelist::default();
+        cl.record_mutation("new.txt", None, Some("n".to_string())); // added
+        cl.record_mutation("mod.txt", Some("a".to_string()), Some("b".to_string())); // modified
+        cl.record_mutation("del.txt", Some("a".to_string()), None); // deleted
+        cl.record_mutation("same.txt", Some("a".to_string()), Some("a".to_string())); // unchanged
+        let (rev, entries) = cl.snapshot_entries();
+        assert_eq!(rev, 4);
+        let got: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.state.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("new.txt", "added"),
+                ("mod.txt", "modified"),
+                ("del.txt", "deleted"),
+                ("same.txt", "unchanged"),
+            ]
+        );
+    }
+
+    /// `mark_restored`：把 `current` 对齐到 `baseline`，**整体** bump 一次 revision（不按路径数累加）；
+    /// 已经是基线时**不** bump（幂等），于是重复还原不会让 revision 一直涨。
+    #[test]
+    fn mark_restored_bumps_revision_once_and_is_idempotent() {
+        let cl = WorkspaceChangelist::default();
+        cl.record_mutation("a.txt", Some("old".to_string()), Some("new".to_string()));
+        cl.record_mutation("b.txt", None, Some("new".to_string()));
+        let (rev0, _) = cl.restore_items();
+        assert_eq!(rev0, 2);
+
+        let rev1 = cl.mark_restored(&["a.txt".to_string(), "b.txt".to_string()]);
+        assert_eq!(rev1, 3, "一次还原只 bump 一次，不按路径数累加");
+        let (_, entries) = cl.snapshot_entries();
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.state == ChangelistEntryState::Unchanged),
+            "还原后两条都回到与基线相同：{entries:?}"
+        );
+        let (rev_after, items) = cl.restore_items();
+        assert_eq!(rev_after, 3);
+        assert_eq!(items[0].current.as_deref(), Some("old"));
+        assert_eq!(items[1].current, None, "新建文件还原后 = 不存在");
+
+        // 已在基线：再调用不 bump。
+        let rev2 = cl.mark_restored(&["a.txt".to_string(), "b.txt".to_string()]);
+        assert_eq!(rev2, 3, "幂等：没有实际变化就不 bump");
     }
 }

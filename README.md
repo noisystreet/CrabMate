@@ -49,6 +49,9 @@ This repo is the **Server**: HTTP **`serve`** (always API-only — it never host
   and export are configurable — [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md), [docs/en/CLI.md](docs/en/CLI.md).
   A conversation's **title** is server-authoritative: **`PATCH /conversation/{conversation_id}`** sets it (or clears it
   with `null`) and **`GET /conversation/messages`** returns the effective `title` + `title_source`, so TUI / Web read the same string.
+  Session-scoped **workspace changelists** can be rolled back: **`GET /workspace/changelog`** returns `files` (path + `status`)
+  and **`POST /workspace/changelog/restore`** writes the session baseline back — no git required, only paths the write tools
+  touched, `expected_revision` guards staleness, conflicts return 409 and nothing is written.
 - **Client UI**: built and hosted by **[`crabmate-client`](https://github.com/noisystreet/crabmate-client)**; browser UIs connect over CORS. Sessions,
   workspace picker / project pool, editor and PR views, terminal-style chat stream, Ask/Plan/Act, and settings.
 - **Advanced (opt-in)**: staged planning, clarification UI, **`thinking_trace`**, long-term memory, living docs, **MCP**,
