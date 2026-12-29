@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::cm_agent::turn_budget::TurnBudgetDeny;
 use crate::cm_agent::turn_origin::TurnOrigin;
 use crate::cm_config::AutonomyConfig;
+use crate::text_util::truncate_chars_within;
 
 /// 落盘 schema 版本。
 ///
@@ -190,7 +191,7 @@ impl TaskState {
         Self {
             schema: TASK_STATE_SCHEMA,
             scope_id: sanitize_scope(scope_id),
-            goal: truncate_chars(goal.trim(), GOAL_MAX_CHARS),
+            goal: truncate_chars_within(goal.trim(), GOAL_MAX_CHARS),
             status: TaskStatus::Paused,
             pause_reason: reason,
             budget,
@@ -347,11 +348,11 @@ pub fn render_task_brief(state: &TaskState) -> String {
         }
     }
     // 连「只剩一行证据」都超界（极端长路径 / 超长目标）。标记必须留在**末尾**：
-    // 先给标记预留长度再截断，否则 `truncate_chars` 会先把它砍掉，又变成静默降级。
+    // 先给标记预留长度再截断，否则 `truncate_chars_within` 会先把它砍掉，又变成静默降级。
     const MARK: &str = "（已压缩）";
     let out = compose_brief(&head, &state.files, 0, &evidence, 1);
     let limit = TASK_BRIEF_MAX_CHARS.saturating_sub(MARK.chars().count() + 1);
-    let mut truncated = truncate_chars(&out, limit);
+    let mut truncated = truncate_chars_within(&out, limit);
     truncated.push_str(MARK);
     truncated.push('\n');
     truncated
@@ -480,20 +481,6 @@ pub fn sync_paused_task_brief_user_message(
         name: Some(crate::cm_types::CRABMATE_PAUSED_TASK_NAME.to_string()),
         tool_call_id: None,
     });
-}
-
-/// 按 Unicode scalar 截断，超出时补省略号（不切半个 UTF-8）。
-#[must_use]
-pub fn truncate_chars(s: &str, max: usize) -> String {
-    if max == 0 {
-        return String::new();
-    }
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 /// 把任意 scope 归一为安全文件名主干。

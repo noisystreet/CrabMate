@@ -56,7 +56,7 @@ pub fn build_runtime_env_snapshot_markdown(
         c.runtime_env_snapshot_probe_cache_ttl_secs,
         session_permission_level,
     );
-    truncate_chars(&mut out, c.runtime_env_snapshot_max_chars);
+    truncate_in_place_with_notice(&mut out, c.runtime_env_snapshot_max_chars);
     Some(out)
 }
 
@@ -246,7 +246,10 @@ fn render_toolchain() -> String {
 
 /// 软上限：截断提示本身不计入 `max_chars`（与 `living_docs` / 依赖摘要同一约定），
 /// 因此被截断的正文会比预算多出约 40 字符。
-fn truncate_chars(out: &mut String, max_chars: usize) {
+///
+/// **原地改写**并写入本模块专属的提示文案（与 `crate::text_util` 三份纯函数契约不同），
+/// 故留本地。
+fn truncate_in_place_with_notice(out: &mut String, max_chars: usize) {
     if out.chars().count() <= max_chars {
         return;
     }
@@ -357,7 +360,7 @@ mod tests {
             body.contains("已按 runtime_env_snapshot_max_chars 截断"),
             "应出现截断标记（而不是静默丢弃）: {body}"
         );
-        // 上界只为挡住「无界增长」；`+64` 容纳截断提示本身（见 `truncate_chars` 的软上限说明）。
+        // 上界只为挡住「无界增长」；`+64` 容纳截断提示本身（见 `truncate_in_place_with_notice` 的软上限说明）。
         assert!(body.chars().count() <= 64 + 64, "截断后仍无界增长: {body}");
     }
 

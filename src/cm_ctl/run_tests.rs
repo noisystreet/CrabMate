@@ -5,8 +5,6 @@
 
 use super::*;
 use crate::cm_ctl::ops;
-use crate::cm_ctl::paths::CtlPaths;
-use crate::cm_ctl::port_pool::PortPool;
 use crate::cm_ctl::supervise::{StartSpec, Step, plan};
 use std::collections::BTreeMap;
 
@@ -25,12 +23,7 @@ fn cmd(name: Option<&str>) -> StartCmd {
     }
 }
 
-fn ctx_at(dir: &std::path::Path) -> Ctx {
-    Ctx {
-        paths: CtlPaths::for_test(dir),
-        pool: PortPool::default_pool(),
-    }
-}
+use crate::cm_ctl::testing::ctx_at;
 
 fn start(name: &str) -> Step {
     Step::Start {

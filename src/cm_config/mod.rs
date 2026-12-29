@@ -27,7 +27,6 @@ mod source;
 /// `#1247`：`cm_internal::observability` 曾有一份字节级相同的 `agent_log_json_truthy`，
 /// 现统一从本模块取用。
 pub(crate) use source::parse_bool_like;
-pub(crate) mod text_util;
 pub mod tool_write_effect;
 mod types;
 mod user_config_layers;

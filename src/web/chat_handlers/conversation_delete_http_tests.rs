@@ -4,12 +4,7 @@
 
 use crate::test_serve::start_test_serve;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 #[tokio::test]
 async fn delete_conversation_http_smoke_is_idempotent_and_validates_id() {

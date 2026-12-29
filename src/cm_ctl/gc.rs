@@ -405,8 +405,6 @@ fn instance_base_name(fname: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::cm_ctl::identity;
-    use crate::cm_ctl::paths::CtlPaths;
-    use crate::cm_ctl::port_pool::PortPool;
     use crate::cm_ctl::probe;
     use crate::cm_ctl::record::{self, InstanceState};
     use crate::cm_ctl::signal;
@@ -416,12 +414,7 @@ mod tests {
 
     use crate::test_fixtures::tempdir;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     /// 停掉的实例 + 数据目录 + 日志。
     fn stopped_instance(ctx: &Ctx, name: &str) -> (PathBuf, PathBuf) {

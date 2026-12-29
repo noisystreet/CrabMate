@@ -89,20 +89,13 @@ mod tests {
     use crate::cm_ctl::env_file::CredEnv;
     use crate::cm_ctl::identity;
     use crate::cm_ctl::ops::{self, Ctx, Origin, UpArgs};
-    use crate::cm_ctl::paths::CtlPaths;
-    use crate::cm_ctl::port_pool::PortPool;
     use crate::cm_ctl::query;
     use crate::cm_ctl::record::{self, InstanceRecord, InstanceState};
     use crate::cm_ctl::signal;
 
     use crate::test_fixtures::tempdir;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     /// 替身「长得像 serve」的进程。
     ///

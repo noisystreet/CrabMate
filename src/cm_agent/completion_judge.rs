@@ -16,6 +16,7 @@
 use async_trait::async_trait;
 
 use crate::cm_tool_result::ToolError;
+use crate::text_util::truncate_chars_with_ellipsis;
 
 /// 判定结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +121,7 @@ impl CompletionVerdict {
         let mut missing: Vec<String> = missing
             .into_iter()
             .take(Self::MAX_MISSING)
-            .map(|m| truncate_chars(m.trim(), Self::MAX_MISSING_CHARS))
+            .map(|m| truncate_chars_with_ellipsis(m.trim(), Self::MAX_MISSING_CHARS))
             .filter(|m| !m.is_empty())
             .collect();
         missing.shrink_to_fit();
@@ -139,8 +140,10 @@ impl CompletionVerdict {
         self.degraded = true;
         let reason = reason.into();
         if !reason.trim().is_empty() && self.missing.len() < Self::MAX_MISSING {
-            self.missing
-                .push(truncate_chars(reason.trim(), Self::MAX_MISSING_CHARS));
+            self.missing.push(truncate_chars_with_ellipsis(
+                reason.trim(),
+                Self::MAX_MISSING_CHARS,
+            ));
         }
         self
     }
@@ -183,16 +186,6 @@ impl CompletionVerdict {
         }
         self
     }
-}
-
-/// 按 Unicode scalar 截断（不是字节）。
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    if max_chars == 0 || s.chars().count() <= max_chars {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max_chars).collect();
-    out.push('…');
-    out
 }
 
 /// 跑一次判定并**统一施加锚点校验**。

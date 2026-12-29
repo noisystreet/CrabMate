@@ -69,13 +69,10 @@ pub fn load_agents_md_block(
     let note_len = TRUNCATION_NOTE.chars().count();
     if max_chars <= note_len {
         // 防御：配置校验保证 max_chars >= 1024，正常不会走到这里。
-        return Some(crate::cm_config::text_util::truncate_str_to_max_chars(
-            &out, max_chars,
-        ));
+        return Some(crate::text_util::truncate_chars(&out, max_chars));
     }
     // 预留提示长度，保证返回段落整体不超过 max_chars。
-    let mut truncated =
-        crate::cm_config::text_util::truncate_str_to_max_chars(&out, max_chars - note_len);
+    let mut truncated = crate::text_util::truncate_chars(&out, max_chars - note_len);
     truncated.push_str(TRUNCATION_NOTE);
     Some(truncated)
 }

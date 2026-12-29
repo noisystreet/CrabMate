@@ -4,17 +4,10 @@
 //! 测试路径仍是 `cm_ctl::ops::restart_tests`。
 
 use super::*;
-use crate::cm_ctl::paths::CtlPaths;
-use crate::cm_ctl::port_pool::PortPool;
 use crate::cm_ctl::record::{self, InstanceState};
 use crate::test_fixtures::tempdir;
 
-fn ctx_at(dir: &std::path::Path) -> Ctx {
-    Ctx {
-        paths: CtlPaths::for_test(dir),
-        pool: PortPool::default_pool(),
-    }
-}
+use crate::cm_ctl::testing::ctx_at;
 
 /// restart 从状态记录起步；运行期绑定比记录里的启动值新，必须覆盖它，
 /// 否则「复位 → 设新值」后重启会退回旧目录。

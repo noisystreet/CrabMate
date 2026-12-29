@@ -727,12 +727,7 @@ fn execute_restart(
 mod tests {
     use super::*;
 
-    fn ctx_at(dir: &Path) -> Ctx {
-        Ctx {
-            paths: CtlPaths::for_test(dir),
-            pool: PortPool::default_pool(),
-        }
-    }
+    use crate::cm_ctl::testing::ctx_at;
 
     #[test]
     fn down_missing_instance_is_idempotent_success() {

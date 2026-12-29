@@ -146,7 +146,7 @@ impl SubTaskReport {
         stats: SubTaskStats,
         max_summary_chars: usize,
     ) -> Self {
-        let (summary, summary_truncated) = truncate_chars(&summary.into(), max_summary_chars);
+        let (summary, summary_truncated) = truncate_with_flag(&summary.into(), max_summary_chars);
         let key_paths_truncated = key_paths.len() > Self::MAX_KEY_PATHS;
         let mut key_paths = key_paths;
         key_paths.truncate(Self::MAX_KEY_PATHS);
@@ -170,8 +170,9 @@ impl SubTaskReport {
 /// 按 **Unicode scalar** 截断（不是字节），截断时追加省略号。
 ///
 /// `max_chars == 0` 表示不限制（与配置项「`0` = 不限制」的惯例一致）。
-/// 返回 `(新串, 是否截断)`。
-fn truncate_chars(s: &str, max_chars: usize) -> (String, bool) {
+/// 返回 `(新串, 是否截断)`——比 `crate::text_util::truncate_chars_with_ellipsis` 多一个
+/// 「截没截」的布尔值（调用方要把它写进报告），故留本地。
+fn truncate_with_flag(s: &str, max_chars: usize) -> (String, bool) {
     if max_chars == 0 {
         return (s.to_string(), false);
     }

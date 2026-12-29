@@ -14,12 +14,7 @@ use serde_json::{Value, json};
 
 use crate::test_serve::start_test_serve;
 
-fn loopback_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("reqwest client")
-}
+use crate::test_support::loopback_http_client;
 
 /// `POST /workspace` → `(status, json)`；非 JSON body 直接判定为失败（本接口恒回 JSON）。
 async fn post_workspace(client: &reqwest::Client, base: &str, body: &Value) -> (u16, Value) {

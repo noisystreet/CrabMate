@@ -4,16 +4,9 @@
 //! 测试路径仍是 `cm_ctl::ops::up_tests`。
 
 use super::*;
-use crate::cm_ctl::paths::CtlPaths;
-use crate::cm_ctl::port_pool::PortPool;
 use crate::test_fixtures::tempdir;
 
-fn ctx_at(dir: &std::path::Path) -> Ctx {
-    Ctx {
-        paths: CtlPaths::for_test(dir),
-        pool: PortPool::default_pool(),
-    }
-}
+use crate::cm_ctl::testing::ctx_at;
 
 /// 待绑定（`workspace: None`）必须能进入启动规格，并带一条「工具面暂不可用」的提示。
 ///
