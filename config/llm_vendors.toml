@@ -18,6 +18,11 @@ models = []
 id = "kimi"
 adapter = "kimi"
 # 官方 Chat 当前含 kimi-k3；kimi-k2* 仍覆盖 k2.5/k2.6/k2.7-code。
+# 思考开关（`llm_kimi_thinking_disabled` / Web `llm_thinking_mode: off`）**只对 kimi-k2.5\*** 下发
+# `thinking: {"type": "disabled"}`：官方文档说 Kimi K3 系列**始终开启思考**，改用顶层 `reasoning_effort`
+# （`low`/`medium`/`high`/`xhigh`/`max`），**不使用 `thinking` 参数**——k3 下 `off` 退化成「不带该字段」
+# 是模型能力边界，不是漏判（#1672）。**kimi-k2.7-code\*** 只接受 `enabled`，传 `disabled` 会报错。
+# 文档：https://platform.kimi.com/docs/api/chat
 model_id_prefixes = ["kimi-k3", "kimi-k2"]
 api_base_contains = ["moonshot"]
 canonical_api_bases = [
@@ -59,6 +64,9 @@ models = [
 fold_system_into_user = true
 default_reasoning_split = true
 image_url_content_parts = false
+# 思考开关：**别**给 minimax 补 `thinking: {"type": "disabled"}`——网关对 m4 回 **400**（响应体还不是 JSON），
+# 整轮失败；`MiniMaxVendor::thinking_field` 恒为 None 是刻意的（#1672 实测）。
+# 智谱同类：glm-5.4 对 `disabled` 回 400 `Model does not support disabling thinking. Please use low, high, or max.`
 
 [[vendor.model_caps]]
 id_equals = ["MiniMax-M3"]
