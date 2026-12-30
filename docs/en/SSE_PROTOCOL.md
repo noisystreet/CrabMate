@@ -101,6 +101,7 @@ These are **top-level keys** alongside `v`. Only one variant should match; parse
 | `command_approval_request` | Approval for `run_command` / workflow | `onCommandApprovalRequest` |
 | `chat_ui_separator` | UI separator; `true` short, `false` long | `onChatUiSeparator` |
 | `conversation_saved` | Session persisted; `revision` for branching/conflict; optional **`tiktoken_prompt_tokens`** (legacy required fields plus Phase 3 soft fields below) | Updates `revision`; context meter prefers Server `used_input_tokens / max_input_tokens` |
+| `plan_artifact` | `#1660`: the **structured plan** (`agent_reply_plan` v1 copy) found in a **Plan**-mode turn's final answer, sent **after** `conversation_saved`; body: **`plan_id`** (`pa_` + 16 hex, **content-derived**), **`steps[]`** (`id` / `description`), **`revision`** (same value as the adjacent `conversation_saved.revision`), **`no_task`** (`true` ⇒ empty `steps`). Contract: [design/plan_artifact_confirmation.md](../design/plan_artifact_confirmation.md) | Web: render the plan card + confirm; confirming uses **`plan_confirmation`** on `POST /chat*`. **A missing frame is a valid turn** (no structured plan / not Plan mode) — never treat it as a protocol error |
 | `stream_draining` | Non-terminal wrap-up: model/tools done, persisting; `job_id` | Web: may enter Draining UI early; does **not** set `saw_stream_ended` |
 | `sse_capabilities` | First frame: `supported_sse_v`, `resume_ring_cap`, `job_id` (matches `x-stream-job-id`) | Official Web: compare to local **`SSE_PROTOCOL_VERSION`**; if match, **swallow**; else **`onError`** and stop. Integrations can persist `job_id` for resume |
 | `stream_ended` | End of stream; `job_id`, `reason` (`completed` / `truncated` / `cancelled` / `conflict` / `fallback` / `partial` / `no_output` / `gone`); optional **`tiktoken_prompt_tokens`** (successful path usually already sent `conversation_saved`). **`truncated`**: upstream `finish_reason == "length"` (token cap) or the stream was cut off before `[DONE]` (no clean finish); layer-1 truncation detection, which takes precedence over `fallback` / `completed` / `no_output` | Web: extract first and swallow (independent of other control-plane branches); update context meter; stop auto-reconnect |
@@ -436,6 +437,7 @@ CrabMate-specific events use `{"type":"CUSTOM","customType":"…","data":{…}}`
 | `thinking_trace` | `thinking_trace` | `on_thinking_trace` |
 | `timeline_log` | `timeline_log` | `on_timeline_log` |
 | `conversation_saved` | `conversation_saved` | `on_conversation_revision` (`data.revision`; optional **`data.tiktokenPromptTokens`** → status-bar context meter) |
+| `plan_artifact` | `plan_artifact` | `data.planId` / `data.steps[]` / `data.revision` / `data.noTask` (`#1660`; camelCase in `data`, same semantics as the snake-case v1 `plan_artifact`) |
 | `stream_draining` | `stream_draining` | `on_stream_draining` → Draining UI (keeps abort/resume; does not set `saw_stream_ended`) |
 | `chat_ui_separator` | `chat_ui_separator` | Ignored |
 | `sse_capabilities` | `sse_capabilities` | Ignored |

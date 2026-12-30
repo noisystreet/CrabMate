@@ -1,11 +1,13 @@
 //! 最终回答中的结构化「规划」产物：从 assistant content 中解析 JSON，替代 `## 规划` 等子串匹配。
 
+mod artifact_id;
 mod display;
 mod fence;
 mod parse;
 mod types;
 mod validate;
 
+pub use artifact_id::plan_artifact_id;
 pub use types::{
     AgentReplyPlanV1, PLAN_V1_EXAMPLE_JSON, PLAN_V1_REWRITE_BRIEF_RULES,
     PLAN_V1_REWRITE_EXAMPLE_JSON, PLAN_V1_SCHEMA_RULES, PlanArtifactError, PlanStepExecutorKind,

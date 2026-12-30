@@ -21,6 +21,7 @@ use log::debug;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 mod auto_resume;
+mod plan_artifact_sse;
 mod stream_finish;
 mod worker;
 

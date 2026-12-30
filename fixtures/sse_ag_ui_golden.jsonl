@@ -35,6 +35,7 @@ CUSTOM command_approval	{"type":"CUSTOM","customType":"command_approval","data":
 CUSTOM clarification_questionnaire	{"type":"CUSTOM","customType":"clarification_questionnaire","data":{"questionnaireId":"q1","intro":"请补充","questions":[{"id":"a","label":"A?","required":true}]}}	handled
 CUSTOM conversation_saved	{"type":"CUSTOM","customType":"conversation_saved","data":{"revision":42}}	handled
 CUSTOM conversation_saved with tiktoken	{"type":"CUSTOM","customType":"conversation_saved","data":{"revision":43,"tiktokenPromptTokens":{"prompt_tokens":1200,"tiktoken_model":"gpt-4o","used_input_tokens":1500,"max_input_tokens":9000,"counting_source":"provider_usage","provider_input_tokens":1500}}}	handled
+CUSTOM plan_artifact	{"type":"CUSTOM","customType":"plan_artifact","data":{"planId":"pa_0123456789abcdef","noTask":false,"steps":[{"id":"s1","description":"读 README 并改那一段"}],"revision":42}}	handled
 CUSTOM stream_draining	{"type":"CUSTOM","customType":"stream_draining","data":{"jobId":1}}	handled
 RUN_FINISHED with tiktoken	{"type":"RUN_FINISHED","threadId":"th-1","runId":"run-2","tiktokenPromptTokens":{"prompt_tokens":900,"tiktoken_model":"gpt-4o","used_input_tokens":1100,"max_input_tokens":9000}}	stream_ended
 CUSTOM turn_segment_start	{"type":"CUSTOM","customType":"turn_segment_start","data":{"segmentId":"s1","kind":"commentary","beforeToolCallId":"tc1"}}	handled

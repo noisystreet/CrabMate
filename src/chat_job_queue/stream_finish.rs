@@ -700,6 +700,8 @@ pub(crate) async fn stream_job_outcome_after_agent_turn(
                         )
                         .await;
                         saved_at = Some(Instant::now());
+                        super::plan_artifact_sse::emit_if_any(flight, messages, new_rev, sse_tx)
+                            .await;
                     }
                     // 落盘之后：已 strip 注入，形状贴近会话 store（非流式中途视图）。
                     let snapshot_state = serde_json::json!({

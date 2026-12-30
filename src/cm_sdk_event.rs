@@ -94,9 +94,9 @@ pub(crate) const AG_UI_KNOWN_TYPES: &[&str] = &[
     "CUSTOM",
 ];
 
-/// `customType` 全集：17 个来自 `SsePayload` 的 `Custom` 分支，加 `orchestration_route`。
+/// `customType` 全集：18 个来自 `SsePayload` 的 `Custom` 分支，加 `orchestration_route`。
 ///
-/// 注意它**不是** `SsePayload` 的 22 个变体——另 5 个走标准 AG-UI 事件
+/// 注意它**不是** `SsePayload` 的 23 个变体——另 5 个走标准 AG-UI 事件
 /// （`StreamEnded` / `Error` / `ToolCall` / `ToolResult` / `ToolOutputChunk`）。
 ///
 /// 与 [`AG_UI_KNOWN_TYPES`] 同理：这是驱动穷尽性测试的清单，生产路径不引用。
@@ -109,6 +109,7 @@ pub(crate) const CUSTOM_KNOWN_TYPES: &[&str] = &[
     "conversation_saved",
     "orchestration_route",
     "parsing_tool_calls",
+    "plan_artifact",
     "plan_required",
     "sse_capabilities",
     "stream_draining",
@@ -181,9 +182,9 @@ fn project_custom(frame: &Value) -> Projection {
                 permission_level: nested_str(data, &["permission_level"]),
             })
         }
-        // 表 B 明确丢弃的 17 项：UI 状态位、渲染面、持久化/能力协商、编排内部路由，
-        // 以及两个已知缺口（`clarification_questionnaire` 交互面、
-        // `thinking_trace` 思维链）——缺口记在 §5.1.1，不在这里扩面。
+        // 表 B 明确丢弃的 18 项：UI 状态位、渲染面、持久化/能力协商、编排内部路由，
+        // 以及三个已知缺口（`clarification_questionnaire` 交互面、`thinking_trace` 思维链、
+        // `plan_artifact` 计划卡 `#1660`）——缺口记在 §5.1.1，不在这里扩面。
         "tool_job_finished"
         | "tool_running"
         | "parsing_tool_calls"
@@ -193,6 +194,7 @@ fn project_custom(frame: &Value) -> Projection {
         | "turn_tool_phase_end"
         | "workspace_changed"
         | "plan_required"
+        | "plan_artifact"
         | "chat_ui_separator"
         | "conversation_saved"
         | "stream_draining"
@@ -264,7 +266,7 @@ mod tests {
     #[test]
     fn known_type_tables_match_variant_counts() {
         assert_eq!(AG_UI_KNOWN_TYPES.len(), 16, "AgUiEvent 变体数应为 16");
-        assert_eq!(CUSTOM_KNOWN_TYPES.len(), 18, "customType 全集应为 18");
+        assert_eq!(CUSTOM_KNOWN_TYPES.len(), 19, "customType 全集应为 19");
     }
 
     /// 两张表互不相交：AG-UI 帧 type 与 customType 是两个命名空间。

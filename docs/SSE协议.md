@@ -93,6 +93,7 @@
 | `command_approval_request` | `run_command` / 工作流等需用户审批 | `onCommandApprovalRequest` |
 | `chat_ui_separator` | 聊天区分隔线；`true` 短、`false` 长 | `onChatUiSeparator` |
 | `conversation_saved` | 本会话已成功落库；`revision`（`u64`）供 `POST /chat/branch` 与冲突检测；可选 **`tiktoken_prompt_tokens`**（必有旧字段 `prompt_tokens` + `tiktoken_model`；Phase 3 可选软字段见下） | Leptos：更新 `revision`；优先用 Server `used_input_tokens / max_input_tokens` 更新底栏 |
+| `plan_artifact` | `#1660`：**Plan** 模式回合终答里的**结构化计划**（`agent_reply_plan` v1 的副本），在 `conversation_saved` **之后**补发；体含 **`plan_id`**（`pa_` + 16 位十六进制，**内容派生**）、**`steps[]`**（`id` / `description`）、**`revision`**（与紧邻 `conversation_saved.revision` 同值）、**`no_task`**（`true` 时 `steps` 为空）。口径见 [design/plan_artifact_confirmation.md](design/plan_artifact_confirmation.md) | Web：画「计划卡 + 确认」；确认走 `POST /chat*` 的 **`plan_confirmation`**。**没有该帧是合法回合**（模型没给结构化计划 / 非 Plan 模式），不得当协议错误 |
 | `sse_capabilities` | 首帧能力：`supported_sse_v`、`resume_ring_cap`、`job_id`（与 `x-stream-job-id` 一致） | 官方 Web：与本地 **`SSE_PROTOCOL_VERSION`** 校验；匹配则**吞掉**（不当下文）；不匹配则 **`onError`** 并停止。集成方可据此保存 `job_id` 做重连 |
 | `stream_draining` | 非终态收尾：模型/工具已结束、正在落盘；`job_id` | Web：可提前进入 Draining 文案；**不**置 `saw_stream_ended` |
 | `stream_ended` | 流结束；`job_id`、`reason`（`completed` / `truncated` / `cancelled` / `conflict` / `fallback` / `partial` / `no_output` / `gone`）；可选 **`tiktoken_prompt_tokens`**（成功路径通常已先发 `conversation_saved`）。**`truncated`**：上游 `finish_reason == "length"`（token 上限）或流在 `[DONE]` 前被切断（无正常收尾）；层 1 截断识别，优先级高于 `fallback` / `completed` / `no_output` | Web：**先独立提取并吞掉**（不依赖其它控制面分支命中）；更新底栏用量并停止自动重连 |
@@ -452,6 +453,7 @@ CrabMate 专有事件通过 `{"type":"CUSTOM","customType":"…","data":{…}}` 
 | `thinking_trace` | `thinking_trace` | `on_thinking_trace` |
 | `timeline_log` | `timeline_log` | `on_timeline_log` |
 | `conversation_saved` | `conversation_saved` | `on_conversation_revision`（`data.revision`；可选 **`data.tiktokenPromptTokens`** → 底栏上下文用量） |
+| `plan_artifact` | `plan_artifact` | `data.planId` / `data.steps[]` / `data.revision` / `data.noTask`（`#1660`；`data` 字段用 camelCase，与 v1 `plan_artifact` 的 snake 面语义一致） |
 | `stream_draining` | `stream_draining` | `on_stream_draining` → Draining 文案（不清 abort/resume；不置 `saw_stream_ended`） |
 | `chat_ui_separator` | `chat_ui_separator` | 忽略 |
 | `sse_capabilities` | `sse_capabilities` | 忽略 |

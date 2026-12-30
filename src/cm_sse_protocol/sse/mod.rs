@@ -44,7 +44,8 @@ pub use stream_hub::{SseStreamHub, StreamPublisher};
 pub use control_mirror::SseControlMirror;
 pub use protocol::{
     ClarificationQuestionField, ClarificationQuestionnaireBody, CommandApprovalBody,
-    ConversationSavedBody, SseCapabilitiesBody, SseErrorBody, SsePayload, StreamDrainingBody,
-    StreamEndedBody, ThinkingTraceBody, TimelineLogBody, ToolCallSummary, ToolJobFinishedBody,
-    ToolOutputChunkBody, ToolResultBody, TurnSegmentEndBody, TurnSegmentStartBody, encode_message,
+    ConversationSavedBody, PlanArtifactBody, PlanArtifactStepBody, SseCapabilitiesBody,
+    SseErrorBody, SsePayload, StreamDrainingBody, StreamEndedBody, ThinkingTraceBody,
+    TimelineLogBody, ToolCallSummary, ToolJobFinishedBody, ToolOutputChunkBody, ToolResultBody,
+    TurnSegmentEndBody, TurnSegmentStartBody, encode_message,
 };

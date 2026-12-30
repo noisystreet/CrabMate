@@ -173,7 +173,7 @@ pub enum TurnEvent {
 | reducer 输入 | `cm_turn_layout::event::TurnEvent` | **6** | 仅 `cm_turn_layout`（`project.rs` / `replay.rs`），根上无 re-export |
 
 **实测事实二：草案 §7 风险表里「`SsePayload` → `TurnEvent` 单向派生」的前提不成立。
-  ** 文本增量**不在** `SsePayload` 里——22 个变体中没有任何 `*Delta` 载荷，`AssistantAnswerPhase` 只是个 `bool` 标志位。
+  ** 文本增量**不在** `SsePayload` 里——23 个变体中没有任何 `*Delta` 载荷，`AssistantAnswerPhase` 只是个 `bool` 标志位。
   真正的文本流是 `AgUiEvent::TextMessageContent { delta }`。所以正确的派生源是**线上帧 `AgUiEvent`**，`SsePayload` 只是它的 `Custom` 子载荷。
 
 **实测事实三：`AgUiEvent` 只有 `Serialize`，没有 `Deserialize`。
@@ -205,7 +205,7 @@ pub enum TurnEvent {
 | 15 | `STATE_DELTA` | **丢弃** | 同上 |
 | 16 | `CUSTOM` | **按 `customType` 分流** → 表 B | |
 
-**实测事实四：`SsePayload` 的 22 个变体只有 17 个走 `Custom`，另 5 个走标准事件——而 `tool_output_chunk` 是其中最危险的一个。**
+**实测事实四：`SsePayload` 的 23 个变体只有 18 个走 `Custom`，另 5 个走标准事件——而 `tool_output_chunk` 是其中最危险的一个。**
 
 `cm_sse_protocol::sse::ag_ui_convert` 是唯一的 `SsePayload → AgUiEvent` 转换点：
 
@@ -216,21 +216,22 @@ pub enum TurnEvent {
 | `ToolCall` | `TOOL_CALL_START`（再补 `TOOL_CALL_ARGS` / `TOOL_CALL_END`） |
 | `ToolResult` | `TOOL_CALL_RESULT` |
 | `ToolOutputChunk` | `TOOL_CALL_RESULT` + `metadata.partial = true` |
-| 其余 **17** 个 | `CUSTOM` |
+| 其余 **18** 个 | `CUSTOM` |
 
-所以 `customType` 全集是 **18** 个（17 个来自 `SsePayload`，加 `orchestration_route`——后者由编码器内部/测试直接构造，不来自 `SsePayload`）。
-  **它与 `SsePayload` 的 22 个不是同一个集合**，按 `SsePayload` 数变体是错的。
+所以 `customType` 全集是 **19** 个（18 个来自 `SsePayload`，加 `orchestration_route`——后者由编码器内部/测试直接构造，不来自 `SsePayload`）。
+  **它与 `SsePayload` 的 23 个不是同一个集合**，按 `SsePayload` 数变体是错的。
 
 **这里有一个必须点明的真实陷阱**：`tool_output_chunk`（长任务的流式输出片段）与 `tool_result`（最终结果）落在**同一个** `TOOL_CALL_RESULT` 上，
   只靠 `metadata.partial` 区分。若 SDK 的 `ToolResult` 不带 `partial`，消费方会把每一段流式片段都当成最终结果——这是**语义错误**，不是信息缺失。
   因此 `ToolResult` 变体**必须**携带 `partial: bool`，本片据此落地。
 
-**映射表 B：`customType`（18）**
+**映射表 B：`customType`（19）**
 
 | `customType` | → `SdkTurnEvent` | 理由 |
 |---|---|---|
 | `command_approval` | `Approval { command, args, permission_level }` | 唯一需要人工介入的回合内事件 |
 | `clarification_questionnaire` | **丢弃 —— 已知缺口 G1** | 见下 |
+| `plan_artifact` | **丢弃 —— 已知缺口 G3** | 计划卡 + 确认是交互面（`#1660`），形状同 G1 |
 | `tool_job_finished` | **丢弃** | 后台任务域的完成通知；回合内已由 `TOOL_CALL_RESULT` 覆盖 |
 | `tool_running` / `parsing_tool_calls` / `assistant_answer_phase` / `plan_required` / `turn_tool_phase_end` / `stream_draining` / `workspace_changed` | **丢弃** | 纯 UI 状态位（多为 `bool`），不属于回合语义 |
 | `turn_segment_start` / `turn_segment_end` / `chat_ui_separator` / `timeline_log` / `thinking_trace` | **丢弃** | 渲染面，喂 `cm_turn_layout` 的 reducer |
@@ -246,13 +247,15 @@ pub enum TurnEvent {
 - **G1 `clarification_questionnaire`**：问卷是交互面。`Approval` 变体已承载「回合暂停等人」这一类，但把问卷塞进 `Approval` 会让两者的处理逻辑混淆。
   **本片不扩**——此阶段 SDK 消费方拿不到问卷。
 - **G2 `REASONING_MESSAGE_*`（思维链）**：草案 5 变体无位置，且「思维链是否属回合可观察面」本身需要产品判断。**本片不扩**。
+- **G3 `plan_artifact`**（`#1660`）：Plan 模式终答的结构化计划 + 确认，与 G1 同属**交互面**——SDK 消费方拿不到计划卡，
+  也发不出 `plan_confirmation`。**本片不扩**（要扩得先决定 `TurnEvent` 是否承载「等用户确认计划」这类挂起态）。
 
 > 原先以为的「`tool_output_chunk` 缺口」经核实**不成立**：它已被合流到 `TOOL_CALL_RESULT`，闭合方式是给 `ToolResult` 加 `partial`（见事实四），
 > 而非新增变体。这条留在这里，是因为「拍脑袋列缺口」很容易漏掉这种——真实情况往往比缺口清单更复杂。
 
 **穷尽性怎么保证（`AgUiEvent` 没有 `Deserialize` 的前提下）**
 
-1. 代码维护 `AG_UI_KNOWN_TYPES`（16 项）与 `CUSTOM_KNOWN_TYPES`（18 项）两张常量表，两者**互不相交**。
+1. 代码维护 `AG_UI_KNOWN_TYPES`（16 项）与 `CUSTOM_KNOWN_TYPES`（19 项）两张常量表，两者**互不相交**。
 2. 测试遍历两张表的每一项，断言投影结果是 `Event` 或 `Dropped`，**不得落进 `Unknown`**；再断言表长等于各自的变体数。新增变体而忘了更新表 → 测试红。
 3. 未知字面量必须落进 `Unknown`（用一个反向测试钉住），证明兜底不是静默的。
 
