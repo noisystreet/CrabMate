@@ -164,6 +164,16 @@
             "nullable": true,
             "type": "string"
           },
+          "plan_confirmation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanConfirmationBody"
+              }
+            ],
+            "default": null,
+            "description": "`#1660` 切片 C：`plan_confirmation`（见 [`PlanConfirmationBody`]）。",
+            "nullable": true
+          },
           "readonly_tool_ttl_cache_secs": {
             "default": null,
             "format": "uint64",
@@ -410,6 +420,16 @@
             ],
             "nullable": true,
             "type": "string"
+          },
+          "plan_confirmation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanConfirmationBody"
+              }
+            ],
+            "default": null,
+            "description": "`#1660` 切片 C：`plan_confirmation`（见 [`PlanConfirmationBody`]）。",
+            "nullable": true
           },
           "readonly_tool_ttl_cache_secs": {
             "default": null,
@@ -1751,6 +1771,38 @@
           "caps"
         ],
         "title": "PermissionView",
+        "type": "object"
+      },
+      "PlanConfirmationBody": {
+        "additionalProperties": false,
+        "description": "`POST /chat*` 的 **`plan_confirmation`**（`#1660` 切片 C）：把 SSE `plan_artifact` 帧给的\n计划**确认**回来（步骤可被用户编辑）。\n\n服务端用它做三件事：按 `plan_id` 在会话 canonical 里**重算核对**（`PLAN_NOT_FOUND` / `PLAN_STALE`\n/ `PLAN_INVALID`，见 `cm_agent::plan_artifact::confirmation`），再把 `steps` 注入本轮 user 文本。\n契约见 `docs/design/plan_artifact_confirmation.md`。\n\n**不替你切模式**：带本字段的请求**必须**同时声明 `session_mode: \"act\"`（否则 400\n`PLAN_CONFIRMATION_REQUIRES_ACT`）—— 服务端不因为「你确认了计划」就改会话模式或抬权限。",
+        "properties": {
+          "expected_revision": {
+            "default": null,
+            "description": "客户端看到的会话 `revision`（`conversation_saved.revision`）；与当前不符 → `PLAN_STALE`。\n省略 = 不做防过期比对（不推荐）。",
+            "format": "uint64",
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "plan_id": {
+            "description": "SSE `plan_artifact.plan_id`：`pa_` + 16 位小写十六进制（内容派生，服务端会重算比对）。",
+            "type": "string"
+          },
+          "steps": {
+            "default": null,
+            "description": "用户确认（可编辑）后的步骤数组：`[{\"id\": \"…\", \"description\": \"…\"}]`，1～12 步。",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
         "type": "object"
       },
       "PluginsListResponse": {

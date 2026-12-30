@@ -17,8 +17,8 @@ use super::super::parse::{
 use crate::chat_job_queue;
 use crate::clarification_questionnaire::{
     ClarifyAnswersNormalized, merge_user_text_with_clarification_answers,
-    normalize_clarify_questionnaire_answers_raw,
 };
+use crate::cm_agent::plan_artifact::PlanConfirmationNormalized;
 use crate::redact;
 use crate::types::Message;
 use crate::user_message_file_refs::{
@@ -50,6 +50,7 @@ pub(crate) async fn prepare_json_chat_enqueue(
     state: &WebChatTurnAppFacet,
     user_trim: &str,
     clarify: Option<ClarifyAnswersNormalized>,
+    plan_confirmation: Option<PlanConfirmationNormalized>,
     image_urls: &[String],
     agent_role: Option<String>,
     session_mode: Option<String>,
@@ -79,6 +80,7 @@ pub(crate) async fn prepare_json_chat_enqueue(
         agent_role.as_deref(),
         session_mode.as_deref(),
         permission_level.as_deref(),
+        plan_confirmation.as_ref(),
     )
     .await
     .map_err(|e| bad_request(e.code(), e.message()))?;
@@ -102,6 +104,8 @@ pub(crate) async fn prepare_json_chat_enqueue(
 pub(crate) struct ParsedChatRequestForEnqueue {
     pub(crate) image_urls: Vec<String>,
     pub(crate) clarify: Option<ClarifyAnswersNormalized>,
+    /// `#1660` 切片 C：确认（可编辑）后的计划（`POST /chat*` 的 `plan_confirmation`）。
+    pub(crate) plan_confirmation: Option<PlanConfirmationNormalized>,
     pub(crate) user_trim: String,
     pub(crate) conversation_id: String,
     pub(crate) agent_role: Option<String>,
@@ -116,7 +120,12 @@ pub(crate) struct ParsedChatRequestForEnqueue {
     pub(crate) readonly_tool_ttl_cache_secs: Option<u64>,
 }
 
-type NormalizedChatEnqueuePayload = (Vec<String>, Option<ClarifyAnswersNormalized>, String);
+type NormalizedChatEnqueuePayload = (
+    Vec<String>,
+    Option<ClarifyAnswersNormalized>,
+    Option<PlanConfirmationNormalized>,
+    String,
+);
 
 fn normalize_chat_enqueue_payload(
     body: &ChatRequestBody,
@@ -124,39 +133,48 @@ fn normalize_chat_enqueue_payload(
     validate_chat_request_payload_limits(body)?;
     let image_urls = normalize_chat_image_urls(&body.image_urls)
         .map_err(|e| bad_request("INVALID_IMAGE_URLS", e))?;
-    let clarify = if let Some(ref c) = body.clarify_questionnaire_answers {
-        normalize_clarify_questionnaire_answers_raw(c.questionnaire_id.clone(), c.answers.clone())
-            .map_err(|e| bad_request("INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS", e))?
-    } else {
-        None
-    };
+    let (clarify, plan_confirmation) = super::turn_build::normalize_turn_side_payloads(body)?;
     let user_trim = body.message.trim();
-    if user_trim.is_empty() && image_urls.is_empty() && clarify.is_none() {
-        return Err(bad_request(
-            "EMPTY_MESSAGE",
-            "提问内容不能为空（若仅发图须至少附带一张图片；澄清问卷作答可单独提交）",
-        ));
-    }
+    super::turn_build::reject_empty_chat_message(
+        user_trim,
+        false,
+        !image_urls.is_empty(),
+        clarify.is_some(),
+        plan_confirmation.is_some(),
+    )?;
     reject_if_client_sse_protocol_invalid(body.client_sse_protocol)?;
-    Ok((image_urls, clarify, user_trim.to_string()))
+    Ok((
+        image_urls,
+        clarify,
+        plan_confirmation,
+        user_trim.to_string(),
+    ))
 }
 
 pub(crate) async fn parse_chat_request_for_enqueue(
     state: &WebChatTurnAppFacet,
     body: &ChatRequestBody,
 ) -> Result<ParsedChatRequestForEnqueue, (StatusCode, Json<ApiError>)> {
-    let (image_urls, clarify, user_trim) = normalize_chat_enqueue_payload(body)?;
-    let parsed =
-        parse_chat_request_for_enqueue_tail(state, body, image_urls, clarify, user_trim.as_str())?;
+    let (image_urls, clarify, plan_confirmation, user_trim) = normalize_chat_enqueue_payload(body)?;
+    let parsed = parse_chat_request_for_enqueue_tail(
+        state,
+        body,
+        image_urls,
+        clarify,
+        plan_confirmation,
+        user_trim.as_str(),
+    )?;
     ensure_bearer_api_key_for_chat(state, &parsed.llm_override).await?;
     Ok(parsed)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_chat_request_for_enqueue_tail(
     state: &WebChatTurnAppFacet,
     body: &ChatRequestBody,
     image_urls: Vec<String>,
     clarify: Option<ClarifyAnswersNormalized>,
+    plan_confirmation: Option<PlanConfirmationNormalized>,
     user_trim: &str,
 ) -> Result<ParsedChatRequestForEnqueue, (StatusCode, Json<ApiError>)> {
     let conversation_id = normalize_client_conversation_id(body.conversation_id.as_deref())
@@ -184,6 +202,7 @@ fn parse_chat_request_for_enqueue_tail(
     Ok(ParsedChatRequestForEnqueue {
         image_urls,
         clarify,
+        plan_confirmation,
         user_trim: user_trim.to_string(),
         conversation_id,
         agent_role,
@@ -256,6 +275,7 @@ pub(crate) async fn enqueue_and_wait_json_chat(
         &state,
         parsed.user_trim.as_str(),
         parsed.clarify.clone(),
+        parsed.plan_confirmation.clone(),
         &parsed.image_urls,
         parsed.agent_role.clone(),
         parsed.session_mode.clone(),

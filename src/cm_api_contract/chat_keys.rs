@@ -14,6 +14,7 @@ pub const CHAT_REQUEST_BODY_ALLOWED_KEYS: &[&str] = &[
     "image_urls",
     "message",
     "permission_level",
+    "plan_confirmation",
     "readonly_tool_ttl_cache_secs",
     "seed",
     "seed_policy",

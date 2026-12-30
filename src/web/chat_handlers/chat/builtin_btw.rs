@@ -150,6 +150,8 @@ async fn answer_btw(
         // `/btw` 不走 `run_agent_turn`，随后直接 `no_tools_chat_request`（无工具 → 无从越界），
         // 权限等级在这里不参与判定；传 `None` 只是「不覆盖会话已持久化的意图」。
         None,
+        // 旁路提问不接 `plan_confirmation`（`/btw` 不产生也不执行计划）。
+        None,
     )
     .await
     .map_err(|e| BtwFailure::Other(e.into_message()))?;

@@ -249,6 +249,7 @@ pub(crate) async fn chat_async_handler(
         &state,
         parsed.user_trim.as_str(),
         parsed.clarify.clone(),
+        parsed.plan_confirmation.clone(),
         &parsed.image_urls,
         parsed.agent_role.clone(),
         parsed.session_mode.clone(),

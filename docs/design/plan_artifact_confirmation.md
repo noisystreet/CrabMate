@@ -1,7 +1,7 @@
 # Plan 产物的结构化下发与用户确认（#1660）
 
-> **状态**：切片 B（SSE `plan_artifact`）与切片 A（Plan 模式要求结构化 + 耗尽降级）已落地；
-> 切片 C（`POST /chat*` 的 `plan_confirmation`）**未做**，见 §6。
+> **状态**：切片 B（SSE `plan_artifact`）、A（Plan 模式要求结构化 + 耗尽降级）与
+> C（`POST /chat*` 的 `plan_confirmation`）已落地；只剩 Client 仓那一片（见 §6）。
 > 关联：[`docs/SSE协议.md`](../SSE协议.md)、[`docs/命令行与路由.md`](../命令行与路由.md)、
 > `#1660`（本设计）、`#840`（Act 主路径 P–E–V，**不阻塞**本设计）。
 
@@ -70,9 +70,10 @@
 `steps[]` 只带 `id` / `description`：`workflow_node_id` 与 `executor_kind` 是工作流反思路径的
 校验件，Plan 产物不涉及，**不**进线协议（也不参与 `plan_id`）。
 
-### 4.2 请求字段 `plan_confirmation`（切片 C，未做）
+### 4.2 请求字段 `plan_confirmation`（已落地）
 
-顶层键加入 `CHAT_REQUEST_BODY_ALLOWED_KEYS`（**字母序二分数组**，插错位置会静默判成未知字段）：
+顶层键 `plan_confirmation`（`PlanConfirmationBody`）已加入 `CHAT_REQUEST_BODY_ALLOWED_KEYS`
+（**字母序二分数组**，插错位置会静默判成未知字段）：
 
 ```json
 {"message":"…","conversation_id":"…","session_mode":"act","plan_confirmation":{
@@ -80,22 +81,37 @@
   "steps":[{"id":"s1","description":"读 README 并改那一段"}]}}
 ```
 
-服务端行为（待做）：
+服务端（`web/chat_handlers/chat/{turn_build,enqueue}.rs` +
+`cm_agent::plan_artifact::confirmation`）：
 
-1. 用 `plan_id` 在**会话 canonical** 里重算核对（内容派生 ⇒ 无需新增存储列）；
-2. `expected_revision` 与会话当前 revision 不符 ⇒ 防过期错误；
-3. 把（可能被编辑过的）`steps` 注入本轮上下文，并以 `act` 执行**这一条普通回合**；
-4. **不**因收到 `plan_confirmation` 就自动切会话模式 —— 「不替用户拍板」这条不可退让。
+1. `steps` 形状校验（1～12 步、`id` 语法/去重/无首尾空白、`description` 非空且 ≤ 2000 字符、
+   未知字段拒绝）→ 非法 `PLAN_INVALID`；`plan_id` 须 `pa_` + 16 位**小写**十六进制。
+2. **必须同时 `session_mode: "act"`**（D8）：否则 `PLAN_CONFIRMATION_REQUIRES_ACT` ——
+   服务端**不**因为「你确认了计划」就改会话模式或抬权限。
+3. 在**会话 canonical** 里核对（D9）：`expected_revision` 给了且与当前不符 → `PLAN_STALE`；
+   `plan_id` 用 `find_confirmed_plan_in_messages` **重算**比对（与 SSE 下发同口径：只看 assistant
+   **可见正文**、`parse_agent_reply_plan_v1_plan_mode`）→ 找不到 `PLAN_NOT_FOUND`（新会话同理）。
+4. 把（可能被编辑过的）`steps` 合并进本轮 user 文本（`merge_user_text_with_plan_confirmation`：
+   一个 `agent_reply_plan` JSON 围栏 + 「按此顺序执行」），随后就是**一条普通 Act 回合**。
 
-## 5. 错误码（切片 C）
+`message` 可以为空（只点「确认」）—— `EMPTY_MESSAGE` 判定已把「带 `plan_confirmation`」算作有效载荷。
+`expected_revision` **省略**表示不做防过期比对（允许，但不推荐）。
+
+## 5. 错误码（已落地）
 
 | 码 | 含义 | 前端 |
 | --- | --- | --- |
 | `PLAN_NOT_FOUND` | 该 `plan_id` 在当前会话（或当前构建）里找不到 | 提示「计划已失效，请重新生成」 |
 | `PLAN_STALE` | `expected_revision` 落后（会话被 `/chat/branch` 截断或又有新回合） | 提示刷新会话后重试 |
-| `PLAN_INVALID` | `steps[]` 不合法（空 / 超条数上限 / 单步超长） | 就地表单校验提示 |
+| `PLAN_INVALID` | `steps[]` 不合法（空 / 超 12 步 / id 语法 / 重复 / 未知字段 / `plan_id` 形状） | 就地表单校验提示 |
+| `PLAN_CONFIRMATION_REQUIRES_ACT` | 带 `plan_confirmation` 但没同时声明 `session_mode: "act"` | 提示先切到 Act 再确认（**不**自动切） |
 
-不复用 `CONVERSATION_CONFLICT`：它表示「写冲突」，与「计划过期」的处置不同。
+全部为 **400**，且不复用 `CONVERSATION_CONFLICT`（那是「写冲突」，处置不同）。
+
+| # | 决策 | 取值 | 状态 |
+| --- | --- | --- | --- |
+| D8 | **模式**：确认是否自动切 Act | **不切**。带 `plan_confirmation` 的请求必须**自己**声明 `session_mode: "act"`，否则 400 `PLAN_CONFIRMATION_REQUIRES_ACT` —— 「不替用户拍板」是硬口径，也避免半执行（只读 caps + 已确认计划）这种自相矛盾态 | 已落地 |
+| D9 | 核对口径 | `plan_id` 在 canonical 里按**可见正文**、`parse_agent_reply_plan_v1_plan_mode` **重算**（与 SSE 下发同口径）；`expected_revision` 可选，给了就严格比对 | 已落地 |
 
 ## 6. 分片与进度
 
@@ -103,7 +119,7 @@
 | --- | --- | --- |
 | A | Plan 模式**要求**结构化计划（`PlanRequirementSource::SessionModePlan`）+ 耗尽**降级**为正文 + 步数放宽到 12（D7） | **已落地** |
 | B | SSE `plan_artifact` + `plan_artifact_id` + 分类/AG-UI/SDK 清单 + 金样 + 文档 | **已落地** |
-| C | `plan_confirmation` 请求字段 + 三个错误码 + 注入执行 | 未做 |
+| C | `plan_confirmation` 请求字段 + 四个错误码 + canonical 核对 + 注入执行 | **已落地** |
 | D | Client 仓：`parser_v2` / `sse_dispatch` 接 `plan_artifact`（本仓 golden 与两份协议文档已备齐）+ 计划卡 UI | 未做（另一仓） |
 
 切片 A 落地时避开的两个坑（勿退回去）：

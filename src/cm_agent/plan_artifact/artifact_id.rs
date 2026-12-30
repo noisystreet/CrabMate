@@ -9,7 +9,9 @@ use std::hash::{Hash, Hasher};
 use super::AgentReplyPlanV1;
 
 /// 与其它 id 空间（`tooljob_…`、`msg-…`）同风格的**可读前缀**。
-const PLAN_ID_PREFIX: &str = "pa_";
+pub(super) const PLAN_ID_PREFIX: &str = "pa_";
+/// `plan_id` 里十六进制段的长度（**唯一**来源；`confirmation.rs` 的校验与这里同源）。
+pub(super) const PLAN_ID_HEX_LEN: usize = 16;
 
 /// 计划指纹：`pa_` + 16 位十六进制。
 ///
@@ -27,7 +29,11 @@ pub fn plan_artifact_id(plan: &AgentReplyPlanV1) -> String {
         step.id.hash(&mut h);
         step.description.hash(&mut h);
     }
-    format!("{PLAN_ID_PREFIX}{:016x}", h.finish())
+    format!(
+        "{PLAN_ID_PREFIX}{:0width$x}",
+        h.finish(),
+        width = PLAN_ID_HEX_LEN
+    )
 }
 
 #[cfg(test)]

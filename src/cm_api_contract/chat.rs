@@ -55,6 +55,30 @@ pub struct ClarifyQuestionnaireAnswersBody {
     pub answers: serde_json::Value,
 }
 
+/// `POST /chat*` 的 **`plan_confirmation`**（`#1660` 切片 C）：把 SSE `plan_artifact` 帧给的
+/// 计划**确认**回来（步骤可被用户编辑）。
+///
+/// 服务端用它做三件事：按 `plan_id` 在会话 canonical 里**重算核对**（`PLAN_NOT_FOUND` / `PLAN_STALE`
+/// / `PLAN_INVALID`，见 `cm_agent::plan_artifact::confirmation`），再把 `steps` 注入本轮 user 文本。
+/// 契约见 `docs/design/plan_artifact_confirmation.md`。
+///
+/// **不替你切模式**：带本字段的请求**必须**同时声明 `session_mode: "act"`（否则 400
+/// `PLAN_CONFIRMATION_REQUIRES_ACT`）—— 服务端不因为「你确认了计划」就改会话模式或抬权限。
+#[derive(Deserialize, Serialize, Clone, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanConfirmationBody {
+    /// SSE `plan_artifact.plan_id`：`pa_` + 16 位小写十六进制（内容派生，服务端会重算比对）。
+    pub plan_id: String,
+    /// 客户端看到的会话 `revision`（`conversation_saved.revision`）；与当前不符 → `PLAN_STALE`。
+    /// 省略 = 不做防过期比对（不推荐）。
+    #[serde(default)]
+    pub expected_revision: Option<u64>,
+    /// 用户确认（可编辑）后的步骤数组：`[{"id": "…", "description": "…"}]`，1～12 步。
+    #[serde(default)]
+    #[schemars(schema_with = "schema_open_object_array")]
+    pub steps: serde_json::Value,
+}
+
 /// 同步/流式对话共有字段。顶层 JSON 键白名单见 [`super::chat_keys`]；
 /// 未知顶层键在自定义 [`Deserialize`] 中拒绝。
 pub struct ChatRequestBody {
@@ -79,6 +103,8 @@ pub struct ChatRequestBody {
     pub client_sse_protocol: Option<u8>,
     pub image_urls: Vec<String>,
     pub clarify_questionnaire_answers: Option<ClarifyQuestionnaireAnswersBody>,
+    /// `#1660` 切片 C：把 SSE `plan_artifact` 给的计划确认回来（步骤可编辑）。
+    pub plan_confirmation: Option<PlanConfirmationBody>,
 }
 
 /// `POST /chat/async`：与 [`ChatRequestBody`] 同形，另可选 `webhook_url` / `webhook_secret`。
@@ -304,6 +330,9 @@ pub struct ChatRequestBodyWire {
     pub image_urls: Vec<String>,
     #[serde(default)]
     pub clarify_questionnaire_answers: Option<ClarifyQuestionnaireAnswersBody>,
+    /// `#1660` 切片 C：`plan_confirmation`（见 [`PlanConfirmationBody`]）。
+    #[serde(default)]
+    pub plan_confirmation: Option<PlanConfirmationBody>,
 }
 
 impl From<ChatRequestBodyWire> for ChatRequestBody {
@@ -325,6 +354,7 @@ impl From<ChatRequestBodyWire> for ChatRequestBody {
             client_sse_protocol: s.client_sse_protocol,
             image_urls: s.image_urls,
             clarify_questionnaire_answers: s.clarify_questionnaire_answers,
+            plan_confirmation: s.plan_confirmation,
         }
     }
 }
@@ -507,6 +537,7 @@ mod b5_roundtrip_serde_tests {
             client_sse_protocol: Some(2),
             image_urls: vec![],
             clarify_questionnaire_answers: None,
+            plan_confirmation: None,
         };
         let s = serde_json::to_string(&wire).expect("serialize wire");
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();

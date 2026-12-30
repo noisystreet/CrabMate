@@ -181,6 +181,7 @@ async fn chat_stream_build_turn_seed(
         p.agent_role.as_deref(),
         p.session_mode.as_deref(),
         p.permission_level.as_deref(),
+        p.plan_confirmation.as_ref(),
     )
     .await
     .map_err(|e| {
