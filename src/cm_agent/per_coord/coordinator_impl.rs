@@ -57,6 +57,7 @@ impl PerCoordinator {
             PlanRequirementSource::None => "none",
             PlanRequirementSource::ConfigAlways => "config_always",
             PlanRequirementSource::WorkflowReflection => "workflow_reflection",
+            PlanRequirementSource::SessionModePlan => "session_mode_plan",
         }
     }
 
@@ -84,11 +85,16 @@ impl PerCoordinator {
     pub fn new(init: PerCoordinatorInit) -> Self {
         let initial_source = match init.final_plan_policy {
             FinalPlanRequirementMode::Always => PlanRequirementSource::ConfigAlways,
+            // `#1660` 切片 A：Plan 模式的默认策略也是 `WorkflowReflection`，让它对 Plan 回合生效。
+            FinalPlanRequirementMode::WorkflowReflection if init.plan_mode_active => {
+                PlanRequirementSource::SessionModePlan
+            }
             _ => PlanRequirementSource::None,
         };
         Self {
             reflection: WorkflowReflectionController::new(init.reflection_default_max_rounds),
             final_plan_policy: init.final_plan_policy,
+            plan_mode_active: init.plan_mode_active,
             plan_rewrite_max_attempts: init.plan_rewrite_max_attempts.max(1),
             final_plan_require_strict_workflow_node_coverage: init
                 .final_plan_require_strict_workflow_node_coverage,

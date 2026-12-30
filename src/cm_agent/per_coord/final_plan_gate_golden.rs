@@ -47,6 +47,7 @@ fn source_from_label(label: &str) -> PlanRequirementSource {
         "none" => PlanRequirementSource::None,
         "workflow_reflection" => PlanRequirementSource::WorkflowReflection,
         "config_always" => PlanRequirementSource::ConfigAlways,
+        "session_mode_plan" => PlanRequirementSource::SessionModePlan,
         other => panic!("unknown source label: {other}"),
     }
 }
@@ -75,6 +76,9 @@ fn route_label(route: FinalPlanGateRoute) -> &'static str {
         FinalPlanGateRoute::PendingSemanticConsistencyLlm => "pending_semantic_consistency_llm",
         FinalPlanGateRoute::SemanticsFailedRequestRewrite => "semantics_failed_request_rewrite",
         FinalPlanGateRoute::SemanticsFailedRewriteExhausted => "semantics_failed_rewrite_exhausted",
+        FinalPlanGateRoute::SemanticsFailedRewriteExhaustedDegraded => {
+            "semantics_failed_rewrite_exhausted_degraded"
+        }
         FinalPlanGateRoute::SemanticConsistencyAcceptedStop => "semantic_consistency_accepted_stop",
         FinalPlanGateRoute::SemanticMismatchRequestRewrite => "semantic_mismatch_request_rewrite",
         FinalPlanGateRoute::SemanticMismatchRewriteExhausted => {
@@ -108,6 +112,12 @@ fn assistant_from_label(label: &str) -> Message {
 ```"#,
         ),
         "no_plan" => Message::assistant_only("no json plan".to_string()),
+        // `#1660` 切片 A：多步计划（无 `workflow_node_id`）——Plan 模式接受，其余路径仍是固定单步。
+        "multi_step_plan" => Message::assistant_only(
+            r#"```json
+{"type":"agent_reply_plan","version":1,"steps":[{"id":"s1","description":"a"},{"id":"s2","description":"b"}]}
+```"#,
+        ),
         other => panic!("unknown assistant label: {other}"),
     }
 }
@@ -126,6 +136,7 @@ fn gate_args<'a>(
         cfg,
         workspace_is_set: false,
         gate_context: build_final_plan_gate_context(policy, source),
+        plan_mode_active: source == PlanRequirementSource::SessionModePlan,
         final_plan_require_strict_workflow_node_coverage: false,
         final_plan_semantic_check_enabled: false,
         final_plan_semantic_check_max_non_readonly_tools: 0,
@@ -187,14 +198,14 @@ fn assert_step_check(ctx: &str, body: &serde_json::Value) {
     let source = source_from_label(body_str(body, "source", ctx));
     let attempts = body["attempts"].as_u64().unwrap_or(0) as usize;
     let max_attempts = body["max_attempts"].as_u64().unwrap_or(2) as usize;
-    let o = step_check_structured_plan(gate_args(
-        &msg,
-        policy,
-        source,
-        attempts,
-        max_attempts,
-        &cfg,
-    ));
+    let mut args = gate_args(&msg, policy, source, attempts, max_attempts, &cfg);
+    // 可选用例字段：`plan_mode_active` 默认由 `source` 推（`session_mode_plan` ⇒ true），
+    // 但 `#1660` 切片 A 的降级/步数是**回合属性**，故允许用例显式覆盖以钉住
+    // 「source 被工作流反思改写后仍走 Plan 口径」。
+    if let Some(v) = body.get("plan_mode_active").and_then(|x| x.as_bool()) {
+        args.plan_mode_active = v;
+    }
+    let o = step_check_structured_plan(args);
     assert_eq!(
         route_label(o.route),
         body_str(body, "expect_route", ctx),
@@ -295,6 +306,7 @@ fn assert_gate_context(ctx: &str, body: &serde_json::Value) {
             FinalPlanRequirePlanReason::WorkflowReflectionActive => {
                 "workflow_reflection_active"
             }
+            FinalPlanRequirePlanReason::SessionModePlan => "session_mode_plan",
             FinalPlanRequirePlanReason::NoActiveRequirement => "no_active_requirement",
         },
         expect_reason,

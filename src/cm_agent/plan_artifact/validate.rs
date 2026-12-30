@@ -234,6 +234,109 @@ pub fn validate_agent_reply_plan_v1_with_validate_only_binding_ids(
     Ok(())
 }
 
+/// **Plan 模式**（`session_mode == plan`）终答计划允许的最大步数。
+///
+/// 别处的 `agent_reply_plan` v1 是**固定单步**（`PLAN_FIXED_MAX_STEPS = 1`，多步仅限「每步
+/// 绑定 `workflow_node_id` + 有 validate-only 绑定上下文」的例外）；Plan 模式的产物是给人
+/// **看与确认**的分步方案，没有工作流节点可绑，因此单独放宽步数上限（`#1660` 切片 A）。
+pub const PLAN_MODE_MAX_STEPS: usize = 12;
+
+/// Plan 模式的校验：头部（`type` / `version` / `no_task`）同 `validate_agent_reply_plan_v1`，
+/// 但步数上限放宽到 [`PLAN_MODE_MAX_STEPS`]，且**不**要求 `workflow_node_id` 绑定
+/// （Plan 模式是只读回合，没有 `workflow_validate_only` 上下文）。
+pub fn validate_agent_reply_plan_v1_plan_mode(
+    p: &AgentReplyPlanV1,
+) -> Result<(), PlanArtifactError> {
+    if validate_agent_reply_plan_v1_header(p)? {
+        return Ok(());
+    }
+    if p.steps.len() > PLAN_MODE_MAX_STEPS {
+        return Err(PlanArtifactError::TooManySteps {
+            max: PLAN_MODE_MAX_STEPS,
+            got: p.steps.len(),
+        });
+    }
+    let mut seen_step_ids = HashSet::<String>::new();
+    for (i, s) in p.steps.iter().enumerate() {
+        validate_single_plan_step_v1(i, s, &mut seen_step_ids)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod plan_mode_validation_tests {
+    use super::super::types::{AgentReplyPlanV1, PlanArtifactError, PlanStepV1};
+    use super::{PLAN_MODE_MAX_STEPS, validate_agent_reply_plan_v1_plan_mode};
+
+    fn multi(n: usize) -> AgentReplyPlanV1 {
+        AgentReplyPlanV1 {
+            plan_type: "agent_reply_plan".into(),
+            version: 1,
+            no_task: false,
+            steps: (0..n)
+                .map(|i| PlanStepV1 {
+                    id: format!("s{}", i + 1),
+                    description: format!("step {i}"),
+                    workflow_node_id: None,
+                    executor_kind: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn plan_mode_allows_multi_step_without_workflow_binding() {
+        assert!(
+            validate_agent_reply_plan_v1_plan_mode(&multi(3)).is_ok(),
+            "Plan 模式的步骤不带 workflow_node_id 也必须能多步"
+        );
+    }
+
+    #[test]
+    fn plan_mode_caps_step_count() {
+        assert!(validate_agent_reply_plan_v1_plan_mode(&multi(PLAN_MODE_MAX_STEPS)).is_ok());
+        let err = validate_agent_reply_plan_v1_plan_mode(&multi(PLAN_MODE_MAX_STEPS + 1))
+            .expect_err("超过上限须拒绝");
+        assert!(matches!(
+            err,
+            PlanArtifactError::TooManySteps { max, .. } if max == PLAN_MODE_MAX_STEPS
+        ));
+    }
+
+    #[test]
+    fn plan_mode_still_checks_step_fields_and_no_task() {
+        let mut dup = multi(2);
+        dup.steps[1].id = "s1".into();
+        assert!(
+            validate_agent_reply_plan_v1_plan_mode(&dup).is_err(),
+            "id 重复"
+        );
+
+        let mut empty_desc = multi(2);
+        empty_desc.steps[0].description = "   ".into();
+        assert!(
+            validate_agent_reply_plan_v1_plan_mode(&empty_desc).is_err(),
+            "description 为空"
+        );
+
+        let no_task_with_steps = AgentReplyPlanV1 {
+            no_task: true,
+            ..multi(1)
+        };
+        assert!(
+            validate_agent_reply_plan_v1_plan_mode(&no_task_with_steps).is_err(),
+            "no_task 与 steps 互斥"
+        );
+
+        let no_task_empty = AgentReplyPlanV1 {
+            no_task: true,
+            steps: Vec::new(),
+            ..multi(0)
+        };
+        assert!(validate_agent_reply_plan_v1_plan_mode(&no_task_empty).is_ok());
+    }
+}
+
 #[cfg(test)]
 mod validate_workflow_binding_tests {
     use super::super::types::{AgentReplyPlanV1, PlanArtifactError, PlanStepV1};

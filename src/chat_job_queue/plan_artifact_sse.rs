@@ -5,7 +5,7 @@
 
 use tokio::sync::mpsc;
 
-use crate::cm_agent::plan_artifact::{parse_agent_reply_plan_v1, plan_artifact_id};
+use crate::cm_agent::plan_artifact::{parse_agent_reply_plan_v1_plan_mode, plan_artifact_id};
 use crate::cm_types::SessionMode;
 use crate::per_turn_flight::PerTurnFlight;
 use crate::types::Message;
@@ -61,7 +61,9 @@ fn frame_line(mode: SessionMode, messages: &[Message], revision: u64) -> Option<
         .rev()
         .find(|m| m.role == "assistant" && m.tool_calls.is_none())?;
     let visible = crate::types::message_content_as_str(&last.content)?;
-    let plan = parse_agent_reply_plan_v1(visible).ok()?;
+    // 与门控同一个解析口（`#1660` 切片 A 起 Plan 模式允许多步；固定单步的解析口会把
+    // 分步方案判成非法 ⇒ 帧消失，于是「用户看得到计划、却拿不到计划卡」）。
+    let plan = parse_agent_reply_plan_v1_plan_mode(visible).ok()?;
     let body = crate::sse::PlanArtifactBody {
         plan_id: plan_artifact_id(&plan),
         no_task: plan.no_task,
@@ -213,6 +215,31 @@ mod tests {
             steps[0].get("description").and_then(|x| x.as_str()),
             Some("读 README 并改那一段"),
             "取的是**终答**那份计划，不是规划轮里的"
+        );
+    }
+
+    #[test]
+    fn frame_carries_multi_step_plan_in_plan_mode() {
+        // `#1660` 切片 A：Plan 模式允许多步计划 ⇒ 帧要把全部步骤带出去（固定单步的解析口
+        // 会把这份判成非法，于是「正文有计划、SSE 没计划卡」）。
+        let multi = "```json\n{\"type\":\"agent_reply_plan\",\"version\":1,\"steps\":[\
+                     {\"id\":\"s1\",\"description\":\"读 README\"},\
+                     {\"id\":\"s2\",\"description\":\"改那一段\"},\
+                     {\"id\":\"s3\",\"description\":\"跑测试\"}]}\n```";
+        let messages = vec![
+            Message::user_only("帮我改一下 README"),
+            Message::assistant_only(multi),
+        ];
+        let line = frame_line(SessionMode::Plan, &messages, 9).expect("多步计划也该发帧");
+        let (_, frame) = v2_custom(&line);
+        let steps = frame
+            .get("steps")
+            .and_then(|x| x.as_array())
+            .expect("steps 数组");
+        assert_eq!(steps.len(), 3);
+        assert_eq!(
+            steps[2].get("description").and_then(|x| x.as_str()),
+            Some("跑测试")
         );
     }
 

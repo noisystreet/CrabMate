@@ -40,6 +40,7 @@ fn pc(policy: FinalPlanRequirementMode) -> PerCoordinator {
         final_plan_require_strict_workflow_node_coverage: false,
         final_plan_semantic_check_enabled: false,
         final_plan_semantic_check_max_non_readonly_tools: 0,
+        plan_mode_active: false,
     })
 }
 
