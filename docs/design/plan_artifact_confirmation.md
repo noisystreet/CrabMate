@@ -1,6 +1,6 @@
 # Plan 产物的结构化下发与用户确认（#1660）
 
-> **状态**：切片 B 已落地（2026-12，SSE `plan_artifact`）；切片 A（Plan 模式要求结构化）与
+> **状态**：切片 B（SSE `plan_artifact`）与切片 A（Plan 模式要求结构化 + 耗尽降级）已落地；
 > 切片 C（`POST /chat*` 的 `plan_confirmation`）**未做**，见 §6。
 > 关联：[`docs/SSE协议.md`](../SSE协议.md)、[`docs/命令行与路由.md`](../命令行与路由.md)、
 > `#1660`（本设计）、`#840`（Act 主路径 P–E–V，**不阻塞**本设计）。
@@ -19,23 +19,24 @@
 
 | 事实 | 锚点 |
 | --- | --- |
-| 结构化计划**不一定存在**：`final_plan_requirement` 只有 `never` / `workflow_reflection`（默认） / `always`，**与 `session_mode` 无关** | `src/cm_config/final_plan_requirement_mode.rs`、`per_coord/final_plan_gate_context.rs` |
-| Plan 模式提示词只说「**可含**分步说明或结构化规划」 | `config/prompts/mode_plan.md` |
+| 结构化计划**不一定存在**：`final_plan_requirement` 只有 `never` / `workflow_reflection`（默认） / `always`；**切片 A 之前**它与 `session_mode` 无关 | `src/cm_config/final_plan_requirement_mode.rs`、`per_coord/final_plan_gate_context.rs` |
+| Plan 模式提示词**曾**只说「**可含**分步说明或结构化规划」（切片 A 改成「须」） | `config/prompts/mode_plan.md` |
 | 展示投影会**吃掉**计划 JSON（转成 `1. \`id\`: desc` 有序列表，或删围栏） | `src/cm_runtime/message_display.rs`、`src/cm_agent/plan_artifact/display.rs` |
 | 控制面曾是**预留**：`SsePayload::PlanRequired { plan_required: bool }` 在生产路径**从未被发出** | `src/cm_sse_protocol/sse/protocol.rs` |
 | 「确认」的既有先例是**请求字段**：`clarify_questionnaire_answers` | `src/cm_api_contract/chat.rs`、`chat_keys.rs` |
 | 会话 `revision` + `CONVERSATION_CONFLICT` 语义已有；`/chat/branch` 用 `expected_revision` | `docs/命令行与路由.md` |
 
-## 3. 决策（D1–D6）
+## 3. 决策（D1–D7）
 
 | # | 决策 | 取值 | 状态 |
 | --- | --- | --- | --- |
 | D1 | **可判别**怎么做 | 新增 SSE 控制面 **`plan_artifact`**（体含 `plan_id` / `steps[]` / `revision` / `no_task`），在 `conversation_saved` 之后补发。**不**改预留的 `plan_required`（那是 boolean，改形状属破坏性）。**不**让 Client 从正文解析 JSON | 已落地 |
-| D2 | Plan 模式是否**强制**结构化 | 首版**不强制**：模型没给合法计划就**不发帧**，消费方必须把它当寻常回合。强制（把 `session_mode == plan` 视为 `always` + 耗尽时降级为正文）留在切片 A | 未做 |
+| D2 | Plan 模式是否**强制**结构化 | **强制**（策略不是 `never` 时）：`plan_requirement_source = SessionModePlan`，终答须嵌 `agent_reply_plan` v1；重写次数耗尽**降级**为正文并正常收尾（**不**发 SSE 错误，也**不**发帧）。降级/步数按**回合属性** `plan_mode_active` 判，`source` 被工作流反思改写也不丢。工作流反思那条路径的报错收尾**不变** | 已落地 |
 | D3 | 是否进历史 | 首版**不新增历史元数据**：canonical 里仍是正文内嵌 JSON（既有行为）。重载会话后**无法**凭历史确认计划 | 已按此实现 |
 | D4 | 防过期判据 | `plan_id` = `pa_` + 16 位十六进制，**内容派生**（`no_task` + 每步 `id`/`description`）；确认请求带 `plan_id` + `expected_revision` | `plan_id` 已落地；核对未做 |
-| D5 | 可编辑 | 确认请求回传**编辑后**的 `steps[]`；服务端只做宽松校验（非空 / 条数 / 单步长度），**不**比对原计划——「改了」不等于「没确认」 | 未做 |
+| D5 | 可编辑 | 确认请求回传**编辑后**的 `steps[]`；服务端只做宽松校验（非空 / 条数 / 单步长），**不**比对原计划——「改了」不等于「没确认」 | 未做 |
 | D6 | 拒绝语义 | 不切模式、留在 Plan，等用户改需求或再问一轮（一句话，无代码） | 已定 |
+| D7 | **步数** | `agent_reply_plan` v1 别处是**固定单步**（多步仅限「每步绑 `workflow_node_id` + 有 validate-only 上下文」）。Plan 模式的产物是给人看的分步方案、没有节点可绑，故单独放开到 **`PLAN_MODE_MAX_STEPS = 12`**（`validate_agent_reply_plan_v1_plan_mode` / `parse_agent_reply_plan_v1_plan_mode`）；**其余路径一字不变** | 已落地 |
 
 ## 4. 线协议
 
@@ -53,15 +54,17 @@
  "data":{"planId":"pa_…","noTask":false,"steps":[{"id":"s1","description":"…"}],"revision":42}}
 ```
 
-下发规则（`src/chat_job_queue/stream_finish.rs` 的 `plan_artifact_sse_line`）：
+下发规则（`src/chat_job_queue/plan_artifact_sse.rs` 的 `frame_line`）：
 
 - **只看本回合生效的 `session_mode`**（请求 > 会话持久值 > 角色默认 > 配置默认），`plan` 之外一律不发；
 - 取本轮最后一条 `user` 之后**末条不带 `tool_calls` 的 assistant**；解析失败 ⇒ 不发帧；
+- 用 **`parse_agent_reply_plan_v1_plan_mode`**（与门控同一个解析口，见 D7）：Plan 模式允许多步，
+  用别处的固定单步解析口会把分步方案判成非法 ⇒「正文有计划、SSE 没计划卡」；
 - 解析只认**可见正文**（`message_content_as_str`），**不合并思维链**：终答门控走的是
   `parse_agent_reply_plan_v1_from_assistant_message`（合并 `reasoning_content`，因为有些网关把
   JSON 放进思维链），但那是**校验**口径；发帧是给用户**确认**用的 —— 正文里没这段话就不该弹确认卡；
 - `revision` 是**落盘后**的会话 revision，与紧邻的 `conversation_saved.revision` 同值；
-- **缺帧是合法回合**（模型没给结构化计划 / 非 Plan 模式）：消费方不得报错、不得重试；
+- **缺帧是合法回合**（模型没给结构化计划 / 非 Plan 模式 / Plan 下已降级）：消费方不得报错、不得重试；
 - 帧在 `conversation_saved` 之后、`stream_ended` 之前；不进模型上下文。
 
 `steps[]` 只带 `id` / `description`：`workflow_node_id` 与 `executor_kind` 是工作流反思路径的
@@ -98,13 +101,18 @@
 
 | 片 | 内容 | 状态 |
 | --- | --- | --- |
-| A | Plan 模式**要求**结构化计划（`PlanRequirementSource::SessionModePlan`），**耗尽时降级为正文**（不得让 Plan 回合因 `plan_rewrite_exhausted` 失败） | 未做 |
+| A | Plan 模式**要求**结构化计划（`PlanRequirementSource::SessionModePlan`）+ 耗尽**降级**为正文 + 步数放宽到 12（D7） | **已落地** |
 | B | SSE `plan_artifact` + `plan_artifact_id` + 分类/AG-UI/SDK 清单 + 金样 + 文档 | **已落地** |
 | C | `plan_confirmation` 请求字段 + 三个错误码 + 注入执行 | 未做 |
 | D | Client 仓：`parser_v2` / `sse_dispatch` 接 `plan_artifact`（本仓 golden 与两份协议文档已备齐）+ 计划卡 UI | 未做（另一仓） |
 
-切片 A 的坑：现有 `PlanRewriteExhausted` 路径会 **SSE error + break**（`outer_loop_reflect.rs`），
-Plan 模式必须改成「降级交付正文、不发 `plan_artifact`」，否则会把一条本可用的回答变成失败回合。
+切片 A 落地时避开的两个坑（勿退回去）：
+
+- 现有 `PlanRewriteExhausted` 路径会 **SSE error + break**（`outer_loop_reflect.rs`）—— Plan 模式必须在
+  门控里就**降级**（`FinalPlanGateRoute::SemanticsFailedRewriteExhaustedDegraded` + `StopTurn`），
+  否则会把一条本可用的回答变成失败回合；
+- `agent_reply_plan` v1 在别处是**固定单步**，直接用会把 Plan 的「分步方案」判成 `TooManySteps` 并反复
+  重写 —— 因此 Plan 走自己的校验/解析口（D7），门控与 `plan_artifact` 帧都换过去。
 
 ## 7. 其余口径
 

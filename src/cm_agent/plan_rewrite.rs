@@ -98,6 +98,29 @@ pub fn plan_rewrite_user_text_with_issue(issue: &str) -> String {
     )
 }
 
+/// **Plan 模式**的重写底座（`#1660` 切片 A）：与 [`plan_rewrite_user_text_base`] 同形，
+/// 步数规则换成 `PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE`（1～12 项、不要求 `workflow_node_id`）。
+pub fn plan_rewrite_user_text_base_plan_mode() -> String {
+    format!(
+        "{marker}你的最终回答缺少或未通过**结构化规划**校验。请在 content 中加入一段 Markdown 代码围栏（语言标记为 json），其内为合法 JSON，且必须满足：\n{}\n\n示例：\n```json\n{}\n```\n\n请直接重写本轮最终回答（可有其它说明文字，但须包含上述 JSON 围栏）。",
+        plan_artifact::PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE,
+        plan_artifact::PLAN_V1_REWRITE_EXAMPLE_JSON,
+        marker = crate::cm_display_rules::PLAN_REWRITE_INJECTION_MARKER,
+    )
+}
+
+/// Plan 模式底座前附加校验反馈（与 [`plan_rewrite_user_text_with_issue`] 对称）。
+pub fn plan_rewrite_user_text_with_issue_plan_mode(issue: &str) -> String {
+    let issue = issue.trim();
+    if issue.is_empty() {
+        return plan_rewrite_user_text_base_plan_mode();
+    }
+    format!(
+        "**校验反馈**（请针对修正，勿忽略）：`{issue}`\n\n{}",
+        plan_rewrite_user_text_base_plan_mode()
+    )
+}
+
 fn exhausted_layer_count_mismatch(
     plan: &plan_artifact::AgentReplyPlanV1,
     layer_need: Option<usize>,

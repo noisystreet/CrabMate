@@ -36,6 +36,9 @@ pub(crate) enum PlanRequirementSource {
     ConfigAlways,
     /// 来自工作流反思第一轮注入的 `INSTRUCTION_WORKFLOW_REFLECTION_PLAN_NEXT`
     WorkflowReflection,
+    /// `#1660` 切片 A：本回合 `session_mode == plan` —— Plan 模式要对用户**展示可确认的分步方案**，
+    /// 故要求终答嵌 `agent_reply_plan` v1（`final_plan_requirement = never` 时不要求；耗尽**降级**为正文）。
+    SessionModePlan,
 }
 
 /// 构造 `PerCoordinator` 的运行期参数（嵌入默认 + 热重载后由 `AgentConfig` 填充）。
@@ -50,10 +53,19 @@ pub struct PerCoordinatorInit {
     pub final_plan_semantic_check_enabled: bool,
     /// 语义校验摘要中最多收录的**非只读**工具条数（0 表示不收录写类工具正文）。
     pub final_plan_semantic_check_max_non_readonly_tools: usize,
+    /// `#1660` 切片 A：本回合 `session_mode == plan`。
+    ///
+    /// 为 true 且 `final_plan_policy != Never` 时，`plan_requirement_source` 初值为
+    /// `PlanRequirementSource::SessionModePlan`（终答须带结构化计划；耗尽**降级**为正文，
+    /// 不像工作流反思那样让整轮失败）。
+    pub plan_mode_active: bool,
 }
 
 impl PerCoordinatorInit {
     /// 与 [`AgentConfig`] 中 PER 协调相关字段对齐；供 `run_agent_turn` 外循环共用。
+    ///
+    /// `plan_mode_active` 是**回合**属性（不在配置里），故此处恒 `false`；调用方拿到本结构后
+    /// 自行赋值（见 `agent::agent_turn::run_agent_turn_common`）。
     pub fn from_agent_config(cfg: &AgentConfig) -> Self {
         Self {
             reflection_default_max_rounds: cfg.per_plan_policy.reflection_default_max_rounds,
@@ -68,6 +80,7 @@ impl PerCoordinatorInit {
             final_plan_semantic_check_max_non_readonly_tools: cfg
                 .per_plan_policy
                 .final_plan_semantic_check_max_non_readonly_tools,
+            plan_mode_active: false,
         }
     }
 }
@@ -102,6 +115,9 @@ pub struct PreparedWorkflowExecute {
 pub struct PerCoordinator {
     reflection: WorkflowReflectionController,
     final_plan_policy: FinalPlanRequirementMode,
+    /// `#1660` 切片 A：本回合 `session_mode == plan`。**回合属性**（不随 `plan_requirement_source`
+    /// 变化）：门控据此放宽步数解析口、耗尽时**降级**（不发 SSE error）、重写提示换 Plan 版步数规则。
+    plan_mode_active: bool,
     plan_rewrite_max_attempts: usize,
     final_plan_require_strict_workflow_node_coverage: bool,
     final_plan_semantic_check_enabled: bool,

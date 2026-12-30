@@ -147,6 +147,15 @@ pub const PLAN_V1_REWRITE_BRIEF_RULES: &str = "\
 - 可选：`executor_kind`（`review_readonly`|`patch_write`|`test_runner`）、`workflow_node_id`
 - `workflow_validate_only` 绑定等多步细则：见本消息中的**校验反馈**与「补充」段（勿臆造节点 id）";
 
+/// **Plan 模式**（`session_mode == plan`）重写提示的短规则：与
+/// [`PLAN_V1_REWRITE_BRIEF_RULES`] 同形，只把步数规则换成「1～12 项、不要求
+/// `workflow_node_id`」（`#1660` 切片 A；别的路径仍是固定单步）。
+pub const PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE: &str = "\
+- 顶层：`type`=\"agent_reply_plan\"，`version`=1
+- Plan 模式：`steps` 为 **1～12** 项，每项含非空 `id`、`description`（`id`：字母/数字开头，仅含 -_./，≤128，无首尾空白，不重复）
+- 无具体任务：可设 `no_task`=true 且 `steps`=[]
+- 可选：`executor_kind`（`review_readonly`|`patch_write`|`test_runner`）";
+
 /// Plan v1 的 JSON 示例（校验/文档；重写提示优先用 [`PLAN_V1_REWRITE_EXAMPLE_JSON`]）。
 pub const PLAN_V1_EXAMPLE_JSON: &str = r#"{"type":"agent_reply_plan","version":1,"steps":[{"id":"verify-cargo-check","description":"在本工作区运行 cargo check 并确认通过","executor_kind":"test_runner"}]}"#;
 

@@ -45,6 +45,7 @@ fn pc(policy: FinalPlanRequirementMode, plan_rewrite_max: usize) -> PerCoordinat
         final_plan_require_strict_workflow_node_coverage: false,
         final_plan_semantic_check_enabled: false,
         final_plan_semantic_check_max_non_readonly_tools: 0,
+        plan_mode_active: false,
     })
 }
 
@@ -285,6 +286,7 @@ fn strict_workflow_coverage_requires_all_nodes_when_any_workflow_node_id() {
         final_plan_require_strict_workflow_node_coverage: true,
         final_plan_semantic_check_enabled: false,
         final_plan_semantic_check_max_non_readonly_tools: 0,
+        plan_mode_active: false,
     });
     let wf_args = r#"{"workflow":{"reflection":{"enabled":true,"max_rounds":2},"done":false}}"#;
     let _ = c.prepare_workflow_execute(wf_args);
@@ -590,4 +592,47 @@ fn workflow_validate_layer_from_crabmate_tool_envelope() {
         plan_rewrite::last_workflow_validate_layer_count(&hist),
         Some(3)
     );
+}
+
+/// `#1660` 切片 A：`plan_mode_active` 让 **Plan** 回合（默认策略 `workflow_reflection`）也要求终答带
+/// 结构化计划；`never` 显式关闭时不要求，非 Plan 回合行为不变。
+#[test]
+fn plan_mode_active_sets_session_mode_plan_requirement() {
+    let mk = |policy: FinalPlanRequirementMode, plan_mode_active: bool| {
+        PerCoordinator::new(PerCoordinatorInit {
+            reflection_default_max_rounds: 5,
+            final_plan_policy: policy,
+            plan_rewrite_max_attempts: 2,
+            final_plan_require_strict_workflow_node_coverage: false,
+            final_plan_semantic_check_enabled: false,
+            final_plan_semantic_check_max_non_readonly_tools: 0,
+            plan_mode_active,
+        })
+    };
+
+    let plan_turn = mk(FinalPlanRequirementMode::WorkflowReflection, true);
+    assert!(plan_turn.require_plan_in_final_flag_snapshot());
+    assert_eq!(
+        plan_turn.plan_requirement_source_label(),
+        "session_mode_plan"
+    );
+    assert_eq!(plan_turn.require_plan_reason_label(), "session_mode_plan");
+    assert_eq!(plan_turn.gate_phase_label(), "check_structured_plan");
+
+    let act_turn = mk(FinalPlanRequirementMode::WorkflowReflection, false);
+    assert!(
+        !act_turn.require_plan_in_final_flag_snapshot(),
+        "非 Plan 回合仍是「工作流反思才要求」"
+    );
+    assert_eq!(
+        act_turn.require_plan_reason_label(),
+        "no_active_requirement"
+    );
+
+    let plan_turn_never = mk(FinalPlanRequirementMode::Never, true);
+    assert!(
+        !plan_turn_never.require_plan_in_final_flag_snapshot(),
+        "final_plan_requirement = never 显式关闭时不要求"
+    );
+    assert_eq!(plan_turn_never.require_plan_reason_label(), "policy_never");
 }

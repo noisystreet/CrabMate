@@ -12,6 +12,8 @@ pub(crate) enum FinalPlanGateDecisionReason {
     StaticSemanticsFailed,
     PlanParseFailed,
     PlanRewriteExhausted,
+    /// `#1660` 切片 A：Plan 模式的结构化要求耗尽 ⇒ **降级**交付正文（不发 SSE 错误、不再重写）。
+    PlanRewriteExhaustedDegraded,
     UnexpectedPendingSemanticOnFinalArrived,
 }
 
@@ -29,6 +31,7 @@ impl FinalPlanGateDecisionReason {
             Self::StaticSemanticsFailed => "static_semantics_failed",
             Self::PlanParseFailed => "plan_parse_failed",
             Self::PlanRewriteExhausted => "plan_rewrite_exhausted",
+            Self::PlanRewriteExhaustedDegraded => "plan_rewrite_exhausted_degraded",
             Self::UnexpectedPendingSemanticOnFinalArrived => {
                 "unexpected_pending_semantic_on_final_arrived"
             }

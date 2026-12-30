@@ -42,6 +42,25 @@ pub fn parse_agent_reply_plan_v1_with_validate_only_binding_ids(
     Err(PlanArtifactError::NotFound)
 }
 
+/// **Plan 模式**（`session_mode == plan`）的解析口：步数上限按
+/// [`super::validate::PLAN_MODE_MAX_STEPS`] 放宽，且**不**要求 `workflow_node_id` 绑定。
+///
+/// 与 [`parse_agent_reply_plan_v1`] 的差别只在步数策略 —— 其余（`type` / `version`、`no_task`
+/// 与 `steps` 互斥、`id` 语法与去重、`description` 非空）共用同一套校验。
+pub fn parse_agent_reply_plan_v1_plan_mode(
+    content: &str,
+) -> Result<AgentReplyPlanV1, PlanArtifactError> {
+    for slice in collect_json_candidates(content) {
+        let Ok(plan) = serde_json::from_str::<AgentReplyPlanV1>(&slice) else {
+            continue;
+        };
+        if super::validate::validate_agent_reply_plan_v1_plan_mode(&plan).is_ok() {
+            return Ok(plan);
+        }
+    }
+    Err(PlanArtifactError::NotFound)
+}
+
 /// 合并 `reasoning_details`→`reasoning_content` 后与正文拼接，供 [`parse_agent_reply_plan_v1`] 使用（网关常把 `agent_reply_plan` 放在思维链字段）。
 fn assistant_merged_text_for_plan_artifact_parse(msg: &crate::cm_types::Message) -> String {
     let mut m = msg.clone();

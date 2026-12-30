@@ -43,6 +43,8 @@ pub enum FinalPlanGateRoute {
     PendingSemanticConsistencyLlm,
     SemanticsFailedRequestRewrite,
     SemanticsFailedRewriteExhausted,
+    /// `#1660` 切片 A：Plan 模式结构化要求耗尽 ⇒ 降级交付正文（`after == StopTurn`）。
+    SemanticsFailedRewriteExhaustedDegraded,
     /// 侧向语义 LLM 判定规划与工具摘要一致。
     SemanticConsistencyAcceptedStop,
     /// 侧向语义不一致且允许再发起一轮重写 user。
@@ -75,6 +77,9 @@ pub struct FinalPlanGateArgs<'a> {
     pub cfg: &'a AgentConfig,
     pub workspace_is_set: bool,
     pub(crate) gate_context: FinalPlanGateContext,
+    /// `#1660` 切片 A：本回合 `session_mode == plan`（**回合属性**，不随 `plan_requirement_source`
+    /// 变化 —— 用 reason 判会在「工作流反思又置位 source」时把降级路径丢掉）。
+    pub plan_mode_active: bool,
     pub final_plan_require_strict_workflow_node_coverage: bool,
     pub final_plan_semantic_check_enabled: bool,
     pub final_plan_semantic_check_max_non_readonly_tools: usize,
@@ -439,6 +444,24 @@ fn outcome_after_semantics_failure(
     let validate_only_binding_ids = &args.validate_only_binding_ids;
 
     if args.plan_rewrite_attempts >= args.plan_rewrite_max_attempts {
+        // `#1660` 切片 A：**Plan 模式**的结构化要求是「尽力而为」——耗尽时**降级**为普通正文，
+        // 不返回 `StopTurnPlanRewriteExhausted`（那会让整轮以 SSE 错误收场）。用户至少拿到方案文本；
+        // `plan_artifact` 帧自然也不会发（没有可解析的计划）。
+        if args.plan_mode_active {
+            tracing::warn!(
+                target: "crabmate::per",
+                outcome = "plan_mode_plan_requirement_degraded",
+                plan_rewrite_attempts = args.plan_rewrite_attempts,
+                sub_phase = "reflect",
+                "plan mode: structured plan exhausted, degrade to plain answer"
+            );
+            return FinalPlanGateStepOutcome {
+                route: FinalPlanGateRoute::SemanticsFailedRewriteExhaustedDegraded,
+                decision_reason: FinalPlanGateDecisionReason::PlanRewriteExhaustedDegraded,
+                after: AfterFinalAssistant::StopTurn,
+                next_plan_rewrite_count: None,
+            };
+        }
         let reason = plan_rewrite::classify_exhausted_reason(
             args.msg,
             args.messages,
@@ -466,8 +489,11 @@ fn outcome_after_semantics_failure(
     let bind_suffix = validate_only_bind_ids
         .map(|ids| plan_rewrite::validate_only_plan_binding_rewrite_suffix(ids.as_slice()))
         .unwrap_or_default();
+    let plan_mode = args.plan_mode_active;
     let base = match issue.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) if plan_mode => plan_rewrite::plan_rewrite_user_text_with_issue_plan_mode(s),
         Some(s) => plan_rewrite::plan_rewrite_user_text_with_issue(s),
+        None if plan_mode => plan_rewrite::plan_rewrite_user_text_base_plan_mode(),
         None => plan_rewrite::plan_rewrite_user_text_base(),
     };
     let rewrite_text = plan_rewrite_text_for_semantics_failure(
@@ -512,10 +538,17 @@ pub fn step_check_structured_plan(args: FinalPlanGateArgs<'_>) -> FinalPlanGateS
     let validate_only_binding_ids = args.validate_only_binding_ids.as_ref();
 
     let content = crate::cm_types::message_content_as_str(&args.msg.content).unwrap_or("");
-    match plan_artifact::parse_agent_reply_plan_v1_with_validate_only_binding_ids(
-        content,
-        validate_only_binding_ids.map(|v| v.as_slice()),
-    ) {
+    // `#1660` 切片 A：Plan 模式走放宽步数的解析口 —— 别处的 `agent_reply_plan` v1 是**固定单步**，
+    // 用它会把 Plan 回合的「分步方案」卡成 1 步（甚至判为过多步骤而反复重写）。
+    let parsed = if args.plan_mode_active {
+        plan_artifact::parse_agent_reply_plan_v1_plan_mode(content)
+    } else {
+        plan_artifact::parse_agent_reply_plan_v1_with_validate_only_binding_ids(
+            content,
+            validate_only_binding_ids.map(|v| v.as_slice()),
+        )
+    };
+    match parsed {
         Ok(plan) => match evaluate_static_semantics(
             &plan,
             &args,
@@ -604,6 +637,7 @@ pub fn after_final_assistant(
             cfg,
             workspace_is_set,
             gate_context,
+            plan_mode_active: per.plan_mode_active,
             final_plan_require_strict_workflow_node_coverage: per
                 .final_plan_require_strict_workflow_node_coverage,
             final_plan_semantic_check_enabled: per.final_plan_semantic_check_enabled,

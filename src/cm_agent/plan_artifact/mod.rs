@@ -10,8 +10,9 @@ mod validate;
 pub use artifact_id::plan_artifact_id;
 pub use types::{
     AgentReplyPlanV1, PLAN_V1_EXAMPLE_JSON, PLAN_V1_REWRITE_BRIEF_RULES,
-    PLAN_V1_REWRITE_EXAMPLE_JSON, PLAN_V1_SCHEMA_RULES, PlanArtifactError, PlanStepExecutorKind,
-    PlanStepV1, agent_reply_plan_v1_to_json_string, plan_artifact_error_log_summary,
+    PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE, PLAN_V1_REWRITE_EXAMPLE_JSON, PLAN_V1_SCHEMA_RULES,
+    PlanArtifactError, PlanStepExecutorKind, PlanStepV1, agent_reply_plan_v1_to_json_string,
+    plan_artifact_error_log_summary,
 };
 
 pub use display::{
@@ -19,9 +20,13 @@ pub use display::{
 };
 
 pub use parse::parse_agent_reply_plan_v1_with_validate_only_binding_ids;
-pub use parse::{parse_agent_reply_plan_v1, parse_agent_reply_plan_v1_from_assistant_message};
+pub use parse::{
+    parse_agent_reply_plan_v1, parse_agent_reply_plan_v1_from_assistant_message,
+    parse_agent_reply_plan_v1_plan_mode,
+};
 
 pub use validate::{
+    PLAN_MODE_MAX_STEPS, validate_agent_reply_plan_v1_plan_mode,
     validate_plan_binds_workflow_validate_nodes, validate_plan_covers_all_workflow_node_ids,
     validate_plan_workflow_node_ids_subset,
 };
@@ -36,6 +41,22 @@ mod tests {
     fn sample_json() -> String {
         r#"{"type":"agent_reply_plan","version":1,"steps":[{"id":"a","description":"do a"}]}"#
             .to_string()
+    }
+
+    #[test]
+    fn plan_mode_step_cap_is_mirrored_in_prompt_and_rewrite_brief() {
+        // 步数上限出现在三处（常量 / 重写 brief / Plan 模式提示词）——改一处忘另一处就会
+        // 「提示词说 12、校验只放 8」这类静默漂移，故在这里钉住。
+        let cap = PLAN_MODE_MAX_STEPS;
+        assert!(
+            PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE.contains(&format!("1～{cap}")),
+            "重写 brief 未写步数上限 {cap}"
+        );
+        let prompt = include_str!("../../../config/prompts/mode_plan.md");
+        assert!(
+            prompt.contains(&format!("1～{cap} 条")),
+            "mode_plan.md 未写步数上限 {cap}"
+        );
     }
 
     #[test]

@@ -91,9 +91,11 @@ pub(crate) async fn run_agent_turn_common(
         "run_agent_turn_common enter"
     );
 
-    let mut per_coord = PerCoordinator::new(PerCoordinatorInit::from_agent_config(
-        p.ctx.core.cfg.as_ref(),
-    ));
+    let mut per_coord = PerCoordinator::new(PerCoordinatorInit {
+        // `#1660` 切片 A：Plan 回合要求终答带结构化计划（`never` 时不要求、耗尽降级）。
+        plan_mode_active: p.ctx.attach.session_mode == crate::cm_types::SessionMode::Plan,
+        ..PerCoordinatorInit::from_agent_config(p.ctx.core.cfg.as_ref())
+    });
 
     // `#1660`：收尾阶段（`chat_job_queue::plan_artifact_sse`）要读本回合**生效**的
     // `session_mode`，而它只在编排层拿得到 —— 经 flight 镜像，与 `completion_verdict` 同一通道。
