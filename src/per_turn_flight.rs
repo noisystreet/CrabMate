@@ -3,9 +3,34 @@
 //! 类型与 [`crate::chat_job_queue`] 解耦，便于在未启用 `web` feature 时仍被 Agent 编排层引用（CLI 通常为 `None`）。
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 use crate::cm_agent::completion_judge::CompletionVerdict;
+use crate::cm_types::SessionMode;
+
+/// `PerTurnFlight::session_mode_code` 的编码（`0` = 未写入）。
+///
+/// 用 `u8` 而不是 `Mutex<Option<SessionMode>>`：本结构只做跨阶段镜像，读侧（收尾）不阻塞。
+struct SessionModeCode;
+
+impl SessionModeCode {
+    fn from_mode(mode: SessionMode) -> u8 {
+        match mode {
+            SessionMode::Ask => 1,
+            SessionMode::Plan => 2,
+            SessionMode::Act => 3,
+        }
+    }
+
+    fn to_mode(code: u8) -> Option<SessionMode> {
+        match code {
+            1 => Some(SessionMode::Ask),
+            2 => Some(SessionMode::Plan),
+            3 => Some(SessionMode::Act),
+            _ => None,
+        }
+    }
+}
 
 /// 单条 `/chat` / `/chat/stream` 任务在跑 `run_agent_turn` 时，PER 相关状态的只读镜像（进程内、按 `job_id` 区分）。
 ///
@@ -32,6 +57,12 @@ pub struct PerTurnFlight {
     /// `None` = 「本回合没有可用结论」（judge 未跑 / 开关关 / 失败 / 证据已变），
     /// 消费方**必须 fail-open**（按 `completed` 处理）。
     pub completion_verdict: Mutex<Option<CompletionVerdict>>,
+    /// `#1660`：本回合**生效**的 `session_mode`（`0` = 未写入；`1`/`2`/`3` = ask/plan/act）。
+    ///
+    /// 由 `run_agent_turn_common` 写入（`p.ctx.attach.session_mode`，即「请求 > 会话持久值 >
+    /// 角色默认 > 配置默认」的解析结果）；消费方是 `chat_job_queue::plan_artifact_sse`
+    /// —— `plan_artifact` 帧只在 `plan` 回合下发。`0` = 未写入（无 flight 的 CLI 路径）。
+    pub session_mode_code: AtomicU8,
 }
 
 impl PerTurnFlight {
@@ -53,6 +84,18 @@ impl PerTurnFlight {
     #[must_use]
     pub fn completion_verdict(&self) -> Option<CompletionVerdict> {
         self.completion_verdict.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// `#1660`：记录本回合**生效**的 `session_mode`（由 `run_agent_turn_common` 写入）。
+    pub fn set_session_mode(&self, mode: SessionMode) {
+        self.session_mode_code
+            .store(SessionModeCode::from_mode(mode), Ordering::Relaxed);
+    }
+
+    /// `#1660`：读回本回合生效的 `session_mode`；`None` = 本回合没写入（无 flight 的路径）。
+    #[must_use]
+    pub fn session_mode(&self) -> Option<SessionMode> {
+        SessionModeCode::to_mode(self.session_mode_code.load(Ordering::Relaxed))
     }
 }
 

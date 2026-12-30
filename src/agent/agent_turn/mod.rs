@@ -95,6 +95,12 @@ pub(crate) async fn run_agent_turn_common(
         p.ctx.core.cfg.as_ref(),
     ));
 
+    // `#1660`：收尾阶段（`chat_job_queue::plan_artifact_sse`）要读本回合**生效**的
+    // `session_mode`，而它只在编排层拿得到 —— 经 flight 镜像，与 `completion_verdict` 同一通道。
+    if let Some(flight) = p.ctx.attach.per_flight.as_ref() {
+        flight.set_session_mode(p.ctx.attach.session_mode);
+    }
+
     log_orchestration_transition(TurnOrchestrationTransition::DispatchReAct, None, &[]);
     let res = run_dispatch::dispatch_react_turn(p, &mut per_coord).await;
     // #1472：把完成判定第 ② 层的**结构化结论**搬到本回合共享镜像，供 `stream_finish`

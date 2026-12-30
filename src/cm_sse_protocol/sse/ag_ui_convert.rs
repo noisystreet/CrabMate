@@ -3,7 +3,7 @@
 //! 覆盖所有 `SsePayload` 变体到 AG-UI 标准事件的完整映射。
 //! `ToolCall` 拆分为 `ToolCallStart` + `ToolCallArgs` + `ToolCallEnd` 三事件。
 
-use super::ag_ui_event::{AgUiErrorBody, AgUiEvent};
+use super::ag_ui_event::{AgUiErrorBody, AgUiEvent, plan_artifact_custom};
 use super::protocol::{CommandApprovalBody, SsePayload};
 
 /// AG-UI `CUSTOM` 事件 **`command_approval`** 的 `data` 公开视图（camelCase 键，与线上 JSON 1:1）。
@@ -225,6 +225,7 @@ fn map_payload_to_custom(payload: &SsePayload) -> AgUiEvent {
                 "tiktokenPromptTokens": saved.tiktoken_prompt_tokens,
             }),
         },
+        SsePayload::PlanArtifact { plan_artifact } => plan_artifact_custom(plan_artifact),
         SsePayload::StreamDraining { draining } => AgUiEvent::Custom {
             custom_type: "stream_draining".into(),
             data: serde_json::json!({"jobId": draining.job_id}),

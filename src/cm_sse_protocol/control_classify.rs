@@ -32,6 +32,7 @@ pub fn classify_sse_control_outcome(v: &Value) -> &'static str {
         "timeline_log",
         "thinking_trace",
         "conversation_saved",
+        "plan_artifact",
         "sse_capabilities",
         "stream_draining",
     ];

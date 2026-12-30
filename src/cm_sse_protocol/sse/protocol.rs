@@ -101,6 +101,12 @@ pub enum SsePayload {
         #[serde(rename = "conversation_saved")]
         saved: ConversationSavedBody,
     },
+    /// `#1660`：**Plan** 模式终答里的结构化计划（`agent_reply_plan` v1 的副本），
+    /// 在 `conversation_saved` 之后补发；确认走 `POST /chat*` 的 `plan_confirmation`。
+    PlanArtifact {
+        #[serde(rename = "plan_artifact")]
+        plan_artifact: PlanArtifactBody,
+    },
     /// 时间线旁注（审批结果等）；Web 可展示，**不**进入模型上下文。
     TimelineLog {
         #[serde(rename = "timeline_log")]
@@ -336,6 +342,41 @@ pub struct ConversationSavedBody {
     /// 落盘后会话 prompt token 粗估（tiktoken-rs；与 `GET /conversation/messages` 同规则）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tiktoken_prompt_tokens: Option<crate::cm_types::TiktokenPromptTokensSnapshot>,
+}
+
+/// SSE **`plan_artifact`**（#1660）：**Plan** 模式回合终答里解析出的结构化计划
+/// （`agent_reply_plan` v1 的副本），在 `conversation_saved` 之后补发一帧。
+///
+/// 口径见 **`docs/design/plan_artifact_confirmation.md`**。要点：
+///
+/// - **只在 `session_mode == plan` 的回合下发**（Ask / Act 一律不发）——Act 路径里的
+///   `agent_reply_plan` 是终答门控的校验件，不是给用户确认的计划。
+/// - **`plan_id` 由内容派生**（[`crate::cm_agent::plan_artifact::plan_artifact_id`]），
+///   `POST /chat*` 的 `plan_confirmation.plan_id` 回传后由服务端重算核对。
+/// - 模型本轮**没**给出合法计划时**不发**该帧（Plan 模式不强制结构化产物，见设计稿 D2）——
+///   消费方必须把「没有 `plan_artifact` 帧」当成合法的常规回合，而不是协议错误。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PlanArtifactBody {
+    /// `pa_` + 16 位十六进制，内容派生（同 `steps` ⇒ 同 id）。
+    pub plan_id: String,
+    /// `true` = 模型判定本轮无可分步任务（`agent_reply_plan` 的 `no_task`），此时 `steps` 为空。
+    #[serde(default)]
+    pub no_task: bool,
+    /// 步骤：只有 `id` / `description`（工作流节点绑定与 `executor_kind` 不进线协议）。
+    pub steps: Vec<PlanArtifactStepBody>,
+    /// 本帧所属会话**落盘后**的 `revision`，与紧邻的 `conversation_saved.revision` 同值；
+    /// 确认请求带 `expected_revision` 时按它做防过期比对。
+    pub revision: u64,
+}
+
+/// `plan_artifact.steps[]` 的元素。
+///
+/// `id` 与 `agent_reply_plan` 的 `steps[].id` 一致（`plan_confirmation.steps[].id` 按它回传，
+/// 服务端允许用户**删改**步骤：`plan_id` 只用于「确认的是哪一份计划」，不校验步骤未变）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PlanArtifactStepBody {
+    pub id: String,
+    pub description: String,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

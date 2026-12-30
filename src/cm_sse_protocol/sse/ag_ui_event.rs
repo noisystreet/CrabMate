@@ -148,3 +148,23 @@ pub(crate) struct AgUiErrorBody {
     #[serde(rename = "requestId", skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
 }
+
+/// SSE `plan_artifact`（`#1660`）→ AG-UI `CUSTOM`：`data` 用 camelCase（与 `conversation_saved` 同一约定）。
+///
+/// 放在本模块而不是 `ag_ui_convert`：后者已在 fn-nloc 的文件行数上限（920）边上，塞不进一段
+/// 独立构造；语义上它也只是为一个 `Custom` 变体备料。
+pub(crate) fn plan_artifact_custom(plan_artifact: &super::protocol::PlanArtifactBody) -> AgUiEvent {
+    AgUiEvent::Custom {
+        custom_type: "plan_artifact".into(),
+        data: serde_json::json!({
+            "planId": plan_artifact.plan_id,
+            "noTask": plan_artifact.no_task,
+            "steps": plan_artifact
+                .steps
+                .iter()
+                .map(|s| serde_json::json!({"id": s.id, "description": s.description}))
+                .collect::<Vec<_>>(),
+            "revision": plan_artifact.revision,
+        }),
+    }
+}
