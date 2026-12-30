@@ -101,3 +101,13 @@ pub const GIT_PROBE_FAILED: &str = "GIT_PROBE_FAILED";
 pub const GIT_PROBE_UNPARSABLE: &str = "GIT_PROBE_UNPARSABLE";
 /// 工作区根无法解析或不在 `workspace_allowed_roots` 内。
 pub const WORKSPACE_OUT_OF_ROOTS: &str = "WORKSPACE_OUT_OF_ROOTS";
+
+/// `POST /chat*` 的 `plan_confirmation.plan_id` 在当前会话（或当前构建）里**找不到**对应计划
+/// （`#1660` 切片 C）。与 [`CONVERSATION_CONFLICT`] 分开：这是「计划失效」，不是写冲突。
+pub const PLAN_NOT_FOUND: &str = "PLAN_NOT_FOUND";
+/// `plan_confirmation.expected_revision` 落后于会话当前 `revision`（被 `/chat/branch` 截断或又有新回合）。
+pub const PLAN_STALE: &str = "PLAN_STALE";
+/// `plan_confirmation` 的形状 / 取值非法（`plan_id` 形状、`steps` 空 / 超 12 步 / id 语法 / 重复 …）。
+pub const PLAN_INVALID: &str = "PLAN_INVALID";
+/// 带 `plan_confirmation` 的请求没有同时声明 `session_mode: "act"` —— 服务端**不**替你切模式或抬权限。
+pub const PLAN_CONFIRMATION_REQUIRES_ACT: &str = "PLAN_CONFIRMATION_REQUIRES_ACT";

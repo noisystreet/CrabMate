@@ -256,6 +256,10 @@ Approximate category of the **last** failed final answer when the rewrite budget
 | `SSE_PROTOCOL_MISMATCH` | 400 | **`client_sse_protocol`** positive and **below** server version |
 | `INVALID_AT_FILE_REF` | 400 | User message contains an invalid **`@…`** file reference; same rules as **`read_file`** |
 | `INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS` | 400 | Invalid **`clarify_questionnaire_answers`** payload; see `clarification_questionnaire` |
+| `PLAN_NOT_FOUND` | 400 | **`plan_confirmation.plan_id`** has no matching plan in the session canonical (`#1660`; session truncated or typo) |
+| `PLAN_STALE` | 400 | **`plan_confirmation.expected_revision`** != current session `revision` (plan expired; refresh and retry) |
+| `PLAN_INVALID` | 400 | **`plan_confirmation`** malformed (bad `plan_id` shape, empty / >12 `steps`, bad or duplicate `id`, unknown fields) |
+| `PLAN_CONFIRMATION_REQUIRES_ACT` | 400 | A request with **`plan_confirmation`** must also declare **`session_mode: "act"`** — the server never flips the mode or raises permissions for you |
 | `LLM_RATE_LIMIT` | 429 | **`POST /chat`** rate limit / quota (same mapping as SSE) |
 | `LLM_REQUEST_FAILED` | 502, etc. | **`POST /chat`** model HTTP/transport (status may mirror upstream when available) |
 | `STEP_RETRY_EXHAUSTED` / `REPLAN_EXHAUSTED` / `TIME_LIMIT_EXHAUSTED` / `TOKEN_LIMIT_EXHAUSTED` | 422 | Orchestration budget failures (**`message`** generic; **`reason_code`** omitted) |

@@ -93,7 +93,7 @@
 | `command_approval_request` | `run_command` / 工作流等需用户审批 | `onCommandApprovalRequest` |
 | `chat_ui_separator` | 聊天区分隔线；`true` 短、`false` 长 | `onChatUiSeparator` |
 | `conversation_saved` | 本会话已成功落库；`revision`（`u64`）供 `POST /chat/branch` 与冲突检测；可选 **`tiktoken_prompt_tokens`**（必有旧字段 `prompt_tokens` + `tiktoken_model`；Phase 3 可选软字段见下） | Leptos：更新 `revision`；优先用 Server `used_input_tokens / max_input_tokens` 更新底栏 |
-| `plan_artifact` | `#1660`：**Plan** 模式回合终答里的**结构化计划**（`agent_reply_plan` v1 的副本），在 `conversation_saved` **之后**补发；体含 **`plan_id`**（`pa_` + 16 位十六进制，**内容派生**）、**`steps[]`**（`id` / `description`）、**`revision`**（与紧邻 `conversation_saved.revision` 同值）、**`no_task`**（`true` 时 `steps` 为空）。口径见 [design/plan_artifact_confirmation.md](design/plan_artifact_confirmation.md) | Web：画「计划卡 + 确认」；确认走 `POST /chat*` 的 **`plan_confirmation`**。**没有该帧是合法回合**（模型没给结构化计划 / 非 Plan 模式），不得当协议错误 |
+| `plan_artifact` | `#1660`：**Plan** 模式回合终答里的**结构化计划**（`agent_reply_plan` v1 的副本），在 `conversation_saved` **之后**补发；体含 **`plan_id`**（`pa_` + 16 位十六进制，**内容派生**）、**`steps[]`**（`id` / `description`）、**`revision`**（与紧邻 `conversation_saved.revision` 同值）、**`no_task`**（`true` 时 `steps` 为空）。口径见 [design/plan_artifact_confirmation.md](design/plan_artifact_confirmation.md) | Web：画「计划卡 + 确认」；确认走 `POST /chat*` 的 **`plan_confirmation`**（**须同时声明 `session_mode: "act"`**，否则 400 `PLAN_CONFIRMATION_REQUIRES_ACT`；`plan_id` 在会话里找不到 → `PLAN_NOT_FOUND`；`expected_revision` 落后 → `PLAN_STALE`）。**没有该帧是合法回合**（模型没给结构化计划 / 非 Plan 模式），不得当协议错误 |
 | `sse_capabilities` | 首帧能力：`supported_sse_v`、`resume_ring_cap`、`job_id`（与 `x-stream-job-id` 一致） | 官方 Web：与本地 **`SSE_PROTOCOL_VERSION`** 校验；匹配则**吞掉**（不当下文）；不匹配则 **`onError`** 并停止。集成方可据此保存 `job_id` 做重连 |
 | `stream_draining` | 非终态收尾：模型/工具已结束、正在落盘；`job_id` | Web：可提前进入 Draining 文案；**不**置 `saw_stream_ended` |
 | `stream_ended` | 流结束；`job_id`、`reason`（`completed` / `truncated` / `cancelled` / `conflict` / `fallback` / `partial` / `no_output` / `gone`）；可选 **`tiktoken_prompt_tokens`**（成功路径通常已先发 `conversation_saved`）。**`truncated`**：上游 `finish_reason == "length"`（token 上限）或流在 `[DONE]` 前被切断（无正常收尾）；层 1 截断识别，优先级高于 `fallback` / `completed` / `no_output` | Web：**先独立提取并吞掉**（不依赖其它控制面分支命中）；更新底栏用量并停止自动重连 |
@@ -283,6 +283,10 @@
 | `SSE_PROTOCOL_MISMATCH` | 400 | **`client_sse_protocol`** 为正整数且**低于**服务端版本 |
 | `INVALID_AT_FILE_REF` | 400 | 用户消息含非法 **`@…`** 文件引用（与 **`read_file`** 规则一致） |
 | `INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS` | 400 | 澄清问卷作答体非法（见 `clarification_questionnaire`） |
+| `PLAN_NOT_FOUND` | 400 | **`plan_confirmation.plan_id`** 在会话 canonical 里找不到对应计划（`#1660`；会话被截断或 plan_id 拼错） |
+| `PLAN_STALE` | 400 | **`plan_confirmation.expected_revision`** 与当前会话 `revision` 不符（计划已过期，刷新后重试） |
+| `PLAN_INVALID` | 400 | **`plan_confirmation`** 形状/取值非法（`plan_id` 形状、`steps` 空 / 超 12 步 / id 语法 / 重复 / 未知字段） |
+| `PLAN_CONFIRMATION_REQUIRES_ACT` | 400 | 带 **`plan_confirmation`** 的请求没同时声明 **`session_mode: "act"`** —— 服务端不替你切模式或抬权限 |
 | `LLM_RATE_LIMIT` | 429 | **`POST /chat`** 模型限流/配额类（与 SSE 同源码） |
 | `RATE_LIMITED` | 429 | **`POST /chat` / `POST /chat/stream`** 进程内限流（令牌桶；HTTP JSON 体，**不**经 SSE `data:`）。与上游配额 `LLM_RATE_LIMIT` 区分；带 `Retry-After` |
 | `LLM_REQUEST_FAILED` | 502 等 | **`POST /chat`** 模型 HTTP/传输失败（与上游状态对齐时可能为其它 5xx） |

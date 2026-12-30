@@ -15,6 +15,10 @@ use super::super::parse::{
 use crate::agent_role_turn::maybe_apply_mid_session_agent_role_switch;
 use crate::chat_job_queue;
 use crate::clarification_questionnaire::normalize_clarify_questionnaire_answers_raw;
+use crate::cm_agent::plan_artifact::{
+    PlanConfirmationNormalized, find_confirmed_plan_in_messages,
+    merge_user_text_with_plan_confirmation, normalize_plan_confirmation,
+};
 use crate::context_bootstrap::conversation_turn_bootstrap::{
     compose_new_conversation_messages, first_turn_project_context_user_message_for_web,
 };
@@ -91,11 +95,38 @@ pub(super) fn parse_chat_mode_and_permission_level(
     Ok((session_mode, permission_level))
 }
 
+/// `#1660` 切片 C：解析并校验 `plan_confirmation`（只做**形状**校验；`plan_id` 的会话核对在
+/// [`build_messages_for_turn`] 里做 —— 那里才拿得到会话种子）。
+///
+/// 额外硬条件：带 `plan_confirmation` 的请求**必须**同时声明 `session_mode: "act"` ——
+/// 服务端不因为「你确认了计划」就替你切模式或抬权限（`PLAN_CONFIRMATION_REQUIRES_ACT`）。
+pub(super) fn normalize_plan_confirmation_from_body(
+    body: &ChatRequestBody,
+) -> Result<Option<PlanConfirmationNormalized>, ChatPayloadError> {
+    let Some(ref pc) = body.plan_confirmation else {
+        return Ok(None);
+    };
+    let declared_mode = crate::types::parse_optional_session_mode(body.session_mode.as_deref())
+        .map_err(|e| bad_request("INVALID_SESSION_MODE", e))?;
+    if declared_mode != Some(crate::cm_types::SessionMode::Act) {
+        return Err(bad_request(
+            crate::cm_api_contract::error_codes::PLAN_CONFIRMATION_REQUIRES_ACT,
+            "带 plan_confirmation 的请求须同时声明 session_mode: \"act\"（服务端不会替你切模式）",
+        ));
+    }
+    let normalized =
+        normalize_plan_confirmation(pc.plan_id.as_str(), pc.expected_revision, &pc.steps)
+            .map_err(|e| bad_request(crate::cm_api_contract::error_codes::PLAN_INVALID, e))?;
+    Ok(Some(normalized))
+}
+
 /// `chat_stream_handler` 前半段：校验并解析请求体（降低主 handler 圈复杂度）。
 pub(super) struct ChatStreamRequestParsed {
     pub(super) resume: Option<StreamResumeBody>,
     pub(super) image_urls: Vec<String>,
     pub(super) clarify: Option<crate::clarification_questionnaire::ClarifyAnswersNormalized>,
+    /// `#1660` 切片 C：确认（可编辑）后的计划；`None` = 本请求没确认计划。
+    pub(super) plan_confirmation: Option<PlanConfirmationNormalized>,
     pub(super) user_trim: String,
     pub(super) conversation_id: String,
     pub(super) agent_role: Option<String>,
@@ -118,29 +149,77 @@ pub(super) fn parse_chat_stream_request(
     let resume = body.stream_resume.clone();
     let image_urls = normalize_chat_image_urls(&body.image_urls)
         .map_err(|e| bad_request("INVALID_IMAGE_URLS", e))?;
-    let clarify = if let Some(ref c) = body.clarify_questionnaire_answers {
-        normalize_clarify_questionnaire_answers_raw(c.questionnaire_id.clone(), c.answers.clone())
-            .map_err(|e| bad_request("INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS", e))?
-    } else {
-        None
-    };
+    let (clarify, plan_confirmation) = normalize_turn_side_payloads(body)?;
     let user_trim = body.message.trim().to_string();
-    if user_trim.is_empty() && resume.is_none() && image_urls.is_empty() && clarify.is_none() {
-        return Err(bad_request(
-            "EMPTY_MESSAGE",
-            "提问内容不能为空（若仅发图须至少附带一张图片；澄清问卷作答可单独提交）",
-        ));
-    }
+    reject_empty_chat_message(
+        user_trim.as_str(),
+        resume.is_some(),
+        !image_urls.is_empty(),
+        clarify.is_some(),
+        plan_confirmation.is_some(),
+    )?;
     reject_if_client_sse_protocol_invalid(body.client_sse_protocol)?;
-    parse_chat_stream_request_tail(state, body, resume, image_urls, clarify, user_trim)
+    parse_chat_stream_request_tail(
+        state,
+        body,
+        resume,
+        image_urls,
+        clarify,
+        plan_confirmation,
+        user_trim,
+    )
 }
 
+/// 两个「带结构化载荷」的可选请求字段（澄清问卷作答 / 计划确认）的归一化。
+///
+/// 抽出来不是洁癖：`parse_chat_*_request` 与 `normalize_chat_enqueue_payload` 都要它，
+/// 而两处的圈复杂度都已贴着仓库上限（CCN ≤ 10）。
+pub(super) fn normalize_turn_side_payloads(
+    body: &ChatRequestBody,
+) -> Result<
+    (
+        Option<crate::clarification_questionnaire::ClarifyAnswersNormalized>,
+        Option<PlanConfirmationNormalized>,
+    ),
+    ChatPayloadError,
+> {
+    let clarify = match body.clarify_questionnaire_answers {
+        Some(ref c) => normalize_clarify_questionnaire_answers_raw(
+            c.questionnaire_id.clone(),
+            c.answers.clone(),
+        )
+        .map_err(|e| bad_request("INVALID_CLARIFY_QUESTIONNAIRE_ANSWERS", e))?,
+        None => None,
+    };
+    let plan_confirmation = normalize_plan_confirmation_from_body(body)?;
+    Ok((clarify, plan_confirmation))
+}
+
+/// 「正文 + 附件 + 澄清作答 + 计划确认 + `stream_resume`」全空 ⇒ 400 `EMPTY_MESSAGE`。
+pub(super) fn reject_empty_chat_message(
+    user_trim: &str,
+    has_resume: bool,
+    has_images: bool,
+    has_clarify: bool,
+    has_plan_confirmation: bool,
+) -> Result<(), ChatPayloadError> {
+    if !user_trim.is_empty() || has_resume || has_images || has_clarify || has_plan_confirmation {
+        return Ok(());
+    }
+    Err(bad_request(
+        "EMPTY_MESSAGE",
+        "提问内容不能为空（若仅发图须至少附带一张图片；澄清问卷作答 / 计划确认可单独提交）",
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn parse_chat_stream_request_tail(
     state: &WebChatTurnAppFacet,
     body: &ChatRequestBody,
     resume: Option<StreamResumeBody>,
     image_urls: Vec<String>,
     clarify: Option<crate::clarification_questionnaire::ClarifyAnswersNormalized>,
+    plan_confirmation: Option<PlanConfirmationNormalized>,
     user_trim: String,
 ) -> Result<ChatStreamRequestParsed, ChatPayloadError> {
     let conversation_id = normalize_client_conversation_id(body.conversation_id.as_deref())
@@ -168,6 +247,7 @@ fn parse_chat_stream_request_tail(
         resume,
         image_urls,
         clarify,
+        plan_confirmation,
         user_trim,
         conversation_id,
         agent_role,
@@ -443,6 +523,9 @@ pub(super) enum TurnBuildError {
     Skill(String),
     /// `session_mode` 非法（来自 `parse_optional_session_mode`）。
     SessionMode(String),
+    /// `#1660` 切片 C：`plan_confirmation` 与**会话 canonical 对不上**。
+    /// 第一项是契约错误码（`PLAN_NOT_FOUND` / `PLAN_STALE`）。
+    PlanConfirmation(&'static str, String),
     /// 其余（角色、会话种子、上下文组装等）。
     Other(String),
 }
@@ -461,6 +544,7 @@ impl TurnBuildError {
         match self {
             Self::Skill(_) => crate::cm_api_contract::error_codes::SKILL_INVOKE_FAILED,
             Self::SessionMode(_) => crate::cm_api_contract::error_codes::INVALID_SESSION_MODE,
+            Self::PlanConfirmation(code, _) => code,
             // `Other` 实际还涵盖会话种子 / 上下文组装失败，但回包仍沿用
             // `INVALID_AGENT_ROLE`：这是 `POST /chat*` 既有契约（客户端可能按此码提示
             // 「角色不存在」），本轮只把判定从文案改成变体，**不**顺手改码。细分值得另开 Issue。
@@ -470,17 +554,26 @@ impl TurnBuildError {
 
     pub(super) fn message(&self) -> &str {
         match self {
-            Self::Skill(m) | Self::SessionMode(m) | Self::Other(m) => m,
+            Self::Skill(m)
+            | Self::SessionMode(m)
+            | Self::PlanConfirmation(_, m)
+            | Self::Other(m) => m,
         }
     }
 
     pub(super) fn into_message(self) -> String {
         match self {
-            Self::Skill(m) | Self::SessionMode(m) | Self::Other(m) => m,
+            Self::Skill(m)
+            | Self::SessionMode(m)
+            | Self::PlanConfirmation(_, m)
+            | Self::Other(m) => m,
         }
     }
 }
 
+// 形参逐项对应请求体的可选覆盖（角色 / 模式 / 等级 / 计划确认 / …），仓库形参棘轮上限 9，
+// clippy 默认阈值是 7，故显式放行。
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn build_messages_for_turn(
     state: &WebChatTurnAppFacet,
     conversation_id: &str,
@@ -489,6 +582,7 @@ pub(super) async fn build_messages_for_turn(
     agent_role: Option<&str>,
     session_mode: Option<&str>,
     permission_level: Option<&str>,
+    plan_confirmation: Option<&PlanConfirmationNormalized>,
 ) -> Result<ConversationTurnSeed, TurnBuildError> {
     let root_str = state.effective_workspace_path().await;
     let root = std::path::PathBuf::from(root_str);
@@ -501,29 +595,89 @@ pub(super) async fn build_messages_for_turn(
         prepare_turn_user_and_forced_skill(&cfg, root.as_path(), user_msg)
             .map_err(TurnBuildError::from_turn_prepare)?
     };
-    let last_user = if image_urls.is_empty() {
-        Message::user_only(raw_user_for_store)
-    } else {
-        Message::user_with_images(&raw_user_for_store, image_urls)
-    };
     let mode_opt = crate::types::parse_optional_session_mode(session_mode)
         .map_err(TurnBuildError::SessionMode)?;
+    let make_last_user = |text: &str| {
+        if image_urls.is_empty() {
+            Message::user_only(text.to_string())
+        } else {
+            Message::user_with_images(text, image_urls)
+        }
+    };
+    if let Some(seed) = state.load_conversation_seed(conversation_id).await {
+        // `#1660` 切片 C：`plan_confirmation` 要对**会话 canonical** 核对（`plan_id` 重算 + `revision`
+        // 防过期），核对通过后把（可编辑的）步骤注入本轮 user 文本。
+        let user_text = match plan_confirmation {
+            Some(pc) => {
+                verify_plan_confirmation_against_seed(&seed, pc)?;
+                merge_user_text_with_plan_confirmation(raw_user_for_store.clone(), Some(pc))
+            }
+            None => raw_user_for_store.clone(),
+        };
+        let parts = TurnBuildParts {
+            agent_role,
+            mode_opt,
+            permission_level,
+            root: root.as_path(),
+            forced_skill,
+            last_user: make_last_user(user_text.as_str()),
+        };
+        return build_existing_conversation_turn(state, seed, parts)
+            .await
+            .map_err(TurnBuildError::Other);
+    }
+    // 新会话没有历史 ⇒ 无从核对计划：按 `PLAN_NOT_FOUND` 拒绝（不静默忽略，免得用户以为已确认）。
+    if plan_confirmation.is_some() {
+        return Err(TurnBuildError::PlanConfirmation(
+            crate::cm_api_contract::error_codes::PLAN_NOT_FOUND,
+            "该会话还没有任何计划：`plan_confirmation.plan_id` 找不到对应计划（请重新生成并确认）"
+                .to_string(),
+        ));
+    }
     let parts = TurnBuildParts {
         agent_role,
         mode_opt,
         permission_level,
         root: root.as_path(),
         forced_skill,
-        last_user,
+        last_user: make_last_user(raw_user_for_store.as_str()),
     };
-    if let Some(seed) = state.load_conversation_seed(conversation_id).await {
-        return build_existing_conversation_turn(state, seed, parts)
-            .await
-            .map_err(TurnBuildError::Other);
-    }
     build_new_conversation_turn(state, parts)
         .await
         .map_err(TurnBuildError::Other)
+}
+
+/// `#1660` 切片 C：把 `plan_confirmation` 与**会话 canonical** 对上（`PLAN_STALE` / `PLAN_NOT_FOUND`）。
+///
+/// - `expected_revision` 给了且与当前 `revision` 不符 ⇒ `PLAN_STALE`（会话被 `/chat/branch` 截断或
+///   又有新回合）；
+/// - `plan_id` 用 `find_confirmed_plan_in_messages` 在 canonical 里**重算**核对（与 SSE 下发同一口径：
+///   只看 assistant 的可见正文）⇒ 找不到 `PLAN_NOT_FOUND`。
+fn verify_plan_confirmation_against_seed(
+    seed: &crate::web::app_state::ConversationTurnSeed,
+    pc: &PlanConfirmationNormalized,
+) -> Result<(), TurnBuildError> {
+    if let Some(exp) = pc.expected_revision
+        && seed.expected_revision != Some(exp)
+    {
+        return Err(TurnBuildError::PlanConfirmation(
+            crate::cm_api_contract::error_codes::PLAN_STALE,
+            format!(
+                "计划已过期：会话 revision 已变为 {:?}（请求带 expected_revision={exp}）。请刷新会话后重试",
+                seed.expected_revision
+            ),
+        ));
+    }
+    if find_confirmed_plan_in_messages(&seed.messages, &pc.plan_id).is_none() {
+        return Err(TurnBuildError::PlanConfirmation(
+            crate::cm_api_contract::error_codes::PLAN_NOT_FOUND,
+            format!(
+                "找不到计划 `{}`（可能已失效或会话被截断）。请重新生成计划后再确认",
+                pc.plan_id
+            ),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -728,3 +882,7 @@ mod forced_skill_injection_order_tests {
         assert_eq!(plain.len(), 2, "无 /<id> 时不得追加注入条");
     }
 }
+
+#[cfg(test)]
+#[path = "turn_build_plan_confirmation_tests.rs"]
+mod plan_confirmation_request_tests;

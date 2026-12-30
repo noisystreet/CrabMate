@@ -115,6 +115,8 @@ async fn run_scheduled_json_turn(state: Arc<AppState>, task: ScheduledAgentTask)
         &state,
         task.message.as_str(),
         None,
+        // 定时任务不做计划确认（无客户端可确认）。
+        None,
         &[],
         agent_role.clone(),
         None,

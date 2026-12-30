@@ -1,6 +1,7 @@
 //! 最终回答中的结构化「规划」产物：从 assistant content 中解析 JSON，替代 `## 规划` 等子串匹配。
 
 mod artifact_id;
+mod confirmation;
 mod display;
 mod fence;
 mod parse;
@@ -8,6 +9,10 @@ mod types;
 mod validate;
 
 pub use artifact_id::plan_artifact_id;
+pub use confirmation::{
+    PlanConfirmationNormalized, find_confirmed_plan_in_messages,
+    merge_user_text_with_plan_confirmation, normalize_plan_confirmation,
+};
 pub use types::{
     AgentReplyPlanV1, PLAN_V1_EXAMPLE_JSON, PLAN_V1_REWRITE_BRIEF_RULES,
     PLAN_V1_REWRITE_BRIEF_RULES_PLAN_MODE, PLAN_V1_REWRITE_EXAMPLE_JSON, PLAN_V1_SCHEMA_RULES,
