@@ -136,6 +136,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **上下文 LLM 摘要的 transcript 超上限时「保头弃尾」（#1686 P0-1）。**
+  `build_transcript_middle`（`src/agent/context_window/transcript.rs`）在
+  `context_summary_transcript_max_chars`（默认 120000）
+  溢出时走 `chars().take(cap - 80)`，而 transcript 按时间递增排列 ⇒ **保留最旧一段、丢掉离当前最近的一段**；
+  这次摘要又会替换掉整个中间段，被丢掉的那部分既不进摘要也不在模型视图里（只剩归档表）。
+  现在改为逐条渲染后**保尾**截断，并三层递降：**完整交互组边界 → 整条消息边界 → 按字符取尾**
+  （省略提示前置并给出省略条数）。与 `tool` 正文降级同取向（保尾）。
+  新增用例 `transcript_overflow_keeps_recent_groups` /
+  `transcript_overflow_falls_back_to_whole_message` / `transcript_overflow_falls_back_to_char_tail`；
+  `summary_transcript_excludes_tail_injections` 仍绿。
+  文档：`docs/配置说明.md` / `docs/en/CONFIGURATION.md`。Issue #1686。
+
 - **`crabmate e2e` 报告的「期望输出匹配」判错了对象（工具回合里恒 ❌）。**
   `expected_output_matched` 与 `final_output_preview` 取的是 `messages.last()`，而回合末尾会被追加
   非 assistant 的簿记消息（`context_inject` 的 system 标记、短答纠偏注入的 user 提示），于是真机工具回合

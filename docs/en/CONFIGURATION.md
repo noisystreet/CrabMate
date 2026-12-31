@@ -421,7 +421,7 @@ Optional table **`[tool_registry]`** in **`config/tools.toml`** or your **`confi
 | `CM_CONTEXT_SUMMARY_TRIGGER_CHARS` | Trigger summary when over char threshold. |
 | `CM_CONTEXT_SUMMARY_TAIL_MESSAGES` | Tail messages kept after summary. |
 | `CM_CONTEXT_SUMMARY_MAX_TOKENS` | Summary request max_tokens. |
-| `CM_CONTEXT_SUMMARY_TRANSCRIPT_MAX_CHARS` | Summary transcript max chars. |
+| `CM_CONTEXT_SUMMARY_TRANSCRIPT_MAX_CHARS` | Summary transcript max chars. On overflow the **most recent** part is kept, aligned to complete turn-group boundaries. |
 | `CM_CONTEXT_BTW_SUMMARY_ENABLED` | Whether the `/btw` side-channel may trigger an LLM summary; default **false** (btw only sync-trims and applies Token-budget compaction, no extra model call). |
 
 **`[agent]` TOML keys (tool stats)**: `agent_tool_stats_enabled`, `agent_tool_stats_window_events`, `agent_tool_stats_min_samples`,
