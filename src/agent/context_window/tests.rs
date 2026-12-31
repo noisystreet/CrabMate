@@ -801,6 +801,37 @@ fn context_notice_reports_group_removal_but_not_summary_path() {
     assert_eq!(small.len(), 2, "无压缩时不得注入任何消息");
 }
 
+/// #1686 P0-2（决策 D2）：删组提示的措辞**由能力派生**——当前没有回灌工具，就不得承诺「可回灌」。
+///
+/// 将来补了回灌工具（follow-up）时，把 [`ARCHIVE_RECALL_TOOL`] 改成 `Some("工具名")`，
+/// 这里的断言会一起提醒你把工具名与措辞对齐。
+#[test]
+fn removed_groups_notice_derives_from_recall_capability() {
+    let without = removed_groups_notice(None, 3, 1_000, 400);
+    // 字节级钉住生产文案：`format!` 里的续行（`\` + 换行）若哪天多/少一个空格，这里立刻红。
+    assert_eq!(
+        without,
+        "context: 已压缩 3 组历史（before 1000 → after 400 tokens）；被移出的原文已不在当前上下文里",
+    );
+    assert!(
+        !without.contains("回灌") && !without.contains("取回") && !without.contains("可用"),
+        "没有回灌能力时不得承诺：{without}"
+    );
+
+    let with = removed_groups_notice(Some("context_recall"), 3, 1_000, 400);
+    assert!(
+        with.contains("context_recall") && with.contains("取回"),
+        "有能力时要指向工具名：{with}"
+    );
+    // 生产路径用的就是这个判据：它若是 `Some(…)`，上面「不得承诺」的断言会先红，
+    // 提醒你把这条测试与 `docs/design/context_trimming_scheme.md` §5.2 一起改。
+    assert_eq!(
+        removed_groups_notice(ARCHIVE_RECALL_TOOL, 3, 1_000, 400),
+        without,
+        "生产文案应等于「无回灌能力」这一支"
+    );
+}
+
 /// 预算提示只在**跨档**那一次出现（70% → 90%），同档内不重复。
 #[test]
 fn budget_notice_tier_fires_only_on_crossing() {
