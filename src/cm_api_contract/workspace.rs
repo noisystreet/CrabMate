@@ -282,15 +282,39 @@ pub struct WorkspaceChangelogQuery {
     pub conversation_id: Option<String>,
 }
 
+/// `GET /workspace/changelog` 的 `files` 条数上限（**不是** markdown 的字符预算）。
+///
+/// 与 `git_projection::MAX_LISTED_FILES` **同值但各自命名**：两者口径不同（那边是 porcelain
+/// 记录的未提交改动、这边是会话变更集），共用一个常量会让「改一个顺手改了另一个」。
+pub const CHANGELOG_FILES_LIMIT: u32 = 500;
+
+/// `GET /workspace/changelog` 响应。
+///
+/// `files` 与 `markdown` **同源、同一次加锁读取**（同一份「会话内首次触碰基线」的变更集），
+/// 但**各自被不同的预算裁剪**：`markdown` 受 `session_workspace_changelist_max_chars`（字符数），
+/// `files` 受 `files_limit`（**条数**）。两者互不影响——`markdown` 被裁到几乎为空时 `files`
+/// 仍是完整的，反之 `files` 被截断时 `markdown` 照旧。
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceChangelogResponse {
     pub revision: u64,
     pub markdown: String,
     /// **结构化**投影：逐路径 + 状态，顺序 = 首次触碰顺序（与 `markdown` 同源、同一次读取）。
     ///
-    /// 这是让 Client 不必再解析 Markdown 的最小集；`diff` / 截断标志 / 规模上限仍归 #1656。
+    /// 这是让 Client 不再解析 Markdown 的那一套；单文件 `diff` 走 `GET /workspace/changelog/diff`。
     #[serde(default)]
     pub files: Vec<WorkspaceChangelistFile>,
+    /// **全量**条数（`files` 只是它的前 `files_limit` 条）。
+    ///
+    /// 截断判据是 `files_truncated`；`files_total` 只用来写「N / 总数」，**不**承诺「哪 N 条」
+    /// 跨次稳定（变更集本身会前进）。
+    #[serde(default)]
+    pub files_total: u32,
+    /// 本次生效的条数上限（回显给 UI 写「仅显示前 N 条」，不必写死数字）。
+    #[serde(default)]
+    pub files_limit: u32,
+    /// `files` 是否被 `files_limit` 截断（= `files.len() < files_total`）。
+    #[serde(default)]
+    pub files_truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
