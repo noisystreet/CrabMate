@@ -361,12 +361,16 @@ fn evidence_from_tool_message(
             e.exit_code,
         ),
         None => {
-            // 无信封的历史行：只能靠启发式解析，强度必然是弱证据。
+            // 无信封的历史行：**只认解析出的数值退出码**，不采信 `parse_tool_output` 的 `ok`。
+            //
+            // `parsed.ok` 里混着它的第 ④ 级文本兜底（`!looks_like_failure(first)`：没看到错误前缀
+            // 就算成功），那条判据会被说明性文本骗过（`expected exit code: 0, got 1` 判成功），
+            // 也会把英文 `exit code: 01` 判成功（#1681）。无信封 ⇒ 无结构化事实，不猜。
             let parsed = parse_tool_output(fallback_name, raw);
             (
                 fallback_name,
                 raw,
-                parsed.ok || parsed.exit_code == Some(0),
+                parsed.exit_code == Some(0),
                 parsed.exit_code,
             )
         }
@@ -685,5 +689,40 @@ mod tests {
         let item = &ev.items()[0];
         assert_eq!(item.strength, EvidenceStrength::Weak);
         assert_eq!(item.exit_code, None, "无信封解析不出退出码");
+    }
+
+    /// #1681：无信封的历史行只认**数值退出码**，不采信 `parse_tool_output` 的文本兜底。
+    ///
+    /// 它的第 ④ 级是「没看到错误前缀就算成功」（fail-open），那条判据会把
+    /// `expected exit code: 0, got 1` 与英文 `exit code: 01` 都算成成功。
+    #[test]
+    fn legacy_row_ok_requires_a_parsed_exit_code() {
+        let legacy_row = |content: &str| Message {
+            role: "tool".to_string(),
+            content: Some(content.to_string().into()),
+            reasoning_content: None,
+            reasoning_details: None,
+            tool_calls: None,
+            name: Some(tool_names::RUN_COMMAND.to_string()),
+            tool_call_id: Some("call_1".to_string()),
+        };
+        let ok_of = |content: &str| {
+            let messages = vec![user("跑一下测试"), legacy_row(content)];
+            EvidenceSet::collect(&messages).items()[0].ok
+        };
+        assert!(ok_of("退出码：0\n标准输出：\nok"), "数值零退出码仍算成功");
+        assert!(
+            !ok_of("退出码：1\n标准输出：\nfailed"),
+            "非零退出码不得算成功"
+        );
+        assert!(
+            !ok_of("cargo: expected exit code: 0, got 1"),
+            "说明性文本里的零退出码不得采信"
+        );
+        assert!(
+            !ok_of("exit code: 01\nstdout:\nfailed"),
+            "英文 exit code 非零不得算成功"
+        );
+        assert!(!ok_of("cargo test 完成了"), "正文措辞不构成成功证据");
     }
 }
