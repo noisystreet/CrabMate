@@ -25,7 +25,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   响应分别是 `{staged, status}` 与 `{oid, short_oid, status}`：`status` 是**写后重新探测**的投影（与
   `GET /workspace/git` 同形状且**恒带** `files`，并回写投影缓存，客户端紧接着的 GET 不会拿到 TTL 内的旧值）。
   判据取自 `GET` 的**同一份**投影（`git_projection::Projection` 字段放开到 `pub(crate)`），不另跑一套命令；
-  含 U+FFFD 的路径一律 400 `GIT_PATH_UNSUPPORTED`（#1498 的非 UTF-8 lossy 遗留：不回写，请到终端暂存）。
+  含 U+FFFD（#1498 的非 UTF-8 lossy 遗留）或**首尾空白**（trim 后会命中另一个文件）的路径一律
+  400 `GIT_PATH_UNSUPPORTED`：**不回写**，请到终端暂存。
   权限与既有工作区写路由同档（Bearer + 路径沙箱），**不**看 `permission_level`；**不**暴露成工具
   （写侧 git 工具此前已按薄封装收敛降级为 `run_command`）。新文件：`src/web/workspace/git_write.rs`
   （+ `git_write_tests.rs`）、`handlers_git_write.rs`（+ HTTP 冒烟）；设计见

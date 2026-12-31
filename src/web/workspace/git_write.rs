@@ -103,18 +103,30 @@ fn normalize_stage_paths(list: &[String]) -> Result<Vec<String>, GitWriteError> 
     Ok(out)
 }
 
-/// 单条 path 的准入：工作区既有规则（空 / 反斜杠 / `.` / `..`）→ 再拦 lossy 路径。
+/// 单条 path 的准入：**首尾空白**先拦（不做 trim 回写）→ 工作区既有规则（空 / 反斜杠 / `.` / `..`）
+/// → 再拦 lossy 路径。
+///
+/// 首尾空白必须**拒绝**而不是 trim：`" a.txt"` 与 `"a.txt"` 是两个不同的文件，trim 之后
+/// 静默命中另一个 —— 与 U+FFFD 同一类「回写到别的路径上」的事故。
 fn check_stage_path(raw: &str) -> Result<&str, GitWriteError> {
+    // 空 / 纯空白留给工作区既有规则（`WORKSPACE_PATH_EMPTY`）：那是「没给路径」，
+    // 不是「路径带空白」——两类要分开报。
+    if !raw.trim().is_empty() && raw != raw.trim() {
+        return Err(GitWriteError::new(
+            StatusCode::BAD_REQUEST,
+            error_codes::GIT_PATH_UNSUPPORTED,
+            "该路径带首尾空白：服务端不做 trim 回写（会落到另一个文件上），请传精确路径",
+        ));
+    }
     reject_unsafe_rel_path(raw).map_err(from_raw_err)?;
-    let path = raw.trim();
-    if path.contains(LOSSY_MARKER) {
+    if raw.contains(LOSSY_MARKER) {
         return Err(GitWriteError::new(
             StatusCode::BAD_REQUEST,
             error_codes::GIT_PATH_UNSUPPORTED,
             "该路径含 U+FFFD：非 UTF-8 文件名服务端只做 lossy 解码，不做回写（请在终端暂存）",
         ));
     }
-    Ok(path)
+    Ok(raw)
 }
 
 /// 复用工作区既有路径规则的结论，转成写路径的错误形状（码与文案原样保留）。
@@ -496,7 +508,8 @@ fn head_outcome(root: &Path) -> Result<CommitOutcome, GitWriteError> {
         GitWriteError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             error_codes::GIT_WRITE_FAILED,
-            "提交后读不到 HEAD",
+            // 措辞不能写成「提交失败」：commit 已经退出 0，只是我们读不到新 HEAD。
+            "提交已执行，但读不到新的 HEAD：请重读 GET /workspace/git 确认",
         )
     })?;
     let short = run_git(root, &["rev-parse", "--short", "HEAD"], None)
@@ -550,9 +563,19 @@ mod tests {
     }
 
     #[test]
-    fn paths_are_trimmed_and_deduped_in_order() {
-        let got = specs(&["b.txt", " a.txt ", "b.txt"], None).expect("paths 模式");
+    fn paths_are_deduped_in_order() {
+        let got = specs(&["b.txt", "a.txt", "b.txt"], None).expect("paths 模式");
         assert_eq!(got, vec!["b.txt".to_string(), "a.txt".to_string()]);
+    }
+
+    /// 首尾空白**拒绝**而不是 trim：`" a.txt"` 与 `"a.txt"` 是两个文件，静默 trim 会暂存错的那个。
+    #[test]
+    fn paths_with_outer_whitespace_rejected() {
+        for bad in [" a.txt", "a.txt ", "\ta.txt"] {
+            let e = specs(&[bad], None).expect_err(bad);
+            assert_eq!(e.code, error_codes::GIT_PATH_UNSUPPORTED, "{bad:?}");
+            assert_eq!(e.status, StatusCode::BAD_REQUEST);
+        }
     }
 
     /// `..` / 绝对路径 / 反斜杠走工作区既有规则（码与其它写路由一致）。

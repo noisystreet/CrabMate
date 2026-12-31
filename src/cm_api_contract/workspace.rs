@@ -551,6 +551,13 @@ pub struct WorkspaceGitStatusResponse {
     pub source: WorkspaceGitSource,
 }
 
+/// `ApiError.details[].code`：git / 钩子输出的**截断片段**放在这条 detail 的 `message` 里
+/// （`ApiError.message` 保持面向用户的笼统文案，不塞 argv 与 stderr 原文）。
+///
+/// **客户端按这个字符串识别**「这里有一段可以展示的 git 输出」——改它等于改契约。
+/// 用到它的路由：`POST /workspace/git/stage` 与 `POST /workspace/git/commit`。
+pub const GIT_OUTPUT_DETAIL_CODE: &str = "GIT_OUTPUT";
+
 /// `POST /workspace/git/stage` 请求体：**显式二选一** —— 逐路径 `paths`，或 `all: true`（工作区根下全部）。
 ///
 /// 两个都给 / 都不给都是 **400** `GIT_STAGE_REQUEST_INVALID`：服务端**不**猜「没说就是全部」，

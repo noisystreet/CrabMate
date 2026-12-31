@@ -36,12 +36,21 @@ Client 里没有暂存 / 提交入口，用户看完改动还得切到终端自�
 
 提交前置**不走缓存**：handler 里新鲜探测一次（`fresh_projection`），提交前的状态在成功后本来就作废。
 
+### 3.1 并发与「**不做**的防护」
+
+- **没有 `expected_revision` 式 CAS**：提交的对象是「此刻索引里有什么」，由 git 自己作数。
+  `GET /workspace/git` 的 2 秒缓存不参与判定（前置一律新鲜探测），因此不会出现「按缓存判、按磁盘做」。
+  先暂存后提交之间若第三方动了索引，提交的就是索引当前内容——单用户本地工具的取舍，
+  写进文档而不是假装有锁。
+- **写后缓存回写在 `probe_lock` 里**：否则与并发 `GET` 交错时，对方那次「写前快照」的缓存写入可能
+  落在我们的「写后快照」后面，把刚刷新的值盖回旧值（窗口 = TTL 2 秒，会自愈，但没必要留着）。
+
 ## 4. 错误码表
 
 | 情形 | 状态 | 码 |
 |---|---|---|
 | `paths` / `all` 二选一被破坏、`paths` 空数组 | 400 | `GIT_STAGE_REQUEST_INVALID` |
-| 路径含 U+FFFD（非 UTF-8 文件名的 lossy 结果，见 §7） | 400 | `GIT_PATH_UNSUPPORTED` |
+| 路径含 U+FFFD（非 UTF-8 文件名的 lossy 结果，见 §7），或带**首尾空白** | 400 | `GIT_PATH_UNSUPPORTED` |
 | 路径不合法（`..` / 绝对路径 / 反斜杠 / 空） | 400 | `WORKSPACE_PATH_INVALID` / `WORKSPACE_PATH_EMPTY` |
 | 非 git 工作区 | 400 | `GIT_NOT_A_REPO` |
 | 找不到 / 起不来 `git` | 400 | `GIT_UNAVAILABLE` |
@@ -57,7 +66,8 @@ Client 里没有暂存 / 提交入口，用户看完改动还得切到终端自�
 | `git commit` 非零退出且 HEAD 未动 | 409 | `GIT_COMMIT_FAILED` |
 | `git commit` 非零退出但 HEAD 已动 | 409 | `GIT_COMMIT_UNKNOWN` |
 | `git commit` 超时（300 秒） | 504 | `GIT_COMMIT_TIMEOUT` |
-| 未设置工作区 / 工作区根不可用 | 400 | `WORKSPACE_NOT_SET` / `WORKSPACE_UNAVAILABLE` |
+| 未设置工作区 | 400 | `WORKSPACE_NOT_SET` |
+| 工作区根越界 / 不可用（码与 `GET` 的 `reason_code` 同源，文案**不含**绝对路径） | 400 | `WORKSPACE_OUT_OF_ROOTS` |
 | 起不来子进程等**服务端侧**失败 | 500 | `GIT_WRITE_FAILED` |
 
 issue 验收要求「四种必须互不相同」的是 `GIT_COMMIT_MESSAGE_EMPTY` / `GIT_COMMIT_NOTHING_STAGED` /
@@ -105,6 +115,10 @@ clippy / cargo doc / 多条棘轮，冷启动分钟级很正常；再大就变�
 本轮的处理是**拒绝**：写路径上含 U+FFFD 的 `paths` 一律 **400** `GIT_PATH_UNSUPPORTED`
 （`docs/待办清单.md` 的 `/workspace/git` 非 UTF-8 条目已注明这一点）。
 
+同一类还有**首尾空白**：`" a.txt"` 与 `"a.txt"` 是两个不同的文件，`trim` 之后会静默命中另一个，
+所以带首尾空白的路径同样 **400** `GIT_PATH_UNSUPPORTED`（**不** trim 回写；空 / 纯空白仍走
+`WORKSPACE_PATH_EMPTY`——那是「没给路径」，与「路径带空白」分开报）。
+
 真正的修法是 byte-exact 表示（`Vec<u8>` / `OsString` 一路不丢字节）——那要动契约（`path` 字段的
 类型与 JSON 表达）与 Client 侧解析，属独立条目，本 issue 不做。
 
@@ -121,5 +135,5 @@ clippy / cargo doc / 多条棘轮，冷启动分钟级很正常；再大就变�
 | 改 1 个文件 → 暂存后 `staged` +1；提交后 `git log -1` 是新 commit、工作区干净 | `handlers_git_write_http_tests.rs` 的 `stage_by_path_updates_staged_count_and_files` / `commit_creates_new_commit_and_reports_oid` |
 | message 空白 / 无已暂存 / 缺 identity / detached 四种互不相同 | 同名四例：`commit_blank_message_is_400_message_empty`、`commit_nothing_staged_is_409`、`commit_missing_identity_is_409`、`commit_detached_head_is_409` |
 | 必然失败的 pre-commit 钩子：失败可展示且重读 status 仍在 | `commit_failing_hook_is_reported_and_changes_survive` + `git_write_tests.rs` 的 `failing_pre_commit_hook_blocks_commit` |
-| 单测覆盖分支 | `src/web/workspace/git_write.rs`（纯函数）+ `git_write_tests.rs`（真仓库）+ 两个 HTTP 冒烟文件 |
+| 单测覆盖分支 | `src/web/workspace/git_write.rs`（纯函数）+ `git_write_tests.rs`（真仓库）+ 两个 HTTP 冒烟文件；「不替你暂存」由 `commit_rejects_unknown_fields_and_commits_nothing` 钉在契约上，首尾空白由 `stage_rejects_whitespace_padded_path` 钉住 |
 | 路径表文档同步、契约打 `client-contract-v*` | `docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/开发文档.md`、`README.md` + `README.zh.md`、`docs/openapi.json`；契约版本按发布流程打（`docs/发布流程.md`） |

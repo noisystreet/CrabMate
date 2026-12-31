@@ -37,6 +37,17 @@ fn init_repo(dir: &Path) {
     git(dir, &["commit", "-q", "--allow-empty", "-m", "init"]);
 }
 
+/// 现在 HEAD 的 oid（验「被拒的请求有没有动 HEAD」）。
+fn head(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 async fn set_workspace(client: &reqwest::Client, base: &str, path: &Path) {
     let resp = client
         .post(format!("{base}/workspace"))
@@ -312,6 +323,77 @@ async fn commit(
         .expect("POST /workspace/git/commit");
     let status = resp.status();
     (status, resp.json().await.expect("commit body"))
+}
+
+/// `commit` 请求体**不接受**额外字段——尤其 `all` / `paths` 这类「替我暂存」的语义。
+///
+/// issue 的硬要求是「不要自动 `add -A` 后提交」；`deny_unknown_fields` 把这条钉在契约上：
+/// 客户端若真传了 `all: true`，得到的是 4xx 而不是「顺手都提交了」。
+#[tokio::test]
+async fn commit_rejects_unknown_fields_and_commits_nothing() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+    let before = head(ws.path());
+
+    let resp = client
+        .post(format!("{}/workspace/git/commit", handle.base_url))
+        .json(&serde_json::json!({ "message": "feat: 顺手提交", "all": true }))
+        .send()
+        .await
+        .expect("POST /workspace/git/commit");
+    assert!(
+        resp.status().is_client_error(),
+        "带未知字段必须被拒：{:?}",
+        resp.status()
+    );
+
+    assert_eq!(head(ws.path()), before, "被拒的请求不得动 HEAD");
+    let after: serde_json::Value = client
+        .get(format!("{}/workspace/git", handle.base_url))
+        .send()
+        .await
+        .expect("GET")
+        .json()
+        .await
+        .expect("body");
+    assert_eq!(
+        after["counts"]["total"], 1,
+        "改动应原样留着、也没被顺手暂存：{after}"
+    );
+}
+
+/// 路径带首尾空白 → 400 `GIT_PATH_UNSUPPORTED`（**不** trim 成另一个文件名）。
+#[tokio::test]
+async fn stage_rejects_whitespace_padded_path() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+
+    let (status, body) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "paths": [" a.txt"] }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "GIT_PATH_UNSUPPORTED", "{body}");
+
+    let after: serde_json::Value = client
+        .get(format!("{}/workspace/git", handle.base_url))
+        .send()
+        .await
+        .expect("GET")
+        .json()
+        .await
+        .expect("body");
+    assert_eq!(after["counts"]["staged"], 0, "不得有东西被暂存：{after}");
 }
 
 /// 装一个钩子。
