@@ -324,3 +324,49 @@ fn split_lines_matches_similar_tokenizer() {
         assert!(max_new <= split_lines_keep_ending(b).len());
     }
 }
+
+/// `unified_diff_for` 的截断判据：**按字符**卡在 `UNIFIED_DIFF_MAX_CHARS`，且判据是 `>`（刚好等于不算截断）。
+///
+/// 与 markdown 里那块共用同一个额度，所以「一边全一边半」在结构上不可能。
+#[test]
+fn unified_diff_for_flags_truncation_at_the_char_boundary() {
+    let small = unified_diff_for("a.txt", Some("old\n"), Some("new\n"));
+    assert!(!small.1, "小 diff 不该截断");
+    assert!(small.0.contains("--- a/a.txt"), "{}", small.0);
+    assert!(small.0.contains("+++ b/a.txt"), "{}", small.0);
+
+    // 造一段超过上限的 diff（每行 ~40 字符）。
+    let before: String = (0..400)
+        .map(|i| format!("old line number {i} with padding xxxxxxxx\n"))
+        .collect();
+    let after: String = (0..400)
+        .map(|i| format!("new line number {i} with padding yyyyyyyy\n"))
+        .collect();
+    let (text, truncated) = unified_diff_for("huge.txt", Some(&before), Some(&after));
+    assert!(truncated, "必须报告截断");
+    assert_eq!(
+        text.chars().count(),
+        UNIFIED_DIFF_MAX_CHARS,
+        "截断点是**字符**上限，不是字节"
+    );
+}
+
+/// `path_diff`：只给这一条（不克隆全量），未知路径给 `None`；`hunk_count` 与列表同口径。
+#[test]
+fn path_diff_returns_only_the_requested_path() {
+    let cl = WorkspaceChangelist::default();
+    cl.record_mutation("a.txt", Some("x\n".to_string()), Some("y\n".to_string()));
+    let (rev, found) = cl.path_diff("a.txt");
+    let found = found.expect("命中");
+    assert_eq!(rev, 1);
+    assert_eq!(found.state, ChangelistEntryState::Modified);
+    assert_eq!(found.hunk_count, 1, "一处改动 = 一个 hunk");
+    assert_eq!(found.baseline.as_deref(), Some("x\n"));
+    assert_eq!(found.current.as_deref(), Some("y\n"));
+
+    let (_, missing) = cl.path_diff("nope.txt");
+    assert!(missing.is_none(), "不在变更集里 → None（路由按 404）");
+    // 首尾空白**不** trim：`" a.txt"` 是另一个 key。
+    let (_, padded) = cl.path_diff(" a.txt");
+    assert!(padded.is_none(), "不 trim：带空白的路径查不到");
+}

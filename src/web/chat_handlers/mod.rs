@@ -44,7 +44,7 @@ pub(crate) use session_conversation_store::session_conversation_store_handler;
 pub(crate) use upload::{
     cleanup_uploads_dir, delete_uploads_handler, get_upload_file_handler, upload_handler,
 };
-pub(crate) use workspace_changelog::workspace_changelog_handler;
+pub(crate) use workspace_changelog::{state_to_contract, workspace_changelog_handler};
 
 #[cfg(test)]
 mod chat_rate_limit_http_tests;

@@ -27,15 +27,15 @@ use crate::cm_api_contract::tool_jobs::{
 };
 use crate::cm_api_contract::web_ui::WebUiConfigResponse;
 use crate::cm_api_contract::workspace::{
-    WorkspaceChangelogResponse, WorkspaceChangelogRestoreBody, WorkspaceChangelogRestoreResponse,
-    WorkspaceDirCreateBody, WorkspaceDirCreateResponse, WorkspaceDirDeleteResponse,
-    WorkspaceFileDeleteResponse, WorkspaceFileMoveBody, WorkspaceFileReadResponse,
-    WorkspaceFileWriteBody, WorkspaceFileWriteResponse, WorkspaceGitCommitBody,
-    WorkspaceGitCommitResponse, WorkspaceGitStageBody, WorkspaceGitStageResponse,
-    WorkspaceGitStatusResponse, WorkspacePickResponse, WorkspaceProfileResponse,
-    WorkspaceProjectPostBody, WorkspaceProjectPostResponse, WorkspaceProjectsListResponse,
-    WorkspaceResponse, WorkspaceSearchBody, WorkspaceSearchResponse, WorkspaceSetBody,
-    WorkspaceSetResponse,
+    WorkspaceChangelogDiffResponse, WorkspaceChangelogResponse, WorkspaceChangelogRestoreBody,
+    WorkspaceChangelogRestoreResponse, WorkspaceDirCreateBody, WorkspaceDirCreateResponse,
+    WorkspaceDirDeleteResponse, WorkspaceFileDeleteResponse, WorkspaceFileMoveBody,
+    WorkspaceFileReadResponse, WorkspaceFileWriteBody, WorkspaceFileWriteResponse,
+    WorkspaceGitCommitBody, WorkspaceGitCommitResponse, WorkspaceGitStageBody,
+    WorkspaceGitStageResponse, WorkspaceGitStatusResponse, WorkspacePickResponse,
+    WorkspaceProfileResponse, WorkspaceProjectPostBody, WorkspaceProjectPostResponse,
+    WorkspaceProjectsListResponse, WorkspaceResponse, WorkspaceSearchBody, WorkspaceSearchResponse,
+    WorkspaceSetBody, WorkspaceSetResponse,
 };
 
 fn schema_value_raw<T: JsonSchema>() -> Value {
@@ -365,6 +365,10 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
     insert_adapted_schema::<WorkspaceDirDeleteResponse>(&mut map, "WorkspaceDirDeleteResponse");
     insert_adapted_schema::<WorkspaceFileMoveBody>(&mut map, "WorkspaceFileMoveBody");
     insert_adapted_schema::<WorkspaceChangelogResponse>(&mut map, "WorkspaceChangelogResponse");
+    insert_adapted_schema::<WorkspaceChangelogDiffResponse>(
+        &mut map,
+        "WorkspaceChangelogDiffResponse",
+    );
     insert_adapted_schema::<WorkspaceChangelogRestoreBody>(
         &mut map,
         "WorkspaceChangelogRestoreBody",

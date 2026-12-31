@@ -764,6 +764,66 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         override_kind: Override::None,
     },
     RouteDecl {
+        path: "/workspace/changelog/diff",
+        method: HttpMethod::Get,
+        tag: "workspace",
+        summary: "单路径 unified diff（按需，只读）",
+        description: Some(
+            "按需取**一个**变更集路径的 unified diff（列表 `GET /workspace/changelog` 默认不带 diff——\
+             那会把「点开一个文件才需要」的东西摊到每次列表请求上，而 markdown 的默认预算只有 12000 字符）。\
+             查询参数 `path`（必填，就是 `files[].path` 那个字符串）与 `conversation_id`（可选）。\
+             **`path` 不做 trim / 规范化**：变更集的 key 是写工具给的路径，`\" a.txt\"` 与 `\"a.txt\"` 是两个文件，\
+             查不到即 **404** `CHANGELOG_PATH_NOT_FOUND`；空串 → **400** `WORKSPACE_PATH_EMPTY`。\
+             这个端点只做一次 map 查表，**不做路径解析**，所以没有越界面。`diff` 与 markdown 里那块\
+             **同一个生成器**（`unified_diff_for`：`context_radius(3)` + `a/<path>` / `b/<path>` 头），\
+             因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的下标范围）；长度上限\
+             6000 **字符**，超了截断并置 `diff_truncated`（给的是前缀，不是空串）。`revision` 与\
+             `GET /workspace/changelog` 同一口径（可用来判断「这份 diff 是不是我刚拉的列表那一版」）。\
+             其它错误：**400** `INVALID_CONVERSATION_ID` / `WORKSPACE_CHANGELIST_DISABLED`。\
+             权限与既有工作区读路由同档（Bearer + 路径沙箱），**不**看 `permission_level`。",
+        ),
+        protected: true,
+        params: &[
+            ParamDecl {
+                name: "conversation_id",
+                location: ParamLocation::Query,
+                required: false,
+                description: Some(
+                    "可选会话 id（与 `x-conversation-id` 同一命名空间，仅字母、数字与 `- _ . :`，长度上限 128）；非法时 400 `INVALID_CONVERSATION_ID`",
+                ),
+                schema: SchemaDecl::Str,
+            },
+            ParamDecl {
+                name: "path",
+                location: ParamLocation::Query,
+                required: true,
+                description: Some(
+                    "变更集里的路径（= `files[].path`，**原样**查表、不 trim 不规范化）；不在变更集里 → 404 `CHANGELOG_PATH_NOT_FOUND`",
+                ),
+                schema: SchemaDecl::Str,
+            },
+        ],
+        request: None,
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "单路径 diff（revision / path / status / hunk_count / diff / diff_truncated）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceChangelogDiffResponse")),
+            },
+            RespDecl {
+                status: "400",
+                description: "INVALID_CONVERSATION_ID / WORKSPACE_PATH_EMPTY / WORKSPACE_CHANGELIST_DISABLED",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "404",
+                description: "CHANGELOG_PATH_NOT_FOUND（该路径不在本会话的变更集里）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+        ],
+        override_kind: Override::None,
+    },
+    RouteDecl {
         path: "/workspace/changelog/restore",
         method: HttpMethod::Post,
         tag: "workspace",
