@@ -112,13 +112,16 @@ pub(crate) fn status_argv(mode: UntrackedMode) -> Vec<&'static str> {
 }
 
 /// 一条 `--porcelain=v2` 输出的解析结果（不含可用性状态与时效字段）。
+///
+/// 字段 `pub(crate)`：写路径（[`super::git_write`]）的前置判据直接用这份投影，
+/// 不另跑一套命令——否则会出现「`GET` 说 `staged=0`、`POST` 却提交成功」。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Projection {
-    pub head: WorkspaceGitHead,
-    pub upstream: Option<String>,
-    pub ahead: Option<u32>,
-    pub behind: Option<u32>,
-    pub counts: WorkspaceGitCounts,
+    pub(crate) head: WorkspaceGitHead,
+    pub(crate) upstream: Option<String>,
+    pub(crate) ahead: Option<u32>,
+    pub(crate) behind: Option<u32>,
+    pub(crate) counts: WorkspaceGitCounts,
     /// 未提交改动的文件清单。缓存里**永远是全量**（见 `handlers_git::with_files_visibility`），
     /// 是否随响应返回由 `?files` 决定——这样 `counts` 与 `files` 必出自同一次探测。
     pub files: WorkspaceGitFileList,

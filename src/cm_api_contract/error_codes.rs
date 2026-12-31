@@ -117,6 +117,28 @@ pub const GIT_STAGE_FAILED: &str = "GIT_STAGE_FAILED";
 pub const GIT_STAGE_TIMEOUT: &str = "GIT_STAGE_TIMEOUT";
 /// `POST /workspace/git/*`：起不来子进程 / 读不到结果等**服务端侧**失败（不是 git 的判定）。
 pub const GIT_WRITE_FAILED: &str = "GIT_WRITE_FAILED";
+/// `POST /workspace/git/commit`：commit message 为空或纯空白（**不**做空提交）。
+pub const GIT_COMMIT_MESSAGE_EMPTY: &str = "GIT_COMMIT_MESSAGE_EMPTY";
+/// `POST /workspace/git/commit`：commit message 超过上限（不是上传通道）。
+pub const GIT_COMMIT_MESSAGE_TOO_LONG: &str = "GIT_COMMIT_MESSAGE_TOO_LONG";
+/// `POST /workspace/git/commit`：索引里没有任何已暂存内容（**不**替你 `add -A` 后提交）。
+pub const GIT_COMMIT_NOTHING_STAGED: &str = "GIT_COMMIT_NOTHING_STAGED";
+/// `POST /workspace/git/commit`：HEAD 是 detached（提交落不到任何分支上）。
+pub const GIT_HEAD_DETACHED: &str = "GIT_HEAD_DETACHED";
+/// `POST /workspace/git/commit`：索引里还有未解决的合并冲突。
+pub const GIT_INDEX_CONFLICTED: &str = "GIT_INDEX_CONFLICTED";
+/// `POST /workspace/git/commit`：仓库正处于进行中的 git 操作（merge / rebase / cherry-pick …）。
+pub const GIT_OPERATION_IN_PROGRESS: &str = "GIT_OPERATION_IN_PROGRESS";
+/// `POST /workspace/git/commit`：git 身份（`user.name` / `user.email`）不可用。
+pub const GIT_IDENTITY_UNCONFIGURED: &str = "GIT_IDENTITY_UNCONFIGURED";
+/// `POST /workspace/git/commit`：`git commit` 非零退出且 HEAD **未**前进（钩子失败等）——
+/// 确定没有产生新提交，git / 钩子输出片段在 `details[]` 里。
+pub const GIT_COMMIT_FAILED: &str = "GIT_COMMIT_FAILED";
+/// `POST /workspace/git/commit`：`git commit` 非零退出但 HEAD **已**前进（如 post-commit
+/// 类钩子报错）——提交可能已产生，请重读 `GET /workspace/git` 确认。
+pub const GIT_COMMIT_UNKNOWN: &str = "GIT_COMMIT_UNKNOWN";
+/// `POST /workspace/git/commit`：`git commit` 超时（钩子未回）——结果未知，重读 `GET /workspace/git` 自证。
+pub const GIT_COMMIT_TIMEOUT: &str = "GIT_COMMIT_TIMEOUT";
 
 /// `POST /chat*` 的 `plan_confirmation.plan_id` 在当前会话（或当前构建）里**找不到**对应计划
 /// （`#1660` 切片 C）。与 [`CONVERSATION_CONFLICT`] 分开：这是「计划失效」，不是写冲突。

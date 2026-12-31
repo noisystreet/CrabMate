@@ -296,3 +296,277 @@ async fn stage_unknown_path_carries_git_output_detail() {
         "片段应能说明是哪条路径：{snippet}"
     );
 }
+
+// ── `POST /workspace/git/commit` ─────────────────────────────────────────────
+
+async fn commit(
+    client: &reqwest::Client,
+    base: &str,
+    body: serde_json::Value,
+) -> (reqwest::StatusCode, serde_json::Value) {
+    let resp = client
+        .post(format!("{base}/workspace/git/commit"))
+        .json(&body)
+        .send()
+        .await
+        .expect("POST /workspace/git/commit");
+    let status = resp.status();
+    (status, resp.json().await.expect("commit body"))
+}
+
+/// 装一个钩子。
+fn hook(dir: &Path, name: &str, body: &str) {
+    let path = dir.join(".git/hooks").join(name);
+    std::fs::write(&path, body).expect("write hook");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+}
+
+/// 验收第 1 条后半：暂存 → 提交 → `git log -1` 是新 commit、**工作区干净**，
+/// 且响应里的 `status` 已经是提交后的投影。
+#[tokio::test]
+async fn commit_creates_new_commit_and_reports_oid() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+
+    let (status, _) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "paths": ["a.txt"] }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 加 a.txt" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+    let oid = body["oid"].as_str().expect("oid");
+    let short = body["short_oid"].as_str().expect("short_oid");
+    assert!(oid.starts_with(short), "{body}");
+    assert_eq!(body["status"]["state"], "ok", "{body}");
+    assert_eq!(body["status"]["dirty"], false, "提交后工作区应干净：{body}");
+    assert_eq!(body["status"]["counts"]["total"], 0, "{body}");
+    assert!(
+        body["status"]["files"]["items"]
+            .as_array()
+            .expect("files.items")
+            .is_empty(),
+        "投影恒带 files：{body}"
+    );
+
+    // 真的是一条新提交，标题就是给的 message。
+    let log = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%H%n%s"])
+        .current_dir(ws.path())
+        .output()
+        .expect("spawn git");
+    let text = String::from_utf8_lossy(&log.stdout);
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some(oid), "HEAD 就是响应里的 oid：{text}");
+    assert_eq!(lines.next(), Some("feat: 加 a.txt"), "{text}");
+}
+
+/// 验收第 2 条之一：message 空白 → 400 `GIT_COMMIT_MESSAGE_EMPTY`（**不**做空提交）。
+#[tokio::test]
+async fn commit_blank_message_is_400_message_empty() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+    let (status, _) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "all": true }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    for blank in ["", "  \n\t "] {
+        let (status, body) = commit(
+            &client,
+            &handle.base_url,
+            serde_json::json!({ "message": blank }),
+        )
+        .await;
+        assert_eq!(
+            status,
+            reqwest::StatusCode::BAD_REQUEST,
+            "{blank:?} → {body}"
+        );
+        assert_eq!(body["code"], "GIT_COMMIT_MESSAGE_EMPTY", "{body}");
+    }
+}
+
+/// 验收第 2 条之二：没有已暂存内容 → 409 `GIT_COMMIT_NOTHING_STAGED`（**不**自动 `add -A`）。
+#[tokio::test]
+async fn commit_nothing_staged_is_409() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 不该提交成功" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "GIT_COMMIT_NOTHING_STAGED", "{body}");
+}
+
+/// 验收第 2 条之三：git 身份不可用 → 409 `GIT_IDENTITY_UNCONFIGURED`（**单独一类**）。
+#[tokio::test]
+async fn commit_missing_identity_is_409() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    git(ws.path(), &["config", "user.name", ""]);
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+    let (status, _) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "all": true }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 身份缺失" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "GIT_IDENTITY_UNCONFIGURED", "{body}");
+}
+
+/// 验收第 2 条之四：detached HEAD → 409 `GIT_HEAD_DETACHED`（**单独一类**）。
+#[tokio::test]
+async fn commit_detached_head_is_409() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    git(ws.path(), &["checkout", "-q", "--detach"]);
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+    let (status, _) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "all": true }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: detached" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "GIT_HEAD_DETACHED", "{body}");
+}
+
+/// 验收第 3 条：必然失败的 `pre-commit` 钩子 → 409 且片段可展示；
+/// **重读 status 能看到未提交仍在**。
+#[tokio::test]
+async fn commit_failing_hook_is_reported_and_changes_survive() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    hook(
+        ws.path(),
+        "pre-commit",
+        "#!/bin/sh\necho 'pre-commit: 拒绝' >&2\nexit 1\n",
+    );
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+    let (status, _) = stage(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "all": true }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 被钩子拦下" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "GIT_COMMIT_FAILED", "{body}");
+    let details = body["details"].as_array().expect("details");
+    let snippet = details[0]["message"].as_str().expect("snippet");
+    assert!(
+        snippet.contains("pre-commit"),
+        "钩子输出应可展示：{snippet}"
+    );
+
+    // 重读 status：已暂存的改动仍在（没被「提交成功」吞掉）。
+    let after: serde_json::Value = client
+        .get(format!("{}/workspace/git", handle.base_url))
+        .send()
+        .await
+        .expect("GET")
+        .json()
+        .await
+        .expect("body");
+    assert_eq!(after["counts"]["staged"], 1, "{after}");
+    assert_eq!(after["dirty"], true, "{after}");
+}
+
+/// 非 git 工作区 → 400 `GIT_NOT_A_REPO`（不是 `GIT_COMMIT_FAILED`）。
+#[tokio::test]
+async fn commit_in_non_repo_is_not_a_repo() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+    set_workspace(&client, &handle.base_url, ws.path()).await;
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 非仓库" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "GIT_NOT_A_REPO", "{body}");
+}
+
+/// 未设置工作区 → 400 `WORKSPACE_NOT_SET`。
+#[tokio::test]
+async fn commit_without_workspace_is_workspace_not_set() {
+    let handle = start_test_serve(None).await;
+    let client = loopback_http_client();
+
+    let (status, body) = commit(
+        &client,
+        &handle.base_url,
+        serde_json::json!({ "message": "feat: 没工作区" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "WORKSPACE_NOT_SET", "{body}");
+}

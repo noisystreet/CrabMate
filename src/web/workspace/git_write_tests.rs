@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use super::git_projection::{ProbeOutcome, Projection, UntrackedMode, probe};
 use super::git_write::*;
 use crate::cm_api_contract::error_codes;
 
@@ -186,4 +187,248 @@ async fn slow_hook_maps_to_stage_timeout() {
         .expect_err("必须超时");
     assert_eq!(e.code, error_codes::GIT_STAGE_TIMEOUT);
     assert_eq!(e.status, axum::http::StatusCode::GATEWAY_TIMEOUT);
+}
+
+// ── 提交（`POST /workspace/git/commit`）────────────────────────────────────────
+
+/// 取当前投影（与 handler 同一个 `probe`，不另起判据）。
+fn projection(dir: &Path) -> Projection {
+    match probe(dir, UntrackedMode::Folded) {
+        ProbeOutcome::Ok(p) => p,
+        other => panic!("probe 应给出投影：{other:?}"),
+    }
+}
+
+/// 装一个钩子（内容由调用方给）。
+fn hook(dir: &Path, name: &str, body: &str) {
+    let path = dir.join(".git/hooks").join(name);
+    std::fs::write(&path, body).expect("write hook");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+}
+
+/// 现在 HEAD 的 oid。
+fn head(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// 跑一条**允许失败**的 git（造冲突 / 造 merge 现场用）。
+fn git_may_fail(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=crabmate-test",
+            "-c",
+            "user.email=test@example.com",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(
+        !out.status.success(),
+        "git {args:?} 本应失败：{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+/// `git log -1 --format=%s`（提交标题）。
+fn subject(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%s"])
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// 干净仓库：没有已暂存 → `GIT_COMMIT_NOTHING_STAGED`（**不**自动 `add -A`）。
+#[test]
+fn precheck_rejects_nothing_staged() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+
+    let e = precheck_commit(&projection(ws.path())).expect_err("无已暂存必须拒绝");
+    assert_eq!(e.code, error_codes::GIT_COMMIT_NOTHING_STAGED);
+    assert_eq!(e.status, axum::http::StatusCode::CONFLICT);
+}
+
+/// 已暂存 + 在分支上 → 放行。
+#[tokio::test]
+async fn precheck_accepts_staged_change_on_branch() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    run_stage(ws.path(), &specs(&["a.txt"]), STAGE_TIMEOUT)
+        .await
+        .expect("stage");
+
+    precheck_commit(&projection(ws.path())).expect("应放行");
+}
+
+/// detached HEAD：即便有已暂存也拒绝（**先**报 detached，不让人提交完才发现不在分支上）。
+#[tokio::test]
+async fn precheck_rejects_detached_head() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    run_stage(ws.path(), &specs(&["a.txt"]), STAGE_TIMEOUT)
+        .await
+        .expect("stage");
+    git(ws.path(), &["checkout", "-q", "--detach"]);
+
+    let e = precheck_commit(&projection(ws.path())).expect_err("detached 必须拒绝");
+    assert_eq!(e.code, error_codes::GIT_HEAD_DETACHED);
+    assert_eq!(e.status, axum::http::StatusCode::CONFLICT);
+}
+
+/// 索引有未解决冲突 → `GIT_INDEX_CONFLICTED`（真造一次 merge 冲突）。
+#[test]
+fn precheck_rejects_conflicted_index() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("c.txt"), "base\n").expect("write base");
+    git(ws.path(), &["add", "c.txt"]);
+    git(ws.path(), &["commit", "-q", "-m", "base"]);
+
+    git(ws.path(), &["checkout", "-q", "-b", "side"]);
+    std::fs::write(ws.path().join("c.txt"), "side\n").expect("write side");
+    git(ws.path(), &["commit", "-q", "-am", "side"]);
+
+    git(ws.path(), &["checkout", "-q", "main"]);
+    std::fs::write(ws.path().join("c.txt"), "main\n").expect("write main");
+    git(ws.path(), &["commit", "-q", "-am", "main"]);
+    git_may_fail(ws.path(), &["merge", "side"]);
+
+    let p = projection(ws.path());
+    assert_eq!(p.counts.conflicted, 1, "现场应有 1 条冲突：{p:?}");
+    let e = precheck_commit(&p).expect_err("冲突必须拒绝");
+    assert_eq!(e.code, error_codes::GIT_INDEX_CONFLICTED);
+}
+
+/// 索引已暂存一条**删除**也能提交（`git commit` 走 index，不挑改动类型）。
+#[tokio::test]
+async fn commit_records_new_head_and_message() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    run_stage(ws.path(), &specs(&["a.txt"]), STAGE_TIMEOUT)
+        .await
+        .expect("stage");
+    let before = head(ws.path());
+
+    let out = run_commit(
+        ws.path(),
+        "feat: -前导短横也照写",
+        Some(&before),
+        COMMIT_TIMEOUT,
+    )
+    .await
+    .expect("提交应成功");
+
+    assert_eq!(out.oid, head(ws.path()), "oid 必须是新 HEAD");
+    assert_ne!(out.oid, before, "HEAD 应前进");
+    assert!(
+        out.oid.starts_with(&out.short_oid) && out.short_oid.len() >= 7,
+        "短 oid 应是新 oid 的前缀：{} / {}",
+        out.short_oid,
+        out.oid
+    );
+    assert_eq!(subject(ws.path()), "feat: -前导短横也照写");
+    assert!(staged(ws.path()).is_empty(), "提交后索引应清空");
+}
+
+/// 必然失败的 `pre-commit` 钩子：**确定**没提交（HEAD 没动）+ 片段可展示 + 已暂存仍在。
+#[tokio::test]
+async fn failing_pre_commit_hook_blocks_commit() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    run_stage(ws.path(), &specs(&["a.txt"]), STAGE_TIMEOUT)
+        .await
+        .expect("stage");
+    hook(
+        ws.path(),
+        "pre-commit",
+        "#!/bin/sh\necho hook-says-no >&2\nexit 1\n",
+    );
+    let before = head(ws.path());
+
+    let e = run_commit(ws.path(), "msg", Some(&before), COMMIT_TIMEOUT)
+        .await
+        .expect_err("钩子失败必须报错");
+    assert_eq!(e.code, error_codes::GIT_COMMIT_FAILED);
+    assert_eq!(e.status, axum::http::StatusCode::CONFLICT);
+    let detail = e.detail.expect("钩子输出应进 detail");
+    assert!(detail.contains("hook-says-no"), "{detail}");
+    assert_eq!(head(ws.path()), before, "不得产生新提交");
+    assert_eq!(
+        staged(ws.path()),
+        vec!["a.txt".to_string()],
+        "已暂存必须还在"
+    );
+}
+
+/// 钩子睡过去：`GIT_COMMIT_TIMEOUT` 单独一类（**不**说成已提交）。
+#[tokio::test]
+async fn slow_pre_commit_hook_maps_to_commit_timeout() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join("a.txt"), "a").expect("write a");
+    run_stage(ws.path(), &specs(&["a.txt"]), STAGE_TIMEOUT)
+        .await
+        .expect("stage");
+    hook(ws.path(), "pre-commit", "#!/bin/sh\nsleep 2\n");
+    let before = head(ws.path());
+
+    let short = Duration::from_millis(200);
+    let e = run_commit(ws.path(), "msg", Some(&before), short)
+        .await
+        .expect_err("必须超时");
+    assert_eq!(e.code, error_codes::GIT_COMMIT_TIMEOUT);
+    assert_eq!(e.status, axum::http::StatusCode::GATEWAY_TIMEOUT);
+}
+
+/// 身份不可用（仓库里 `user.name` 为空串）：**自己的码**，不是难懂的 stderr。
+#[test]
+fn empty_identity_maps_to_identity_unconfigured() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    git(ws.path(), &["config", "user.name", ""]);
+
+    let e = ensure_identity(ws.path()).expect_err("身份不可用必须报错");
+    assert_eq!(e.code, error_codes::GIT_IDENTITY_UNCONFIGURED);
+    assert_eq!(e.status, axum::http::StatusCode::CONFLICT);
+}
+
+/// 正常仓库：身份可用（否则所有成功提交的用例都会先红）。
+#[test]
+fn configured_identity_passes() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    ensure_identity(ws.path()).expect("仓库级身份应可用");
+    ensure_no_operation_in_progress(ws.path()).expect("干净仓库没有进行中的操作");
+}
+
+/// merge / rebase 等进行中的标记 → `GIT_OPERATION_IN_PROGRESS`，且消息点名是哪个标记。
+#[test]
+fn merge_in_progress_maps_to_operation_in_progress() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    init_repo(ws.path());
+    std::fs::write(ws.path().join(".git/MERGE_HEAD"), "deadbeef\n").expect("write MERGE_HEAD");
+
+    let e = ensure_no_operation_in_progress(ws.path()).expect_err("进行中的操作必须拒绝");
+    assert_eq!(e.code, error_codes::GIT_OPERATION_IN_PROGRESS);
+    assert!(e.message.contains("MERGE_HEAD"), "{}", e.message);
 }
