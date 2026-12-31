@@ -370,3 +370,28 @@ fn path_diff_returns_only_the_requested_path() {
     let (_, padded) = cl.path_diff(" a.txt");
     assert!(padded.is_none(), "不 trim：带空白的路径查不到");
 }
+
+/// `diff` 的 `@@` 段数**必须等于** `grouped_hunk_count`（= 列表里的 `hunk_count`）——对任意改动间距都成立。
+///
+/// 这条不变式是「点开看的第 N 段」与「按 hunk 还原的下标 N」对得上的前提：`unified_diff()` 的
+/// `context_radius(3)` 与 `grouped_ops(3)` 一旦分组规则不同（例如 3 行 vs 6 行合并阈值），
+/// 中间隔着几行未改动内容的两处改动就会被一边并成一段、一边拆成两段。
+#[test]
+fn diff_hunk_markers_match_grouped_hunk_count() {
+    for gap in [0usize, 1, 2, 3, 4, 5, 6, 7, 8, 12] {
+        let mut after: Vec<String> = (0..(gap + 12)).map(|i| format!("line {i}\n")).collect();
+        after[2] = "changed A\n".to_string();
+        let second = 2 + gap + 1;
+        after[second] = "changed B\n".to_string();
+        let before: Vec<String> = (0..(gap + 12)).map(|i| format!("line {i}\n")).collect();
+        let (b, a) = (before.concat(), after.concat());
+
+        let (diff, _truncated) = unified_diff_for("x.txt", Some(&b), Some(&a));
+        let markers = diff.lines().filter(|l| l.starts_with("@@")).count() as u32;
+        assert_eq!(
+            markers,
+            grouped_hunk_count(&b, &a),
+            "gap={gap} 行时 `@@` 段数与 `hunk_count` 不一致（分组规则漂了？）"
+        );
+    }
+}

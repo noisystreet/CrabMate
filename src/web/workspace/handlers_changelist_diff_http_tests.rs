@@ -182,6 +182,17 @@ async fn diff_rejects_empty_path_and_disabled_changelist() {
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["code"], "WORKSPACE_PATH_EMPTY", "{body}");
 
+    // **缺省** `path` 参数也是同一个码（不是 axum 的纯文本 400）：`path` 在 DTO 里
+    // `#[serde(default)]`，与 `/workspace/file/raw` 同一写法。
+    let resp = client
+        .get(format!("{}/workspace/changelog/diff", handle.base_url))
+        .send()
+        .await
+        .expect("GET /workspace/changelog/diff");
+    assert_eq!(resp.status(), reqwest::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = resp.json().await.expect("ApiError 形状");
+    assert_eq!(body["code"], "WORKSPACE_PATH_EMPTY", "{body}");
+
     {
         let mut cfg = handle.state.http.cfg.write().await;
         cfg.session_workspace_changelist
