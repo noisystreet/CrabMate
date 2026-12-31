@@ -617,6 +617,51 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         override_kind: Override::None,
     },
     RouteDecl {
+        path: "/workspace/git/stage",
+        method: HttpMethod::Post,
+        tag: "workspace",
+        summary: "暂存（`git add`）：按路径，或工作区根下全部",
+        description: Some(
+            "请求体**显式二选一**：`paths`（工作区根相对，与 `GET /workspace/git?files=true` 的 `files[].path` 同口径）\
+             或 `all: true`（`git add -A -- .`，cwd = 工作区根，因此**只**暂存根子树）。都给了 / 都没给 / `paths` 空数组 → \
+             **400** `GIT_STAGE_REQUEST_INVALID`（服务端不猜「没说就是全部」）。路径先过工作区既有规则\
+             （`WORKSPACE_PATH_INVALID` / `WORKSPACE_PATH_EMPTY`），含 U+FFFD 的路径 → **400** `GIT_PATH_UNSUPPORTED`\
+             （非 UTF-8 文件名只做过 lossy 解码，不回写——请到终端暂存）。非 git 工作区 → **400** `GIT_NOT_A_REPO`；\
+             git 不可用 → **400** `GIT_UNAVAILABLE`；`git add` 非零退出 → **400** `GIT_STAGE_FAILED`，git / 钩子输出的\
+             截断片段（≤800 字符）放在 `details[]` 里 `code = GIT_OUTPUT` 那一条的 `message`；超时 → **504** \
+             `GIT_STAGE_TIMEOUT`（**结果未知**，请重读 `GET /workspace/git` 确认）。未设置工作区 → **400** \
+             `WORKSPACE_NOT_SET`，工作区根不可用 → **400** `WORKSPACE_UNAVAILABLE`。响应 **200** `{staged, status}`：\
+             `staged` 是本次真正送进 `git add` 的 pathspec（`all` 模式恒为 `[\".\"]`），`status` 是**暂存后**重新探测的\
+             投影，与 `GET /workspace/git` 完全同形状且**恒带** `files`（结论同时回写投影缓存，客户端紧接着的 GET \
+             因此不会拿到 TTL 内的旧值）。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），\
+             **不**看 `permission_level`——那是 agent 回合的工具面。",
+        ),
+        protected: true,
+        params: &[],
+        request: Some(RequestBody {
+            required: true,
+            media: MediaDecl::JsonRef("WorkspaceGitStageBody"),
+        }),
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "暂存结果（staged pathspec + 暂存后的状态投影）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceGitStageResponse")),
+            },
+            RespDecl {
+                status: "400",
+                description: "GIT_STAGE_REQUEST_INVALID / GIT_PATH_UNSUPPORTED / WORKSPACE_PATH_INVALID / WORKSPACE_PATH_EMPTY / GIT_NOT_A_REPO / GIT_UNAVAILABLE / GIT_STAGE_FAILED / WORKSPACE_NOT_SET / WORKSPACE_UNAVAILABLE",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "504",
+                description: "GIT_STAGE_TIMEOUT（结果未知：请重读 GET /workspace/git）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+        ],
+        override_kind: Override::None,
+    },
+    RouteDecl {
         path: "/workspace/profile",
         method: HttpMethod::Get,
         tag: "workspace",

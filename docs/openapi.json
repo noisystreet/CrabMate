@@ -3441,6 +3441,47 @@
           }
         ]
       },
+      "WorkspaceGitStageBody": {
+        "additionalProperties": false,
+        "description": "`POST /workspace/git/stage` 请求体：**显式二选一** —— 逐路径 `paths`，或 `all: true`（工作区根下全部）。\n\n两个都给 / 都不给都是 **400** `GIT_STAGE_REQUEST_INVALID`：服务端**不**猜「没说就是全部」，\n那等于替调用方决定提交范围（issue #1658 的硬要求）。`paths` 里的字符串与\n`GET /workspace/git?files=true` 的 `files[].path` **同一口径**（工作区根相对、不带引号或转义）；\n含 U+FFFD 的一律 **400** `GIT_PATH_UNSUPPORTED`（非 UTF-8 文件名只做过 lossy 解码，回写会落错路径）。",
+        "properties": {
+          "all": {
+            "description": "`true` = 暂存当前**工作区根子树**内的全部改动（`git add -A -- .`，cwd = 工作区根）。",
+            "nullable": true,
+            "type": "boolean"
+          },
+          "paths": {
+            "description": "要暂存的路径（工作区根相对）。与 `all` 二选一。",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "title": "WorkspaceGitStageBody",
+        "type": "object"
+      },
+      "WorkspaceGitStageResponse": {
+        "description": "`POST /workspace/git/stage` 响应（**200**）。\n\n`staged` 是本次真正送进 `git add` 的 pathspec（`all` 模式恒为 `[\".\"]`）——回显是为了让\n「我点的是哪一个」能在响应里被核对；`status` 是**暂存后**重新探测的投影，与\n`GET /workspace/git` 完全同形状（**恒带** `files`），客户端直接复用同一套渲染。",
+        "properties": {
+          "staged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkspaceGitStatusResponse"
+          }
+        },
+        "required": [
+          "staged",
+          "status"
+        ],
+        "title": "WorkspaceGitStageResponse",
+        "type": "object"
+      },
       "WorkspaceGitState": {
         "description": "`GET /workspace/git` 的可用性状态。\n\n四值互不相同 —— 非 git 工作区 / git 不可用 / 读取失败必须能被 UI 分别展示，\n不能退化成同一个「空值 + error」形态（否则客户端分不清该写哪句文案）。",
         "oneOf": [
@@ -10217,6 +10258,108 @@
           }
         ],
         "summary": "当前工作区 git 状态只读投影（分支 + 脏摘要 + 可选文件清单）",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/workspace/git/stage": {
+      "post": {
+        "description": "请求体**显式二选一**：`paths`（工作区根相对，与 `GET /workspace/git?files=true` 的 `files[].path` 同口径）或 `all: true`（`git add -A -- .`，cwd = 工作区根，因此**只**暂存根子树）。都给了 / 都没给 / `paths` 空数组 → **400** `GIT_STAGE_REQUEST_INVALID`（服务端不猜「没说就是全部」）。路径先过工作区既有规则（`WORKSPACE_PATH_INVALID` / `WORKSPACE_PATH_EMPTY`），含 U+FFFD 的路径 → **400** `GIT_PATH_UNSUPPORTED`（非 UTF-8 文件名只做过 lossy 解码，不回写——请到终端暂存）。非 git 工作区 → **400** `GIT_NOT_A_REPO`；git 不可用 → **400** `GIT_UNAVAILABLE`；`git add` 非零退出 → **400** `GIT_STAGE_FAILED`，git / 钩子输出的截断片段（≤800 字符）放在 `details[]` 里 `code = GIT_OUTPUT` 那一条的 `message`；超时 → **504** `GIT_STAGE_TIMEOUT`（**结果未知**，请重读 `GET /workspace/git` 确认）。未设置工作区 → **400** `WORKSPACE_NOT_SET`，工作区根不可用 → **400** `WORKSPACE_UNAVAILABLE`。响应 **200** `{staged, status}`：`staged` 是本次真正送进 `git add` 的 pathspec（`all` 模式恒为 `[\".\"]`），`status` 是**暂存后**重新探测的投影，与 `GET /workspace/git` 完全同形状且**恒带** `files`（结论同时回写投影缓存，客户端紧接着的 GET 因此不会拿到 TTL 内的旧值）。权限与既有工作区写路由同档（受保护 API 的 Bearer + 路径沙箱），**不**看 `permission_level`——那是 agent 回合的工具面。",
+        "operationId": "postWorkspaceGitStage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceGitStageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceGitStageResponse"
+                }
+              }
+            },
+            "description": "暂存结果（staged pathspec + 暂存后的状态投影）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "GIT_STAGE_REQUEST_INVALID / GIT_PATH_UNSUPPORTED / WORKSPACE_PATH_INVALID / WORKSPACE_PATH_EMPTY / GIT_NOT_A_REPO / GIT_UNAVAILABLE / GIT_STAGE_FAILED / WORKSPACE_NOT_SET / WORKSPACE_UNAVAILABLE",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "GIT_STAGE_TIMEOUT（结果未知：请重读 GET /workspace/git）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "summary": "暂存（`git add`）：按路径，或工作区根下全部",
         "tags": [
           "workspace"
         ]

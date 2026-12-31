@@ -551,6 +551,34 @@ pub struct WorkspaceGitStatusResponse {
     pub source: WorkspaceGitSource,
 }
 
+/// `POST /workspace/git/stage` 请求体：**显式二选一** —— 逐路径 `paths`，或 `all: true`（工作区根下全部）。
+///
+/// 两个都给 / 都不给都是 **400** `GIT_STAGE_REQUEST_INVALID`：服务端**不**猜「没说就是全部」，
+/// 那等于替调用方决定提交范围（issue #1658 的硬要求）。`paths` 里的字符串与
+/// `GET /workspace/git?files=true` 的 `files[].path` **同一口径**（工作区根相对、不带引号或转义）；
+/// 含 U+FFFD 的一律 **400** `GIT_PATH_UNSUPPORTED`（非 UTF-8 文件名只做过 lossy 解码，回写会落错路径）。
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceGitStageBody {
+    /// 要暂存的路径（工作区根相对）。与 `all` 二选一。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    /// `true` = 暂存当前**工作区根子树**内的全部改动（`git add -A -- .`，cwd = 工作区根）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
+}
+
+/// `POST /workspace/git/stage` 响应（**200**）。
+///
+/// `staged` 是本次真正送进 `git add` 的 pathspec（`all` 模式恒为 `["."]`）——回显是为了让
+/// 「我点的是哪一个」能在响应里被核对；`status` 是**暂存后**重新探测的投影，与
+/// `GET /workspace/git` 完全同形状（**恒带** `files`），客户端直接复用同一套渲染。
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceGitStageResponse {
+    pub staged: Vec<String>,
+    pub status: WorkspaceGitStatusResponse,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

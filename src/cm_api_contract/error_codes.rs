@@ -102,6 +102,22 @@ pub const GIT_PROBE_UNPARSABLE: &str = "GIT_PROBE_UNPARSABLE";
 /// 工作区根无法解析或不在 `workspace_allowed_roots` 内。
 pub const WORKSPACE_OUT_OF_ROOTS: &str = "WORKSPACE_OUT_OF_ROOTS";
 
+/// `POST /workspace/git/stage`：`paths` 与 `all` 二选一被破坏（都给了 / 都没给 / `paths` 空数组）。
+pub const GIT_STAGE_REQUEST_INVALID: &str = "GIT_STAGE_REQUEST_INVALID";
+/// `POST /workspace/git/*`：路径含 U+FFFD —— 那是非 UTF-8 文件名的 lossy 结果（#1498 遗留），
+/// 回写可能落到**另一个**路径上，故一律拒绝。
+pub const GIT_PATH_UNSUPPORTED: &str = "GIT_PATH_UNSUPPORTED";
+/// `POST /workspace/git/*`：工作区根不是 git 工作树。
+pub const GIT_NOT_A_REPO: &str = "GIT_NOT_A_REPO";
+/// `POST /workspace/git/*`：找不到 / 起不来 `git` 可执行文件。
+pub const GIT_UNAVAILABLE: &str = "GIT_UNAVAILABLE";
+/// `POST /workspace/git/stage`：`git add` 非零退出（路径不在改动集里、仓库状态不允许…）。
+pub const GIT_STAGE_FAILED: &str = "GIT_STAGE_FAILED";
+/// `POST /workspace/git/stage`：`git add` 超时（不确定是否已暂存了部分路径）。
+pub const GIT_STAGE_TIMEOUT: &str = "GIT_STAGE_TIMEOUT";
+/// `POST /workspace/git/*`：起不来子进程 / 读不到结果等**服务端侧**失败（不是 git 的判定）。
+pub const GIT_WRITE_FAILED: &str = "GIT_WRITE_FAILED";
+
 /// `POST /chat*` 的 `plan_confirmation.plan_id` 在当前会话（或当前构建）里**找不到**对应计划
 /// （`#1660` 切片 C）。与 [`CONVERSATION_CONFLICT`] 分开：这是「计划失效」，不是写冲突。
 pub const PLAN_NOT_FOUND: &str = "PLAN_NOT_FOUND";

@@ -6,6 +6,9 @@ mod clone_validate;
 mod git_projection;
 #[cfg(test)]
 mod git_projection_tests;
+mod git_write;
+#[cfg(test)]
+mod git_write_tests;
 mod handlers;
 mod handlers_changelist_restore;
 #[cfg(test)]
@@ -25,6 +28,9 @@ mod handlers_fs_extra_http_tests;
 mod handlers_git;
 #[cfg(test)]
 mod handlers_git_http_tests;
+mod handlers_git_write;
+#[cfg(test)]
+mod handlers_git_write_http_tests;
 #[cfg(test)]
 mod handlers_profile_http_tests;
 mod handlers_sync;
@@ -42,4 +48,5 @@ pub use handlers_file_move::workspace_file_move_handler;
 pub use handlers_file_raw::workspace_file_raw_handler;
 pub use handlers_file_raw_put::workspace_file_raw_put_handler;
 pub use handlers_git::workspace_git_handler;
+pub use handlers_git_write::workspace_git_stage_handler;
 pub use projects::{workspace_projects_list_handler, workspace_projects_post_handler};
