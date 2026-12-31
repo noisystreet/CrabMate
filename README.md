@@ -52,6 +52,11 @@ This repo is the **Server**: HTTP **`serve`** (always API-only — it never host
   Session-scoped **workspace changelists** can be rolled back: **`GET /workspace/changelog`** returns `files` (path + `status`)
   and **`POST /workspace/changelog/restore`** writes the session baseline back — no git required, only paths the write tools
   touched, `expected_revision` guards staleness, conflicts return 409 and nothing is written.
+  The git side is writable too: **`POST /workspace/git/stage`** (`paths` **or** `all: true`, never guessed) and
+  **`POST /workspace/git/commit`** (`{message}`) commit what is staged and answer with the new `oid` + a fresh
+  status projection. Refusals are **distinct** codes — blank message, nothing staged, unusable git identity,
+  detached HEAD, unmerged index, merge/rebase in progress — and a hook failure / timeout is never reported as
+  committed (hook output comes back truncated in `details[]`; on timeout re-read the status to confirm).
 - **Client UI**: built and hosted by **[`crabmate-client`](https://github.com/noisystreet/crabmate-client)**; browser UIs connect over CORS. Sessions,
   workspace picker / project pool, editor and PR views, terminal-style chat stream, Ask/Plan/Act, and settings.
 - **Advanced (opt-in)**: staged planning, clarification UI, **`thinking_trace`**, long-term memory, living docs, **MCP**,

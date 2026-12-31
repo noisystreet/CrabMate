@@ -50,6 +50,11 @@
   会话级**工作区变更集**可还原：**`GET /workspace/changelog`** 回 `files`（路径 + `status`），
   **`POST /workspace/changelog/restore`** 把会话基线写回——不需要 git；只覆盖写工具碰过的路径，
   `expected_revision` 防过期，冲突回 409 且一个文件都不写。
+  git 侧也能写了：**`POST /workspace/git/stage`**（`paths` **或** `all: true`，二选一，不猜）与
+  **`POST /workspace/git/commit`**（`{message}`）提交已暂存的内容，回新 `oid` + 一份新鲜的 status 投影。
+  拒绝各有**独立的码**——message 空白、没有已暂存、git 身份不可用、detached HEAD、索引有冲突、
+  merge/rebase 进行中；钩子失败 / 超时**不**会报成「已提交」（钩子输出截断后放 `details[]`，
+  超时请重读 status 自证）。
 - **Client UI**：由 **[`crabmate-client`](https://github.com/noisystreet/crabmate-client)** 构建并托管；浏览器 UI 经 CORS 接入。含会话、
   工作区/项目池、编辑器与 PR 视图、终端流聊天、Ask/Plan/Act、设置。
 - **进阶（按需开启）**：分阶段规划、澄清问卷、**`thinking_trace`**、长期记忆、活文档、**MCP**、
