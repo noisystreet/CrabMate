@@ -5,24 +5,22 @@ use axum::extract::{Query, State};
 
 use super::parse::normalize_client_conversation_id;
 use crate::cm_api_contract::workspace::{
-    WorkspaceChangelistFile, WorkspaceChangelistFileStatus, WorkspaceChangelogQuery,
-    WorkspaceChangelogResponse,
+    CHANGELOG_FILES_LIMIT, WorkspaceChangelistFile, WorkspaceChangelistFileStatus,
+    WorkspaceChangelogQuery, WorkspaceChangelogResponse,
 };
 use crate::web::app_state_facets::WebChangelogAppFacet;
+
+/// `GET /workspace/changelog`。
+///
+/// `files` 受 `CHANGELOG_FILES_LIMIT`（**条数**）约束、`markdown` 受
+/// `session_workspace_changelist_max_chars`（字符）约束——两个预算是两件事，互不裁剪。
 pub(crate) async fn workspace_changelog_handler(
     State(facet): State<WebChangelogAppFacet>,
     Query(q): Query<WorkspaceChangelogQuery>,
 ) -> Json<WorkspaceChangelogResponse> {
     let cid = match normalize_client_conversation_id(q.conversation_id.as_deref()) {
         Ok(o) => o,
-        Err(msg) => {
-            return Json(WorkspaceChangelogResponse {
-                revision: 0,
-                markdown: String::new(),
-                files: Vec::new(),
-                error: Some(msg),
-            });
-        }
+        Err(msg) => return Json(empty_with_error(msg)),
     };
     let scope = cid
         .as_deref()
@@ -34,15 +32,9 @@ pub(crate) async fn workspace_changelog_handler(
         .session_workspace_changelist
         .session_workspace_changelist_enabled
     {
-        return Json(WorkspaceChangelogResponse {
-            revision: 0,
-            markdown: String::new(),
-            files: Vec::new(),
-            error: Some(
-                "会话工作区变更集已在配置中关闭（session_workspace_changelist_enabled）"
-                    .to_string(),
-            ),
-        });
+        return Json(empty_with_error(
+            "会话工作区变更集已在配置中关闭（session_workspace_changelist_enabled）".to_string(),
+        ));
     }
     let max_chars = cfg
         .session_workspace_changelist
@@ -52,16 +44,36 @@ pub(crate) async fn workspace_changelog_handler(
         .process_handles
         .workspace_changelist_registry
         .changelist_for_scope(scope);
-    // 一次加锁读齐三件（`revision` / `markdown` / `files`）：分两次读会出现「revision 是旧的、
-    // files 是新的」，而 Client 拿这个 revision 去 `POST /workspace/changelog/restore` 会被判过期。
+    // 一次加锁读齐四件（`revision` / `markdown` / `files` / 全量条数）：分两次读会出现
+    // 「revision 是旧的、files 是新的」，而 Client 拿这个 revision 去
+    // `POST /workspace/changelog/restore` 会被判过期。
     // `files` 不受 `max_chars` 影响——那个预算只裁 Markdown 里的 diff 段落。
-    let (rev, body, entries) = cl.snapshot_markdown_with_entries(max_chars);
+    let (rev, body, entries, total) =
+        cl.snapshot_markdown_with_entries(max_chars, CHANGELOG_FILES_LIMIT as usize);
+    let files: Vec<WorkspaceChangelistFile> = entries.into_iter().map(entry_to_contract).collect();
     Json(WorkspaceChangelogResponse {
         revision: rev,
         markdown: body.unwrap_or_default(),
-        files: entries.into_iter().map(entry_to_contract).collect(),
+        files_truncated: (files.len() as u32) < total,
+        files_limit: CHANGELOG_FILES_LIMIT,
+        files_total: total,
+        files,
         error: None,
     })
+}
+
+/// 空响应骨架（参数非法 / 变更集关闭时用）：`files_limit` 仍回显，`total = 0`
+/// ——免得 UI 在「空列表」上把「不知道」画成「没有」。
+fn empty_with_error(error: String) -> WorkspaceChangelogResponse {
+    WorkspaceChangelogResponse {
+        revision: 0,
+        markdown: String::new(),
+        files: Vec::new(),
+        files_total: 0,
+        files_limit: CHANGELOG_FILES_LIMIT,
+        files_truncated: false,
+        error: Some(error),
+    }
 }
 
 /// `ChangelistEntryState` → 契约 `WorkspaceChangelistFileStatus`（两边各 match 一遍会漂，

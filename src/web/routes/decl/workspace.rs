@@ -743,7 +743,7 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         tag: "workspace",
         summary: "本会话工作区变更集 Markdown + 结构化文件表",
         description: Some(
-            "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+            "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars`（字符）预算裁剪，`files` 只受**条数**上限 `files_limit`（= 500）约束——两个预算互不裁剪。**超限不静默截断**：`files_total` 是全量条数、`files_limit` 回显生效上限、`files_truncated` = `files.len() < files_total`（被截掉的条目连 `hunk_count` 都不算）。单文件 unified diff 走 `GET /workspace/changelog/diff`（按需，省得把全部 diff 塞进列表）。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         ),
         protected: true,
         params: &[ParamDecl {

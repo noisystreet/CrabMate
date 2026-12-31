@@ -2903,6 +2903,7 @@
         ]
       },
       "WorkspaceChangelogResponse": {
+        "description": "`GET /workspace/changelog` 响应。\n\n`files` 与 `markdown` **同源、同一次加锁读取**（同一份「会话内首次触碰基线」的变更集），\n但**各自被不同的预算裁剪**：`markdown` 受 `session_workspace_changelist_max_chars`（字符数），\n`files` 受 `files_limit`（**条数**）。两者互不影响——`markdown` 被裁到几乎为空时 `files`\n仍是完整的，反之 `files` 被截断时 `markdown` 照旧。",
         "properties": {
           "error": {
             "nullable": true,
@@ -2910,11 +2911,30 @@
           },
           "files": {
             "default": [],
-            "description": "**结构化**投影：逐路径 + 状态，顺序 = 首次触碰顺序（与 `markdown` 同源、同一次读取）。\n\n这是让 Client 不必再解析 Markdown 的最小集；`diff` / 截断标志 / 规模上限仍归 #1656。",
+            "description": "**结构化**投影：逐路径 + 状态，顺序 = 首次触碰顺序（与 `markdown` 同源、同一次读取）。\n\n这是让 Client 不再解析 Markdown 的那一套；单文件 `diff` 走 `GET /workspace/changelog/diff`。",
             "items": {
               "$ref": "#/components/schemas/WorkspaceChangelistFile"
             },
             "type": "array"
+          },
+          "files_limit": {
+            "default": 0,
+            "description": "本次生效的条数上限（回显给 UI 写「仅显示前 N 条」，不必写死数字）。",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files_total": {
+            "default": 0,
+            "description": "**全量**条数（`files` 只是它的前 `files_limit` 条）。\n\n截断判据是 `files_truncated`；`files_total` 只用来写「N / 总数」，**不**承诺「哪 N 条」\n跨次稳定（变更集本身会前进）。",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files_truncated": {
+            "default": false,
+            "description": "`files` 是否被 `files_limit` 截断（= `files.len() < files_total`）。",
+            "type": "boolean"
           },
           "markdown": {
             "type": "string"
@@ -9093,7 +9113,7 @@
     },
     "/workspace/changelog": {
       "get": {
-        "description": "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars` 预算裁剪，`files` 不受。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
+        "description": "返回本会话累计的工作区变更集：`markdown`（与注入模型的正文同源）与 `files`（结构化：逐路径 + `status` = `added` / `modified` / `deleted` / `unchanged` + `hunk_count`（当前 diff 的 `@@` 段数，= `hunks` 还原可用的下标范围，非 `modified` 恒 0），顺序 = 首次触碰顺序）。`files` 与 `markdown` 出自同一次读取（`snapshot_markdown_with_entries`，一次加锁）；`markdown` 的 diff 段落受 `session_workspace_changelist_max_chars`（字符）预算裁剪，`files` 只受**条数**上限 `files_limit`（= 500）约束——两个预算互不裁剪。**超限不静默截断**：`files_total` 是全量条数、`files_limit` 回显生效上限、`files_truncated` = `files.len() < files_total`（被截掉的条目连 `hunk_count` 都不算）。单文件 unified diff 走 `GET /workspace/changelog/diff`（按需，省得把全部 diff 塞进列表）。变更集**随会话库落盘**（`crabmate_changelist` 表，SQLite 后端才持久化；内存后端仅进程内）。`conversation_id` 非法时不报 4XX，改在响应 `error` 里说明。",
         "operationId": "getWorkspaceChangelog",
         "parameters": [
           {

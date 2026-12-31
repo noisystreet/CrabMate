@@ -10,6 +10,8 @@ mod git_write;
 #[cfg(test)]
 mod git_write_tests;
 mod handlers;
+#[cfg(test)]
+mod handlers_changelist_read_http_tests;
 mod handlers_changelist_restore;
 #[cfg(test)]
 mod handlers_changelist_restore_http_tests;

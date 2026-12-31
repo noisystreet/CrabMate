@@ -5,6 +5,8 @@
 //! - [`changelist`]：按会话作用域累积写入并注入模型上下文。
 
 pub mod changelist;
+#[cfg(test)]
+mod changelist_tests;
 pub mod fs;
 pub mod path;
 pub mod project;
