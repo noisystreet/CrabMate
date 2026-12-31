@@ -30,10 +30,11 @@ use crate::cm_api_contract::workspace::{
     WorkspaceChangelogResponse, WorkspaceChangelogRestoreBody, WorkspaceChangelogRestoreResponse,
     WorkspaceDirCreateBody, WorkspaceDirCreateResponse, WorkspaceDirDeleteResponse,
     WorkspaceFileDeleteResponse, WorkspaceFileMoveBody, WorkspaceFileReadResponse,
-    WorkspaceFileWriteBody, WorkspaceFileWriteResponse, WorkspaceGitStatusResponse,
-    WorkspacePickResponse, WorkspaceProfileResponse, WorkspaceProjectPostBody,
-    WorkspaceProjectPostResponse, WorkspaceProjectsListResponse, WorkspaceResponse,
-    WorkspaceSearchBody, WorkspaceSearchResponse, WorkspaceSetBody, WorkspaceSetResponse,
+    WorkspaceFileWriteBody, WorkspaceFileWriteResponse, WorkspaceGitStageBody,
+    WorkspaceGitStageResponse, WorkspaceGitStatusResponse, WorkspacePickResponse,
+    WorkspaceProfileResponse, WorkspaceProjectPostBody, WorkspaceProjectPostResponse,
+    WorkspaceProjectsListResponse, WorkspaceResponse, WorkspaceSearchBody, WorkspaceSearchResponse,
+    WorkspaceSetBody, WorkspaceSetResponse,
 };
 
 fn schema_value_raw<T: JsonSchema>() -> Value {
@@ -372,6 +373,8 @@ pub fn openapi_component_schemas() -> Map<String, Value> {
         "WorkspaceChangelogRestoreResponse",
     );
     insert_adapted_schema::<WorkspaceGitStatusResponse>(&mut map, "WorkspaceGitStatusResponse");
+    insert_adapted_schema::<WorkspaceGitStageBody>(&mut map, "WorkspaceGitStageBody");
+    insert_adapted_schema::<WorkspaceGitStageResponse>(&mut map, "WorkspaceGitStageResponse");
     map
 }
 

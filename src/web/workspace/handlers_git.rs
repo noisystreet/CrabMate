@@ -105,7 +105,7 @@ pub async fn workspace_git_handler(
 ///
 /// 清单以 `&WorkspaceGitFileList` 传入，只有真要返回时才 `.cloned()` 一次 ——
 /// 无参请求因此**一次都不复制**清单（#1507）。
-fn attach_files(
+pub(crate) fn attach_files(
     mut response: WorkspaceGitStatusResponse,
     files: Option<&WorkspaceGitFileList>,
     want_files: bool,
@@ -166,7 +166,10 @@ fn workspace_level_failure(code: &str, message: &str) -> WorkspaceGitStatusRespo
 ///
 /// `spawn_blocking` 无法被取消，超时后那条线程仍会跑完再丢弃结果 —— 这是可接受的：
 /// 单次探测上限 2s，且 single-flight 已把并发压成一次。
-async fn probe_with_timeout(root: std::path::PathBuf, mode: UntrackedMode) -> ProbeOutcome {
+pub(crate) async fn probe_with_timeout(
+    root: std::path::PathBuf,
+    mode: UntrackedMode,
+) -> ProbeOutcome {
     let handle = tokio::task::spawn_blocking(move || git_projection::probe(&root, mode));
     match tokio::time::timeout(PROBE_TIMEOUT, handle).await {
         Ok(Ok(outcome)) => outcome,
@@ -218,7 +221,7 @@ fn read_stale(
 /// 返回「骨架 + 那份 `Arc`」：调用方按 `?files` 决定要不要为出站再复制一次清单——
 /// 无参请求因此一次都不复制（#1507）。锁中毒时静默跳过：缓存坏掉不该让只读端点失败，
 /// 此时返回的 `files` 仍可用于本次出站。
-fn write_cache(
+pub(crate) fn write_cache(
     cache: &WorkspaceGitCache,
     root_key: &str,
     mut response: WorkspaceGitStatusResponse,
