@@ -144,48 +144,20 @@ pub(crate) fn turn_redundant_tools_after_completion_allowed(
     evaluate_turn_redundant_tools(tool_calls, messages, completion_confirmed).is_allow()
 }
 
-/// 旧式文本输出里 `退出码：N` / `exit code: N` 的 N 是否为 0。
+/// 本窗口内是否有**成功**的工具证据。
 ///
-/// 不能写成 `contains("退出码：0")`：`退出码：01`、`exit code: 05` 都以该子串开头，
-/// 会把非零退出判成成功（#1478）。这里取标签后的连续数字再比数值。
+/// 直接读第 ① 层的 [`EvidenceSet`]（`evidence_from_tool_message`）——**单一真源**（#1681）。
+/// 此前这里自备了一套文本判据 `text_reports_zero_exit_code`（「正文里出现 `退出码：0` 就算成功」），
+/// 与 judge 输入走的 `evidence_from_tool_message` 判据不同：同一批消息两道门可以对同一条结果给出相反结论
+/// （`退出码：1\n退出码：0` 旧实现算成功，`parse_tool_output` 取首行算失败）。
 ///
-/// **已知残余**（不在本函数内解决）：
-/// - 只看「文本里出现过零退出码」，不区分它是不是**本条结果自己的**退出码；说明性文本
-///   （如 `expected exit code: 0, got 1`）仍会被判成功。
-/// - 标签表只含全角冒号 `退出码：` 与带空格的 `exit code: `；`退出码: 0`（半角）不识别。
-/// - 同一段里既有 0 又有非 0 时取「任一为 0」。
-///
-/// 真正的收敛要等结构化 `error_code` 覆盖到这条路径（#1478 主线）。
-fn text_reports_zero_exit_code(raw: &str) -> bool {
-    const EXIT_CODE_LABELS: &[&str] = &["退出码：", "exit code: "];
-    let lower = raw.to_lowercase();
-    EXIT_CODE_LABELS.iter().any(|label| {
-        lower.match_indices(label).any(|(start, matched)| {
-            let digits: String = lower[start + matched.len()..]
-                .chars()
-                .take_while(|c: &char| c.is_ascii_digit())
-                .collect();
-            digits.parse::<u32>().is_ok_and(|n| n == 0)
-        })
-    })
-}
-
+/// 窗口与 judge 输入同一片（[`crate::cm_types::messages_slice_since_last_real_user`]）：
+/// 上一个任务跑通的 `cargo_test` 不得算进本轮。
 fn outer_loop_window_has_any_successful_tool(messages: &[Message]) -> bool {
-    let Some(user_idx) = last_real_user_message_index(messages, false) else {
+    let Some(window) = crate::cm_types::messages_slice_since_last_real_user(messages, false) else {
         return false;
     };
-    messages[user_idx.saturating_add(1)..].iter().any(|m| {
-        if m.role != "tool" {
-            return false;
-        }
-        let Some(raw) = message_content_as_str(&m.content) else {
-            return false;
-        };
-        if let Some(env) = crate::cm_tool_result::normalize_tool_message_content(raw) {
-            return env.ok || env.exit_code == Some(0);
-        }
-        text_reports_zero_exit_code(raw)
-    })
+    EvidenceSet::collect(window).items().iter().any(|i| i.ok)
 }
 
 /// 自本轮 user 起，是否已有一条**可见终答**的 assistant 正文（#1414）。
@@ -551,29 +523,22 @@ mod tests {
         );
     }
 
-    /// #1478：`退出码：01` 以 `退出码：0` 开头，旧实现 `contains("退出码：0")` 会判成成功。
+    /// #1681：判定「本窗口有没有成功的工具」走第 ① 层证据，不再自备文本判据。
+    ///
+    /// 信封形态（生产形态）：`退出码：01` 以 `退出码：0` 开头，旧 `contains("退出码：0")` 会判成功。
     #[test]
     fn successful_tool_ignores_nonzero_exit_code_with_zero_prefix() {
         let messages = vec![
             msg("user", "跑一下测试"),
-            msg("tool", "退出码：01\n标准输出：\nfailed"),
+            tool_env(
+                crate::cm_names::RUN_COMMAND,
+                "跑测试",
+                "退出码：01\n标准输出：\nfailed",
+            ),
         ];
         assert!(
             !outer_loop_window_has_any_successful_tool(&messages),
             "退出码 1 不得判成功"
-        );
-    }
-
-    /// 英文等价形态：`exit code: 01` 同样不得判成功。
-    #[test]
-    fn successful_tool_ignores_nonzero_exit_code_with_zero_prefix_en() {
-        let messages = vec![
-            msg("user", "run the tests"),
-            msg("tool", "exit code: 01\nstdout:\nfailed"),
-        ];
-        assert!(
-            !outer_loop_window_has_any_successful_tool(&messages),
-            "exit code 1 不得判成功"
         );
     }
 
@@ -582,40 +547,85 @@ mod tests {
     fn successful_tool_detects_real_zero_exit_code() {
         let messages = vec![
             msg("user", "跑一下测试"),
-            msg("tool", "退出码：0\n标准输出：\nok"),
+            tool_env(
+                crate::cm_names::RUN_COMMAND,
+                "跑测试",
+                "退出码：0\n标准输出：\nok",
+            ),
         ];
         assert!(outer_loop_window_has_any_successful_tool(&messages));
     }
 
-    /// #1478 已知残余（pin 现状，不是期望行为）：说明性文本里的零退出码仍会被采信。
+    /// 无信封的历史行：只认**解析出的数值退出码**，正文说「成功」不算（#1681 fail-closed）。
     ///
-    /// 判据是「文本里出现过零退出码」而非「本条结果自己的退出码」。这条测试挡住两种误改：
-    /// 把 helper 换回裸 `contains` 不会变红因而无人察觉；以及有人改严后忘了同步这里记录的
-    /// 已知边界。真正的收敛等结构化 `error_code` 覆盖该路径。
+    /// 旧实现在这里看「正文里出现过 `退出码：0`」：说明性文本 `expected exit code: 0, got 1`
+    /// 会被判成功，英文 `exit code: 01` 也会被认成成功。
     #[test]
-    fn zero_exit_code_in_prose_is_a_known_false_positive() {
-        assert!(text_reports_zero_exit_code(
-            "cargo: expected exit code: 0, got 1"
-        ));
+    fn legacy_rows_trust_only_the_parsed_exit_code() {
+        let legacy = |content: &str| {
+            vec![
+                msg("user", "跑一下测试"),
+                Message::tool_result_named(
+                    "call_1".to_string(),
+                    crate::cm_names::RUN_COMMAND.to_string(),
+                    content.to_string(),
+                ),
+            ]
+        };
+        assert!(
+            !outer_loop_window_has_any_successful_tool(&legacy(
+                "cargo: expected exit code: 0, got 1"
+            )),
+            "说明性文本里的零退出码不得采信"
+        );
+        assert!(
+            !outer_loop_window_has_any_successful_tool(&legacy("exit code: 01\nstdout:\nfailed")),
+            "英文 exit code 非零不得判成功"
+        );
+        assert!(
+            !outer_loop_window_has_any_successful_tool(&legacy("cargo test 完成了")),
+            "无退出码的行不得靠正文措辞判成功"
+        );
+        assert!(
+            outer_loop_window_has_any_successful_tool(&legacy("退出码：0\n标准输出：\nok")),
+            "有数值零退出码的无信封行仍算成功"
+        );
     }
 
-    /// 标签表只认全角冒号与带空格的英文形态；半角 `退出码: 0` 不识别（已知边界）。
+    /// 同一段里既有 0 又有非 0：按首行（`parse_tool_output` 的语义），不再「任一为 0」。
     #[test]
-    fn half_width_colon_is_not_recognized() {
-        assert!(!text_reports_zero_exit_code("退出码: 0"));
+    fn mixed_exit_codes_use_the_first_line() {
+        let messages = vec![
+            msg("user", "跑一下测试"),
+            tool_env(
+                crate::cm_names::RUN_COMMAND,
+                "跑测试",
+                "退出码：1\n标准输出：\n退出码：0",
+            ),
+        ];
+        assert!(
+            !outer_loop_window_has_any_successful_tool(&messages),
+            "整段取「任一为 0」的旧判据已随单一真源收敛掉"
+        );
     }
 
-    /// 数字按数值比较：`01` / `10` 拒绝，`00` 语义即 0。
+    /// #1681：门与 judge 输入用**同一片窗口**——上一任务跑通的 `cargo_test` 不得让本轮
+    /// 「有成功工具」成立（否则会拿旧证据催/放本轮）。
     #[test]
-    fn exit_code_digits_are_compared_numerically() {
-        assert!(!text_reports_zero_exit_code("退出码：01"));
-        assert!(!text_reports_zero_exit_code("退出码：10"));
-        assert!(text_reports_zero_exit_code("退出码：00"));
-    }
-
-    /// 同一段里既有 0 又有非 0：取「任一为 0」（已知边界，pin 现状）。
-    #[test]
-    fn any_zero_in_text_wins_over_nonzero() {
-        assert!(text_reports_zero_exit_code("退出码：1\n退出码：0"));
+    fn successful_tool_gate_ignores_previous_task_window() {
+        let messages = vec![
+            msg("user", "上一轮：跑通全部测试"),
+            tool_env(
+                crate::cm_names::CARGO_TEST,
+                "cargo test",
+                "退出码：0\n标准输出：\ntest result: ok. 1 passed",
+            ),
+            msg("assistant", "上一轮已完成。"),
+            msg("user", "本轮：分析目录结构"),
+        ];
+        assert!(
+            !outer_loop_window_has_any_successful_tool(&messages),
+            "上一任务的成功证据不得让本轮的门放行"
+        );
     }
 }

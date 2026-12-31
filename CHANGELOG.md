@@ -93,6 +93,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **完成判定的「本窗口有没有成功的工具」收敛到单一真源（#1681）。**
+  `outer_loop_window_has_any_successful_tool` 不再自备文本判据 `text_reports_zero_exit_code`
+  （「正文里出现过 `退出码：0` 就算成功」），改读第 ① 层 `EvidenceSet::collect(window)`——
+  与 completion judge 的输入同一份证据、同一片窗口（`messages_slice_since_last_real_user`）。
+  顺带修掉两道门对同一条结果给出相反结论的旧账（`退出码：1\n退出码：0`：旧纠偏门算成功、
+  judge 输入算失败）。**无信封的历史行**改为只认解析出的**数值退出码**（`exit_code == Some(0)`），
+  不再采信 `parse_tool_output` 的文本兜底 `ok`（它含「没看到错误前缀就算成功」的第 ④ 级 fail-open，
+  会把 `expected exit code: 0, got 1` 判成功）。方向是 fail-closed：漏判只多跑一轮，不会谎报完成。
+
 - **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**
   advisory 的补丁版本只有 `zbus >= 6.9.0`，而本仓这条链仍钉 zbus ^5（`keyring 4.2.0` →
   `zbus-secret-service-keyring-store 1.0.0` → `secret-service 5.1.0`）：稳定版没有能升的版本
