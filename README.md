@@ -52,6 +52,11 @@ This repo is the **Server**: HTTP **`serve`** (always API-only — it never host
   Session-scoped **workspace changelists** can be rolled back: **`GET /workspace/changelog`** returns `files` (path + `status`)
   and **`POST /workspace/changelog/restore`** writes the session baseline back — no git required, only paths the write tools
   touched, `expected_revision` guards staleness, conflicts return 409 and nothing is written.
+  The changelist is **structured**, so the UI need not parse the markdown: `files` carries `path` + `status`
+  (`added` / `modified` / `deleted` / `unchanged`) + `hunk_count`, capped by **count** (`files_limit` = 500,
+  `files_total`, `files_truncated` — never a silent truncation), and **`GET /workspace/changelog/diff?path=`**
+  gives one file's unified diff on demand (same generator as the markdown block, so its `@@` count equals
+  `hunk_count`; 6000-char cap with `diff_truncated`; the path is looked up verbatim, miss → 404).
   The git side is writable too: **`POST /workspace/git/stage`** (`paths` **or** `all: true`, never guessed) and
   **`POST /workspace/git/commit`** (`{message}`) commit what is staged and answer with the new `oid` + a fresh
   status projection. Refusals are **distinct** codes — blank message, nothing staged, unusable git identity,

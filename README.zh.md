@@ -50,6 +50,10 @@
   会话级**工作区变更集**可还原：**`GET /workspace/changelog`** 回 `files`（路径 + `status`），
   **`POST /workspace/changelog/restore`** 把会话基线写回——不需要 git；只覆盖写工具碰过的路径，
   `expected_revision` 防过期，冲突回 409 且一个文件都不写。
+  变更集是**结构化**的（UI 不必再解析正文）：`files` 带 `path` + `status`（`added` / `modified` / `deleted` /
+  `unchanged`）+ `hunk_count`，只按**条数**封顶（`files_limit` = 500、`files_total`、`files_truncated`——
+  超限不静默截断）；单文件 unified diff 走 **`GET /workspace/changelog/diff?path=`**（与 markdown 里那块
+  同一个生成器，所以 `@@` 段数 == `hunk_count`；6000 字符上限 + `diff_truncated`；路径原样查表，查不到 404）。
   git 侧也能写了：**`POST /workspace/git/stage`**（`paths` **或** `all: true`，二选一，不猜）与
   **`POST /workspace/git/commit`**（`{message}`）提交已暂存的内容，回新 `oid` + 一份新鲜的 status 投影。
   拒绝各有**独立的码**——message 空白、没有已暂存、git 身份不可用、detached HEAD、索引有冲突、
