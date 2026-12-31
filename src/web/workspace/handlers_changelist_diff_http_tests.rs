@@ -123,20 +123,27 @@ async fn diff_works_for_added_and_deleted_paths() {
 }
 
 /// 单文件上限：> 6000 字符的 diff 截断并置 `diff_truncated`（给前缀，不是空串）。
+///
+/// 顺带钉住一条**容易被误用**的性质：**截断后可见的 `@@` 段数少于 `hunk_count`**
+/// （后者按全文算）——所以「拿 diff 的段数去对齐 `hunks` 还原下标」只在 `diff_truncated == false` 时成立。
 #[tokio::test]
-async fn diff_truncation_is_flagged() {
+async fn diff_truncation_is_flagged_and_may_hide_hunks() {
     let root = tempfile::tempdir().expect("tempdir");
     let handle = start_test_serve(None).await;
     let client = loopback_http_client();
     set_workspace(&client, &handle.base_url, root.path()).await;
 
-    // 400 行 × 约 40 字符 ≈ 1.6 万字符的 diff，必然越过 6000。
-    let before: String = (0..400)
-        .map(|i| format!("old line number {i} with padding xxxxxxxx\n"))
-        .collect();
-    let after: String = (0..400)
-        .map(|i| format!("new line number {i} with padding yyyyyyyy\n"))
-        .collect();
+    // 200 处改动、每处后面跟 8 行未改动内容（> 2×context 3 → 每处各成一段），总长必然越过 6000 字符。
+    let (mut before, mut after) = (String::new(), String::new());
+    for i in 0..200usize {
+        before.push_str(&format!("change target {i}\n"));
+        after.push_str(&format!("CHANGED target {i}\n"));
+        for j in 0..8usize {
+            let pad = format!("pad {i}-{j}\n");
+            before.push_str(&pad);
+            after.push_str(&pad);
+        }
+    }
     seed(&handle, "huge.txt", Some(&before), Some(&after));
 
     let (status, body) = get_diff(&client, &handle.base_url, "path=huge.txt").await;
@@ -148,6 +155,13 @@ async fn diff_truncation_is_flagged() {
         diff.chars().count(),
         crate::workspace::changelist::UNIFIED_DIFF_MAX_CHARS,
         "截断点 = 单文件上限"
+    );
+    let hunk_count = body["hunk_count"].as_u64().expect("hunk_count") as usize;
+    assert!(hunk_count > 1, "现场应有多个 hunk：{body}");
+    assert!(
+        hunk_markers(diff) < hunk_count,
+        "截断后可见的 @@ 应少于按全文算的 hunk_count：{} vs {hunk_count}",
+        hunk_markers(diff)
     );
 }
 

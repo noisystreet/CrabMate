@@ -55,13 +55,20 @@ GET /workspace/changelog/diff?conversation_id=<可选>&path=<必填>
 - `diff` 与 markdown 里那块**同一个生成器**：`changelist::unified_diff_for(path, baseline, current)`
   → `(text, truncated)`，内部 `TextDiff::from_lines(...).unified_diff().context_radius(3)` +
   `a/<path>` / `b/<path>` 头。`format_changelist_diff_block` 现在只是给它套 markdown 外壳。
-  于是「`diff` 的 `@@` 段数 == 列表的 `hunk_count`」**由构造保证**（HTTP 冒烟钉住）。
+  于是「未截断时 `diff` 的 `@@` 段数 == 列表的 `hunk_count`」**由构造保证**（单测 + HTTP 冒烟钉住，
+  单测还对**改动间距 0..12 行**逐一验过：`context_radius(3)` 与 `grouped_ops(3)` 的分组规则一致）。
+  **截断时这条不成立**：`diff` 只到第 6000 个字符，`@@` 可能少于 `hunk_count`（后者按**全文**算）——
+  客户端别拿截断 diff 的段数去对齐 `hunks` 还原的下标。`unchanged`（净差异为零）的路径没有 hunk：
+  `diff` 只剩头、`@@` 段数 0。
 - 上限 `UNIFIED_DIFF_MAX_CHARS = 6000`（原 `MAX_UNIFIED_BLOCK_CHARS` 局部常量，提到 `pub`）。
   截断时返回**前缀**并置 `diff_truncated`，**不**把截断藏进文案（markdown 里那句
   「该文件 diff 已截断」是给人读的外壳，不是机器判据）。
 - `path` **不 trim、不 reject unsafe**：这个端点只做一次 map 查表（key 是写工具给的路径），
   **不做路径解析**，所以没有越界面。空串 → 400 `WORKSPACE_PATH_EMPTY`；查不到 → 404
   `CHANGELOG_PATH_NOT_FOUND`；`" a.txt"` 也是 404（不当成 `a.txt`）。
+  **`path` 缺省**（DTO 里 `#[serde(default)]`，与 `/workspace/file/raw` 同一写法）也走同一个
+  400 `WORKSPACE_PATH_EMPTY`——不落进 axum 的纯文本 400，Client 拿到的始终是 `ApiError` 形状。
+  另外：被 `files_limit` 截掉的条目**仍可单独取 diff**（按 path 查表，不受条数上限约束）。
 - `revision` 与 `GET /workspace/changelog` 同口径：客户端可判断「这份 diff 是不是我刚拉的列表那一版」。
 - 权限与既有工作区**读**路由同档（Bearer + 路径沙箱），不看 `permission_level`。
 - 错误用 4XX（不是 `GET /workspace/changelog` 那种 200 + `error` 的历史形状），与同族的

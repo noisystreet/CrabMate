@@ -339,16 +339,18 @@ pub struct WorkspaceChangelogDiffQuery {
 /// `GET /workspace/changelog/diff` 响应（**200**）：单路径 unified diff。
 ///
 /// `diff` 与 `markdown` 里的那块**同源同一个生成器**（`unified_diff_for`：`context_radius(3)` +
-/// `a/<path>` / `b/<path>` 头），因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的
-/// 下标范围）。长度上限 6000 **字符**，超了截断并置 `diff_truncated`（截断时给的是前缀，
-/// 不是空串——**不**用文案暗示截断）。`revision` 与 `GET /workspace/changelog` 同一口径。
+/// `a/<path>` / `b/<path>` 头），所以 `@@` 段数与 `hunk_count` 在**未截断时严格相等**。
+/// 长度上限 6000 **字符**：超了截断并置 `diff_truncated`（给的是前缀，不是空串——**不**用文案
+/// 暗示截断）。**截断时 `@@` 段数可能少于 `hunk_count`**（后者按**全文**算）：别拿截断后的
+/// 段数去对齐 `hunks` 还原的下标。`revision` 与 `GET /workspace/changelog` 同一口径。
+/// `unchanged`（净差异为零）的路径没有 hunk：`diff` 只剩头、`@@` 段数 0。
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceChangelogDiffResponse {
     pub revision: u64,
     pub path: String,
     /// 与列表里那条 `status` 同值（`deleted` 的路径磁盘上已不存在）。
     pub status: WorkspaceChangelistFileStatus,
-    /// 与列表里那条 `hunk_count` 同值（`@@` 段数）。
+    /// 与列表里那条 `hunk_count` 同值（`@@` 段数，按**全文**算，不因 `diff` 截断而变）。
     pub hunk_count: u32,
     pub diff: String,
     /// `diff` 是否被单文件上限（`UNIFIED_DIFF_MAX_CHARS` = 6000 字符）截断。

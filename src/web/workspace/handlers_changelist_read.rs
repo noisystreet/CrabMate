@@ -1,20 +1,27 @@
-//! `GET /workspace/changelog`。
+//! `GET /workspace/changelog`：本会话工作区变更集（只读）。
+//!
+//! 与 `handlers_changelist_diff.rs`（单路径 diff）、`handlers_changelist_restore.rs`（还原）
+//! **同一族**，都在 `web/workspace/`：三者共用 `changelist_scope` / `ensure_changelist_enabled`
+//! 与同一份状态映射（[`state_to_contract`]），口径只有一份。
+//!
+//! handler 原先寄居在 `web/chat_handlers/`（它随变更集注入一起长出来），但这份**结构化读**本来就是
+//! 工作区域的东西（`docs/开发文档.md` 的 `web/` 段也是这么写的），故归位。
 
 use axum::Json;
 use axum::extract::{Query, State};
 
-use super::parse::normalize_client_conversation_id;
 use crate::cm_api_contract::workspace::{
     CHANGELOG_FILES_LIMIT, WorkspaceChangelistFile, WorkspaceChangelistFileStatus,
     WorkspaceChangelogQuery, WorkspaceChangelogResponse,
 };
 use crate::web::app_state_facets::WebChangelogAppFacet;
+use crate::web::normalize_client_conversation_id;
 
 /// `GET /workspace/changelog`。
 ///
 /// `files` 受 `CHANGELOG_FILES_LIMIT`（**条数**）约束、`markdown` 受
 /// `session_workspace_changelist_max_chars`（字符）约束——两个预算是两件事，互不裁剪。
-pub(crate) async fn workspace_changelog_handler(
+pub async fn workspace_changelog_handler(
     State(facet): State<WebChangelogAppFacet>,
     Query(q): Query<WorkspaceChangelogQuery>,
 ) -> Json<WorkspaceChangelogResponse> {

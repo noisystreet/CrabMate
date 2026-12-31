@@ -395,3 +395,24 @@ fn diff_hunk_markers_match_grouped_hunk_count() {
         );
     }
 }
+
+/// `unchanged` 形态（净差异为零）：没有 hunk，`@@` 段数 0（`diff` 只剩 `a/` `b/` 头）。
+///
+/// 这条钉住「`unchanged` 也会出现在 `files` 里、也能调 diff 端点」时客户端拿到的形状——
+/// 别把它当成「有 N 段」去对齐 hunk 下标。
+#[test]
+fn unified_diff_for_unchanged_has_no_hunks() {
+    let (diff, truncated) = unified_diff_for("x.txt", Some("same\n"), Some("same\n"));
+    assert!(!truncated);
+    assert_eq!(
+        diff.lines().filter(|l| l.starts_with("@@")).count(),
+        0,
+        "无改动不应出现 @@：{diff}"
+    );
+    assert!(
+        !diff
+            .lines()
+            .any(|l| l.starts_with('+') || l.starts_with('-')),
+        "无改动不应出现增删行：{diff}"
+    );
+}

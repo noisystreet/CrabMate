@@ -13,6 +13,7 @@ mod handlers;
 mod handlers_changelist_diff;
 #[cfg(test)]
 mod handlers_changelist_diff_http_tests;
+mod handlers_changelist_read;
 #[cfg(test)]
 mod handlers_changelist_read_http_tests;
 mod handlers_changelist_restore;
@@ -46,6 +47,7 @@ mod projects;
 pub use clone_stream::workspace_clone_stream_handler;
 pub use handlers::*;
 pub use handlers_changelist_diff::workspace_changelog_diff_handler;
+pub use handlers_changelist_read::workspace_changelog_handler;
 pub use handlers_changelist_restore::workspace_changelist_restore_handler;
 pub use handlers_dir_archive::workspace_dir_archive_handler;
 pub use handlers_file_delete::workspace_file_delete_handler;
