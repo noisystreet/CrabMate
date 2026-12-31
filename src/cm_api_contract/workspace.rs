@@ -328,7 +328,11 @@ pub struct WorkspaceChangelogResponse {
 pub struct WorkspaceChangelogDiffQuery {
     #[serde(default)]
     pub conversation_id: Option<String>,
-    /// 变更集里的路径（必填）。
+    /// 变更集里的路径。
+    ///
+    /// `#[serde(default)]` 与 `/workspace/file/raw` 同一写法：**缺省**这个参数时不落进 axum 的
+    /// 纯文本 400，而是让 handler 回自己的 `WORKSPACE_PATH_EMPTY`（`ApiError` 形状，Client 能解析）。
+    #[serde(default)]
     pub path: String,
 }
 
