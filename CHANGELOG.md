@@ -136,6 +136,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- **删组提示向模型承诺了做不到的能力（#1686 P0-2）。**
+  `finalize_token_budget_compaction` 的「已压缩 N 组历史」提示原本写死「原文可用归档回灌」，
+  但归档只对分支 re-expand / `GET /conversation/messages?include_archive` / `/uploads` 扫描可见，
+  **模型侧没有任何工具能取回**（`context_slice` 仍留到 L3）。现在措辞由能力判据
+  `ARCHIVE_RECALL_TOOL`（单一来源，当前 `None`）派生：无工具时只陈述「被移出的原文已不在当前上下文里」，
+  有工具时指向工具名。抽纯函数 `removed_groups_notice` 并新增用例覆盖两侧；
+  文档同步 `docs/design/context_trimming_scheme.md` §5.2。Issue #1686。
+
 - **上下文 LLM 摘要的 transcript 超上限时「保头弃尾」（#1686 P0-1）。**
   `build_transcript_middle`（`src/agent/context_window/transcript.rs`）在
   `context_summary_transcript_max_chars`（默认 120000）

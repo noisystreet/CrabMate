@@ -124,7 +124,7 @@
 
 | 事件 | 提示 |
 |---|---|
-| 纯删组（`removed_turn_groups > 0` 且未做 LLM 摘要） | `context: 已压缩 N 组历史（before … → after …）；原文可用归档回灌` |
+| 纯删组（`removed_turn_groups > 0` 且未做 LLM 摘要） | `context: 已压缩 N 组历史（before … → after … tokens）；被移出的原文已不在当前上下文里` |
 | 预算跨档（70% / 90%，`TurnBudgetCounter::claim_budget_notice_tier`） | `context: 本回合预算已用 …%` |
 
 两条硬约束：
@@ -135,6 +135,10 @@
   `[较早对话已摘要，以下为压缩要点]` 已经说过。
 
 提示幂等：每次先按段落头切出基线与已有行再重建，跨轮不累积。
+
+提示的**措辞由能力派生**（单一判据 `context_window::ARCHIVE_RECALL_TOOL`）：当前没有面向模型的回灌工具
+（`context_slice` 仍留到 L3），所以只陈述「被移出的原文已不在当前上下文里」；将来真加了回灌工具，
+改那一个常量即可让文案指向工具名，不会再出现「说得到、做不到」（#1686 P0-2）。
 
 ---
 

@@ -298,11 +298,11 @@ fn finalize_token_budget_compaction(
     // 纯删组（未做 LLM 摘要）对模型完全静默：补一行告知，让它知道「这段不是我漏读，
     // 是被压缩移出了」。摘要路径不重复提示——`[较早对话已摘要，以下为压缩要点]` 已说过。
     if compaction.removed_turn_groups > 0 && !compaction.summarized_for_token_budget {
-        let line = format!(
-            "context: 已压缩 {} 组历史（before {} → after {} tokens）；原文可用归档回灌",
+        let line = removed_groups_notice(
+            ARCHIVE_RECALL_TOOL,
             compaction.removed_turn_groups,
             compaction.before.used_input_tokens,
-            compaction.after.used_input_tokens
+            compaction.after.used_input_tokens,
         );
         append_context_notice_line(
             cfg,
@@ -314,6 +314,32 @@ fn finalize_token_budget_compaction(
         );
     }
     compaction
+}
+
+/// 模型侧**取回被移出视图的原文**的能力判据（单一来源）。
+///
+/// `None` = 当前没有任何面向模型的回灌工具（`context_slice` 仍留到 L3；见 #1686 的 P0-2 follow-up）。
+/// 提示语**不得**自行承诺能力：将来真加了回灌工具，只改这里——文案与测试跟着这个判据走，
+/// 不会再出现「说得到、做不到」。
+const ARCHIVE_RECALL_TOOL: Option<&str> = None;
+
+/// 纯删组时写给模型的一行提示；**措辞由能力派生**（见 [`ARCHIVE_RECALL_TOOL`]）。
+///
+/// 抽成纯函数是为了两侧都能断言：没有回灌能力时，正文里不得出现「可回灌 / 取回」这类承诺。
+fn removed_groups_notice(
+    recall_tool: Option<&str>,
+    removed_groups: usize,
+    before_tokens: u32,
+    after_tokens: u32,
+) -> String {
+    let head = format!(
+        "context: 已压缩 {removed_groups} 组历史（before {before_tokens} → after {after_tokens} tokens）；\
+         被移出的原文已不在当前上下文里"
+    );
+    match recall_tool {
+        Some(tool) => format!("{head}，可用 `{tool}` 取回"),
+        None => head,
+    }
 }
 
 /// 运行态提示的段落头：写进**已有 `system` 正文**的末尾，**不新增消息**。
