@@ -12,6 +12,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **会话变更集结构化：`files` 条数上限 + `GET /workspace/changelog/diff`（#1656）。**
+  `#1655` 落地的 `files`（`path` + `status` + `hunk_count`）与 `revision` 已经满足 issue 的大半验收
+  （3 条状态、不依赖正文解析、删除项可识别、只读）；本轮补剩下两条：
+  **① 条数上限与截断标志**：`GET /workspace/changelog` 加 `files_total`（全量条数）/ `files_limit`
+  （生效上限 = `CHANGELOG_FILES_LIMIT` = 500）/ `files_truncated`（= `files.len() < files_total`）——
+  **超限不静默截断**。`files` 只按**条数**裁、`markdown` 仍按 `session_workspace_changelist_max_chars`
+  （字符）裁，两个预算互不裁剪；`entries_of_limited` **先截断再算 `hunk_count`**（逐文件 `TextDiff`）。
+  **② 单路径 unified diff**：新路由 `GET /workspace/changelog/diff?path=<p>`（只读、受保护）回
+  `{revision, path, status, hunk_count, diff, diff_truncated}`——**按需**给，不塞进列表（默认 12000 字符预算
+  塞不下几个文件的 diff；500 条 × 6000 字符最坏 3 MB）。`diff` 与 markdown 里那块**同一个生成器**
+  （新抽 `changelist::unified_diff_for` + `UNIFIED_DIFF_MAX_CHARS = 6000`），所以 `@@` 段数**恒等于**
+  `hunk_count`；截断时给前缀并置 `diff_truncated`（不把截断藏进文案）。`path` **原样查表**（不 trim 不规范化、
+  不做路径解析）：查不到 404 `CHANGELOG_PATH_NOT_FOUND`，空串 400 `WORKSPACE_PATH_EMPTY`。
+  `changelist.rs` 的 `mod tests` 移到 `changelist_tests.rs`（加了用例后越过 fn-nloc 的 920 行上限）。
+  文档：`docs/命令行与路由.md`、`docs/en/CLI.md`、`docs/开发文档.md`、`README.md`(+zh)、
+  `docs/openapi.json`；设计 `docs/design/workspace_changelist_structured.md`。
+
 - **工作区 git 的受控写入口：`POST /workspace/git/stage` 与 `POST /workspace/git/commit`（#1658）。**
   补上 `GET /workspace/git` 之后「能看不能写」的那一半：暂存（`paths` 或 `all: true`，**二选一**；都给了 /
   都没给 / `paths` 空数组 → 400 `GIT_STAGE_REQUEST_INVALID`）与提交（`{message}`，经 **stdin** 交给
