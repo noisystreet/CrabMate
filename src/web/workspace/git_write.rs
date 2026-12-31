@@ -1,4 +1,5 @@
-//! `POST /workspace/git/stage` 的纯逻辑：pathspec 准入、`git add` 调用与错误归类。
+//! `POST /workspace/git/stage` 与 `POST /workspace/git/commit` 的纯逻辑：
+//! pathspec / message 准入、`git add` / `git commit` 调用、前置检查与错误归类。
 //!
 //! 与 [`super::git_projection`] 的分工：那边是**只读**取证（`--porcelain=v2` 判据不动），
 //! 这边是**写**。写路径的所有判据（能不能写、写什么、失败怎么归类）都在本模块，
@@ -9,14 +10,16 @@
 //! 宁可让用户去终端，也不回写到可能是**另一个**文件上去。
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use axum::http::StatusCode;
 
+use super::git_projection::Projection;
 use super::handlers_file_raw::{RawErr, reject_unsafe_rel_path};
 use crate::cm_api_contract::error_codes;
+use crate::cm_api_contract::workspace::WorkspaceGitHead;
 
 /// `all` 模式送给 `git add` 的唯一 pathspec（配合 cwd = 工作区根，只覆盖根子树）。
 pub(crate) const ALL_PATHSPEC: &str = ".";
@@ -42,7 +45,7 @@ pub(crate) struct GitWriteError {
 }
 
 impl GitWriteError {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
             code,
@@ -258,6 +261,263 @@ fn stage_blocking(root: &Path, pathspecs: &[String]) -> Result<(), GitWriteError
     .with_detail(output_snippet(&out.stdout, &out.stderr)))
 }
 
+/// 提交的墙钟上限。
+///
+/// pre-commit 钩子可能跑 clippy / 全量测试，分钟级很常见；但一个挂死的钩子也不能永久
+/// 占住 HTTP 请求。**超时 ≠ 已提交**：`git commit` 子进程仍在跑，结论未知 → 单独一类
+/// 错误码，由 Client 重读 `GET /workspace/git` 自证（issue #1658 验收第 4 条）。
+pub(crate) const COMMIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// commit message 的字符上限（超了直接 400：message 不是上传通道）。
+pub(crate) const COMMIT_MESSAGE_MAX_CHARS: usize = 10_000;
+
+/// 合并 / rebase / cherry-pick 等**进行中**的标记文件（相对 git dir）。
+///
+/// 有这些标记时 `git commit` 会产出 merge commit 或续上 rebase，与「提交我暂存的这些」
+/// 的意图不符——拒绝并点名是哪一个，别让用户提交完才发现。
+const IN_PROGRESS_MARKERS: &[&str] = &[
+    "MERGE_HEAD",
+    "REBASE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "rebase-merge",
+    "rebase-apply",
+];
+
+/// 提交成功的结果。
+#[derive(Clone, Debug)]
+pub(crate) struct CommitOutcome {
+    /// 完整 oid（`rev-parse HEAD`）。
+    pub oid: String,
+    /// 短 oid（`rev-parse --short HEAD`），给 UI 显示用。
+    pub short_oid: String,
+}
+
+/// commit message 准入：空白 / 超长各自一类。返回 trim 后的正文。
+pub(crate) fn check_commit_message(message: &str) -> Result<&str, GitWriteError> {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return Err(GitWriteError::new(
+            StatusCode::BAD_REQUEST,
+            error_codes::GIT_COMMIT_MESSAGE_EMPTY,
+            "commit message 不能为空或纯空白（服务端不做空提交）",
+        ));
+    }
+    if trimmed.chars().count() > COMMIT_MESSAGE_MAX_CHARS {
+        return Err(GitWriteError::new(
+            StatusCode::BAD_REQUEST,
+            error_codes::GIT_COMMIT_MESSAGE_TOO_LONG,
+            format!("commit message 超过 {COMMIT_MESSAGE_MAX_CHARS} 字符"),
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// 从**同一份投影**判能不能提交：detached / 索引有冲突 / 没有已暂存，三条各一个错误码。
+///
+/// 判据取自 `GET /workspace/git` 的那份投影，不另跑一套命令——否则会出现
+/// 「UI 说 `staged=0`、`POST` 却提交成功」。顺序固定：先 detached、再冲突、最后「没暂存」。
+pub(crate) fn precheck_commit(projection: &Projection) -> Result<(), GitWriteError> {
+    if matches!(projection.head, WorkspaceGitHead::Detached { .. }) {
+        return Err(GitWriteError::new(
+            StatusCode::CONFLICT,
+            error_codes::GIT_HEAD_DETACHED,
+            "HEAD 处于 detached 状态：提交不会落到任何分支上，已拒绝；请先切回分支",
+        ));
+    }
+    if projection.counts.conflicted > 0 {
+        return Err(GitWriteError::new(
+            StatusCode::CONFLICT,
+            error_codes::GIT_INDEX_CONFLICTED,
+            "索引里还有未解决的合并冲突：请先解决并暂存，再提交",
+        ));
+    }
+    if projection.counts.staged == 0 {
+        return Err(GitWriteError::new(
+            StatusCode::CONFLICT,
+            error_codes::GIT_COMMIT_NOTHING_STAGED,
+            "没有任何已暂存的内容：请先暂存（服务端不会替你 add -A 后提交）",
+        ));
+    }
+    Ok(())
+}
+
+/// 投影里的 HEAD oid：`git commit` 非零退出后靠它判断「到底有没有新提交」。
+pub(crate) fn head_oid_of(projection: &Projection) -> Option<String> {
+    match &projection.head {
+        WorkspaceGitHead::Branch { oid, .. } | WorkspaceGitHead::Detached { oid } => oid.clone(),
+    }
+}
+
+/// git 身份（`user.name` / `user.email`，含仓库 / 全局配置与环境变量）是否可用。
+///
+/// 用 `git var GIT_AUTHOR_IDENT` 而不是自己读 `git config`：它把 env 与各级配置一起算，
+/// **正是** `git commit` 自己用的那条判据。未配置时 commit 会吐出那句
+/// "unable to auto-detect email address" —— 这是本类错误最容易被吞成难懂 stderr 的地方。
+pub(crate) fn ensure_identity(root: &Path) -> Result<(), GitWriteError> {
+    let out = run_git(root, &["var", "GIT_AUTHOR_IDENT"], None)?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(GitWriteError::new(
+        StatusCode::CONFLICT,
+        error_codes::GIT_IDENTITY_UNCONFIGURED,
+        "git 身份不可用（user.name / user.email 未配置或为空）：请设置后再提交",
+    ))
+}
+
+/// 有进行中的 git 操作时拒绝提交（消息里点名是哪个标记）。
+pub(crate) fn ensure_no_operation_in_progress(root: &Path) -> Result<(), GitWriteError> {
+    let out = run_git(root, &["rev-parse", "--absolute-git-dir"], None)?;
+    if !out.status.success() {
+        return Err(GitWriteError::new(
+            StatusCode::BAD_REQUEST,
+            error_codes::GIT_NOT_A_REPO,
+            "无法定位 git 目录",
+        ));
+    }
+    let git_dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    let Some(marker) = IN_PROGRESS_MARKERS
+        .iter()
+        .find(|m| git_dir.join(m).exists())
+    else {
+        return Ok(());
+    };
+    Err(GitWriteError::new(
+        StatusCode::CONFLICT,
+        error_codes::GIT_OPERATION_IN_PROGRESS,
+        format!("仓库正处于进行中的 git 操作（{marker}）：请先在终端完成或中止它，再提交"),
+    ))
+}
+
+/// 与投影无关的两条磁盘前置（身份 / 进行中的操作）：一次 `spawn_blocking` 里做完。
+pub(crate) async fn ensure_commit_surface(root: &Path) -> Result<(), GitWriteError> {
+    let root = root.to_path_buf();
+    let joined = tokio::task::spawn_blocking(move || {
+        ensure_identity(&root)?;
+        ensure_no_operation_in_progress(&root)
+    })
+    .await;
+    match joined {
+        Ok(res) => res,
+        Err(join) => Err(GitWriteError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error_codes::GIT_WRITE_FAILED,
+            format!("提交前置检查失败：{join}"),
+        )),
+    }
+}
+
+/// 真跑 `git commit`：**唯一**会移动 HEAD 的地方。
+///
+/// - 消息经 **stdin**（`--file=-`）而不是 `-m`：message 以 `-` 开头时不会被当成选项，
+///   也不受 argv 长度上限约束；`--cleanup=whitespace` 把「去尾空白」显式写出来，
+///   不赌 git 版本对 `-m` / `-F` 的默认差异。
+/// - **不传 `--no-verify`**：钩子必须跑（失败要能被看见，见 [`commit_blocking`]）。
+/// - `head_oid` 是提交前的 HEAD：非零退出时用它区分「确定没提交」与「可能已提交」。
+pub(crate) async fn run_commit(
+    root: &Path,
+    message: &str,
+    head_oid: Option<&str>,
+    timeout: Duration,
+) -> Result<CommitOutcome, GitWriteError> {
+    let root = root.to_path_buf();
+    let message = message.to_string();
+    let head_oid = head_oid.map(str::to_string);
+    let handle =
+        tokio::task::spawn_blocking(move || commit_blocking(&root, &message, head_oid.as_deref()));
+    match tokio::time::timeout(timeout, handle).await {
+        Ok(Ok(res)) => res,
+        Ok(Err(join)) => Err(GitWriteError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error_codes::GIT_WRITE_FAILED,
+            format!("提交任务失败：{join}"),
+        )),
+        Err(_) => Err(GitWriteError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            error_codes::GIT_COMMIT_TIMEOUT,
+            "提交超时：结果未知（钩子可能仍在运行），请重读 GET /workspace/git 确认是否产生了新提交",
+        )),
+    }
+}
+
+/// 阻塞体的 `git commit`：成功读 oid，失败按「HEAD 动没动」分成两类。
+fn commit_blocking(
+    root: &Path,
+    message: &str,
+    head_oid: Option<&str>,
+) -> Result<CommitOutcome, GitWriteError> {
+    let out = run_git(
+        root,
+        &["commit", "--file=-", "--cleanup=whitespace"],
+        Some(message),
+    )?;
+    if out.status.success() {
+        return head_outcome(root);
+    }
+    let detail = output_snippet(&out.stdout, &out.stderr);
+    // 非零退出**不等于**没提交：HEAD 已前进时提交可能已落（如 post-commit 类钩子报错）。
+    let after = head_oid_now(root);
+    Err(classify_commit_failure(head_oid, after.as_deref(), detail))
+}
+
+/// 非零退出后的归类：HEAD 动没动决定「确定没提交」还是「可能已提交」。
+///
+/// 两者都带 git / 钩子输出片段，且**都不**说成「已提交」——「可能已提交」那一类必须
+/// 让 Client 去重读 `GET /workspace/git` 自证（issue #1658 验收第 4 条）。
+fn classify_commit_failure(
+    head_before: Option<&str>,
+    head_after: Option<&str>,
+    detail: Option<String>,
+) -> GitWriteError {
+    if head_after != head_before {
+        return GitWriteError::new(
+            StatusCode::CONFLICT,
+            error_codes::GIT_COMMIT_UNKNOWN,
+            "git 退出非零但 HEAD 已前进：提交可能已产生，请重读 GET /workspace/git 确认",
+        )
+        .with_detail(detail);
+    }
+    GitWriteError::new(
+        StatusCode::CONFLICT,
+        error_codes::GIT_COMMIT_FAILED,
+        "git 拒绝了本次提交（常见原因：pre-commit / commit-msg 钩子失败）：未产生新提交",
+    )
+    .with_detail(detail)
+}
+
+/// 现在 HEAD 的 oid（`rev-parse HEAD`）；读不到（尚无提交的仓库 / 命令失败）为 `None`。
+fn head_oid_now(root: &Path) -> Option<String> {
+    let out = run_git(root, &["rev-parse", "HEAD"], None).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!oid.is_empty()).then_some(oid)
+}
+
+/// 成功提交后读 oid：完整 + 短（短 oid 读不到时退化成本地取前 7 位，不再 fork 一次）。
+fn head_outcome(root: &Path) -> Result<CommitOutcome, GitWriteError> {
+    let oid = head_oid_now(root).ok_or_else(|| {
+        GitWriteError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error_codes::GIT_WRITE_FAILED,
+            "提交后读不到 HEAD",
+        )
+    })?;
+    let short = run_git(root, &["rev-parse", "--short", "HEAD"], None)
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| oid.chars().take(7).collect());
+    Ok(CommitOutcome {
+        oid,
+        short_oid: short,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,5 +595,43 @@ mod tests {
             "截断后带省略号"
         );
         assert!(cut.ends_with('…'));
+    }
+
+    /// 提交消息：空白一类、超长一类（都不做「空提交」）。
+    #[test]
+    fn commit_message_blank_and_overlong_are_distinct_classes() {
+        for blank in ["", "   ", "\n\t "] {
+            let e = check_commit_message(blank).expect_err("空白必须拒绝");
+            assert_eq!(e.code, error_codes::GIT_COMMIT_MESSAGE_EMPTY, "{blank:?}");
+            assert_eq!(e.status, StatusCode::BAD_REQUEST);
+        }
+        let long = "字".repeat(COMMIT_MESSAGE_MAX_CHARS + 1);
+        let e = check_commit_message(&long).expect_err("超长必须拒绝");
+        assert_eq!(e.code, error_codes::GIT_COMMIT_MESSAGE_TOO_LONG);
+        assert_eq!(
+            check_commit_message("  feat: -带前导短横  ").expect("合法消息"),
+            "feat: -带前导短横",
+            "只 trim 首尾空白"
+        );
+    }
+
+    /// 非零退出的归类**取决于 HEAD 动没动**：动了是「可能已提交」，没动是「确定没提交」。
+    #[test]
+    fn commit_failure_classification_follows_head_movement() {
+        let moved = classify_commit_failure(Some("aaa"), Some("bbb"), Some("boom".into()));
+        assert_eq!(moved.code, error_codes::GIT_COMMIT_UNKNOWN);
+        assert_eq!(moved.status, StatusCode::CONFLICT);
+        assert_eq!(moved.detail.as_deref(), Some("boom"));
+
+        let same = classify_commit_failure(Some("aaa"), Some("aaa"), Some("pre-commit".into()));
+        assert_eq!(same.code, error_codes::GIT_COMMIT_FAILED);
+        assert_eq!(same.detail.as_deref(), Some("pre-commit"));
+
+        let unborn = classify_commit_failure(None, None, None);
+        assert_eq!(
+            unborn.code,
+            error_codes::GIT_COMMIT_FAILED,
+            "首提交仓库：HEAD 一直读不到 → 仍按「确定没提交」"
+        );
     }
 }

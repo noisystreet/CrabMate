@@ -662,6 +662,61 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
         override_kind: Override::None,
     },
     RouteDecl {
+        path: "/workspace/git/commit",
+        method: HttpMethod::Post,
+        tag: "workspace",
+        summary: "提交（`git commit`）：给定 message，提交已暂存的内容",
+        description: Some(
+            "请求体 `{message}`（必填、`deny_unknown_fields`；服务端只 trim 首尾空白，其余原样经 **stdin** 交给 \
+             `git commit --file=- --cleanup=whitespace`）。**不做**空提交、**不**替你 `add -A`、**不**代填身份、\
+             **不**在 detached HEAD 上提交；`--no-verify` 永不使用（钩子必须跑，失败要能被看见）。\
+             请求层四类**互不相同**：空白 / 纯空白 → **400** `GIT_COMMIT_MESSAGE_EMPTY`（超 10000 字符 → **400** \
+             `GIT_COMMIT_MESSAGE_TOO_LONG`）；没有任何已暂存内容 → **409** `GIT_COMMIT_NOTHING_STAGED`（判据取自 \
+             `GET /workspace/git` 的**同一份**投影 `counts.staged == 0`）；git 身份不可用（`user.name` / `user.email` \
+             未配置或为空，判据 = `git var GIT_AUTHOR_IDENT`）→ **409** `GIT_IDENTITY_UNCONFIGURED`；`head.kind == detached` \
+             → **409** `GIT_HEAD_DETACHED`。另有两类会出事故的状态：索引有未解决冲突 → **409** `GIT_INDEX_CONFLICTED`；\
+             仓库正处于 merge / rebase / cherry-pick 等操作中 → **409** `GIT_OPERATION_IN_PROGRESS`（消息里点名标记文件）。\
+             `git commit` 非零退出时看 HEAD 动没动：**没动** → **409** `GIT_COMMIT_FAILED`（钩子失败等，**确定**未产生\
+             新提交）；**动了** → **409** `GIT_COMMIT_UNKNOWN`（提交可能已产生）；两种都把 git / 钩子输出的截断片段\
+             （≤800 字符）放在 `details[]` 里 `code = GIT_OUTPUT` 那一条的 `message`。超时（服务端上限 300 秒，钩子可能\
+             仍在跑）→ **504** `GIT_COMMIT_TIMEOUT`，**结果未知**：请重读 `GET /workspace/git` 自证（服务端不会把超时\
+             写成「已提交」）。非 git 工作区 → **400** `GIT_NOT_A_REPO`；git 不可用 → **400** `GIT_UNAVAILABLE`；未设置\
+             工作区 → **400** `WORKSPACE_NOT_SET`；工作区根不可用 → **400** `WORKSPACE_UNAVAILABLE`（探测失败时用\
+             `GIT_PROBE_*`）。响应 **200** `{oid, short_oid, status}`：`oid` / `short_oid` 是本次新提交，`status` 是\
+             **提交后**重新探测的投影（与 `GET /workspace/git` 同形状、**恒带** `files`，并回写投影缓存）。\
+             权限与既有工作区写路由同档（Bearer + 路径沙箱），**不**看 `permission_level`。",
+        ),
+        protected: true,
+        params: &[],
+        request: Some(RequestBody {
+            required: true,
+            media: MediaDecl::JsonRef("WorkspaceGitCommitBody"),
+        }),
+        responses: &[
+            RespDecl {
+                status: "200",
+                description: "提交结果（oid / short_oid + 提交后的状态投影）",
+                body: RespBody::Json(SchemaDecl::Ref("WorkspaceGitCommitResponse")),
+            },
+            RespDecl {
+                status: "400",
+                description: "GIT_COMMIT_MESSAGE_EMPTY / GIT_COMMIT_MESSAGE_TOO_LONG / GIT_NOT_A_REPO / GIT_UNAVAILABLE / WORKSPACE_NOT_SET / WORKSPACE_UNAVAILABLE / GIT_PROBE_TIMEOUT / GIT_PROBE_FAILED / GIT_PROBE_UNPARSABLE",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "409",
+                description: "GIT_COMMIT_NOTHING_STAGED / GIT_IDENTITY_UNCONFIGURED / GIT_HEAD_DETACHED / GIT_INDEX_CONFLICTED / GIT_OPERATION_IN_PROGRESS / GIT_COMMIT_FAILED / GIT_COMMIT_UNKNOWN",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "504",
+                description: "GIT_COMMIT_TIMEOUT（结果未知：请重读 GET /workspace/git）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+        ],
+        override_kind: Override::None,
+    },
+    RouteDecl {
         path: "/workspace/profile",
         method: HttpMethod::Get,
         tag: "workspace",

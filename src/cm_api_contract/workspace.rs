@@ -579,6 +579,35 @@ pub struct WorkspaceGitStageResponse {
     pub status: WorkspaceGitStatusResponse,
 }
 
+/// `POST /workspace/git/commit` 请求体。
+///
+/// `message` **必填**（缺字段由 axum 的 Json 提取器拒），空白 / 纯空白 → **400**
+/// `GIT_COMMIT_MESSAGE_EMPTY`（不做空提交），超 10000 字符 → **400** `GIT_COMMIT_MESSAGE_TOO_LONG`。
+/// **没有** `all` / `add` 之类的字段：要提交什么由「已经暂存了什么」决定，服务端不替调用方 `add -A`。
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceGitCommitBody {
+    /// commit message（服务端只 trim 首尾空白，其余原样写入）。
+    pub message: String,
+}
+
+/// `POST /workspace/git/commit` 响应（**200**）。
+///
+/// `oid` / `short_oid` 是本次新提交（`rev-parse HEAD` / `--short`）——客户端拿它做
+/// 「刚提交的是哪一条」的核对；`status` 是**提交后**重新探测的投影，与 `GET /workspace/git`
+/// 完全同形状且**恒带** `files`（工作区通常因此变干净）。
+///
+/// 失败四种**互不相同**（issue #1658 验收）：`GIT_COMMIT_MESSAGE_EMPTY`（400）/
+/// `GIT_COMMIT_NOTHING_STAGED`（409）/ `GIT_IDENTITY_UNCONFIGURED`（409）/ `GIT_HEAD_DETACHED`（409）；
+/// 另有 `GIT_INDEX_CONFLICTED` / `GIT_OPERATION_IN_PROGRESS` / `GIT_COMMIT_FAILED`（钩子失败等，
+/// 确定没提交）/ `GIT_COMMIT_UNKNOWN` / `GIT_COMMIT_TIMEOUT`（**结果未知**，重读 `GET /workspace/git`）。
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceGitCommitResponse {
+    pub oid: String,
+    pub short_oid: String,
+    pub status: WorkspaceGitStatusResponse,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

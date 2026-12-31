@@ -48,5 +48,5 @@ pub use handlers_file_move::workspace_file_move_handler;
 pub use handlers_file_raw::workspace_file_raw_handler;
 pub use handlers_file_raw_put::workspace_file_raw_put_handler;
 pub use handlers_git::workspace_git_handler;
-pub use handlers_git_write::workspace_git_stage_handler;
+pub use handlers_git_write::{workspace_git_commit_handler, workspace_git_stage_handler};
 pub use projects::{workspace_projects_list_handler, workspace_projects_post_handler};
