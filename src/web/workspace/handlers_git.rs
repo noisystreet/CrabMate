@@ -133,8 +133,12 @@ fn materialize(
 /// 工作区根被拒时的固定文案（**不含**绝对路径）。
 ///
 /// `WorkspacePathError` 的 `Display` 对 `EffectiveRootOutsideAllowed` 会带上允许根全路径，
-/// 所以这里只按 `kind()` 分类，不透传原文。
-fn workspace_root_failure_message(kind: &str) -> &'static str {
+/// 所以这里只按 `kind()` 分类，不透传 `user_message()`。
+///
+/// `pub(crate)`：写路径（[`super::handlers_git_write`]）必须给**同一句话与同一个码**——
+/// 否则同一个越界根在 `GET /workspace/git` 说「不在允许范围内」、在
+/// `POST /workspace/git/stage` 里却把允许根的**绝对路径**吐出来。
+pub(crate) fn workspace_root_failure_message(kind: &str) -> &'static str {
     match kind {
         "effective_root_sensitive" | "sensitive_path_denied" => "工作区根命中敏感目录黑名单",
         "effective_root_outside_allowed" | "outside_allowed_roots" => "工作区根不在允许范围内",

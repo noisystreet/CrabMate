@@ -17,17 +17,16 @@ use super::git_projection::{self, ProbeOutcome, Projection, UntrackedMode, respo
 use super::git_write::{self, GitWriteError};
 use super::handlers::effective_workspace_base_canonical;
 use super::handlers_file_raw::{RawErr, raw_err};
-use super::handlers_git::{attach_files, probe_with_timeout, write_cache};
+use super::handlers_git::{
+    attach_files, probe_with_timeout, workspace_root_failure_message, write_cache,
+};
 use crate::cm_api_contract::api::{ApiError, ApiErrorDetail};
 use crate::cm_api_contract::error_codes;
 use crate::cm_api_contract::workspace::{
-    WorkspaceGitCommitBody, WorkspaceGitCommitResponse, WorkspaceGitSource, WorkspaceGitStageBody,
-    WorkspaceGitStageResponse, WorkspaceGitStatusResponse,
+    GIT_OUTPUT_DETAIL_CODE, WorkspaceGitCommitBody, WorkspaceGitCommitResponse, WorkspaceGitSource,
+    WorkspaceGitStageBody, WorkspaceGitStageResponse, WorkspaceGitStatusResponse,
 };
 use crate::web::app_state::AppStateHttpCore;
-
-/// `ApiError.details[].code`：git / 钩子输出的截断片段（`message` 是那一段正文）。
-const GIT_OUTPUT_DETAIL_CODE: &str = "GIT_OUTPUT";
 
 pub async fn workspace_git_stage_handler(
     State(http): State<AppStateHttpCore>,
@@ -105,7 +104,11 @@ async fn fresh_projection(root: PathBuf) -> Result<Projection, GitWriteError> {
     }
 }
 
-/// 工作区根：未设置 / 越界 / 无法解析都折成 400（与 `POST /workspace/changelog/restore` 同口径）。
+/// 工作区根：未设置 / 越界 / 无法解析都折成 400。
+///
+/// **码与文案与 `GET /workspace/git` 同源**：越界用 [`workspace_root_failure_message`] 的固定
+/// 文案（按 `kind()` 分类），**不**用 `user_message()` —— 后者的 `Display` 会把
+/// `workspace_allowed_roots` 的**绝对路径**拼进去（`GET` 那条路由就是这么定的，写路径没理由更宽松）。
 async fn workspace_root(http: &AppStateHttpCore) -> Result<PathBuf, RawErr> {
     if http.effective_workspace_path().await.trim().is_empty() {
         return Err(raw_err(
@@ -115,10 +118,11 @@ async fn workspace_root(http: &AppStateHttpCore) -> Result<PathBuf, RawErr> {
         ));
     }
     effective_workspace_base_canonical(http).await.map_err(|e| {
+        tracing::debug!(kind = e.kind(), "workspace git 写入口: 工作区根不可用");
         raw_err(
             StatusCode::BAD_REQUEST,
-            "WORKSPACE_UNAVAILABLE",
-            e.user_message(),
+            error_codes::WORKSPACE_OUT_OF_ROOTS,
+            workspace_root_failure_message(e.kind()),
         )
     })
 }
@@ -126,12 +130,18 @@ async fn workspace_root(http: &AppStateHttpCore) -> Result<PathBuf, RawErr> {
 /// 写后重探：与 `GET /workspace/git` 同口径，**恒带** `files`，并把结论回写缓存。
 ///
 /// 瞬时失败（`ProbeOutcome::Failed`）**不**写缓存——与 `GET` 同一取舍，别把它固化一整个 TTL。
+///
+/// 探测与写缓存都在 `probe_lock` 里：否则与并发的 `GET` 交错时，对方那次「写前快照」的
+/// 缓存写入可能落在我们的「写后快照」后面，把刚刷新的值盖回旧值（窗口 = TTL 2 秒，
+/// 会自愈，但没理由留着）。
 async fn fresh_status_with_files(
     http: &AppStateHttpCore,
     root: PathBuf,
 ) -> WorkspaceGitStatusResponse {
     let mode = UntrackedMode::Folded;
     let root_key = root.to_string_lossy().to_string();
+    let cache = http.workspace_git_cache.clone();
+    let _guard = cache.probe_lock.lock().await;
     let outcome = probe_with_timeout(root, mode).await;
     let cacheable = !matches!(outcome, ProbeOutcome::Failed { .. });
     let response = response_from_outcome(
@@ -143,7 +153,6 @@ async fn fresh_status_with_files(
     if !cacheable {
         return attach_files(response, None, true);
     }
-    let cache = http.workspace_git_cache.clone();
     let (skeleton, files) = write_cache(&cache, &root_key, response);
     attach_files(skeleton, files.as_deref(), true)
 }
