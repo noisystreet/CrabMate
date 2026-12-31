@@ -12,6 +12,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **工具输出里的图片回灌模型：`tool` 消息附图 → 合成 `user` 图片消息（#1684）。**
+  此前只有 `role: "user"` 的 `@路径` 栅格图会被打成 `image_url`（`outbound_workspace_images::attach_workspace_image_refs`
+  一进来就 `msg.role != "user"` 返回），工具（截图 / 渲染 / 图表）产出的图只以纯文本路径留在上下文里，模型看不见。
+  现在 `rewrite_messages_for_vendor` 会为 **`role: "tool"` 正文里的 `@` 栅格图**插入一条合成 `user` 消息承载——
+  不能塞进 tool 消息本身（OpenAI 兼容协议的 `tool` 角色 `content` 只收文本，带 `image_url` 会被严格网关拒收），
+  插入点也钉在**一整块连续 tool 消息之后**（否则打乱 `assistant.tool_calls` ↔ `tool` 位次）。
+  与 user 消息共享同一个出站预算（`MAX_INLINE_IMAGE_BYTES`），并在**一次请求内按路径去重**（`seen`：历史每轮重发，
+  同图重复内联只是白烧上下文）；非视觉网关、未设工作区、或全部读盘失败时
+  **不插入任何消息**（给用户发言写的「不支持视觉」占位不套到工具输出上）。纯出站，不落盘、不改会话历史。
+  已知权衡：tool 输出里**任何**被提及的 `@栅格图` 都会附图（不只「自称截图」的那类）；跨回合「只保留最近 N 张」
+  仍未做（#1683 Q5）。
+  测试 7 个：附图落位 / 连续 tool 只插一条 / 同路径只内联一次（tool 与 user 各一）/ 非视觉网关不插 /
+  读盘失败不插 / assistant 仍不附图。文档：`docs/开发文档.md`。
+
 - **会话变更集结构化：`files` 条数上限 + `GET /workspace/changelog/diff`（#1656）。**
   `#1655` 落地的 `files`（`path` + `status` + `hunk_count`）与 `revision` 已经满足 issue 的大半验收
   （3 条状态、不依赖正文解析、删除项可识别、只读）；本轮补剩下两条：

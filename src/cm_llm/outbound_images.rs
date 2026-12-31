@@ -2,18 +2,30 @@
 //!
 //! 会话仍保存 **`/uploads/<文件名>`** 与工作区 **`@路径`**。真正 HTTP 前：文本网关压成纯文本；视觉网关读盘打成 **`data:`** URL。
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::cm_llm::outbound_workspace_images::attach_workspace_image_refs;
+use crate::cm_llm::outbound_workspace_images::{
+    attach_workspace_image_refs, tool_output_image_parts,
+};
 use crate::cm_llm::vendor_catalog::resolved_vendor_caps;
 use crate::cm_types::{Message, MessageContent};
 
 const MAX_INLINE_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 pub(super) const FLATTEN_PLACEHOLDER: &str = "（用户发送了图片，但当前模型不支持视觉输入。）";
 
+/// 合成 `user` 图片消息的提示语（告诉模型：图来自上面的工具输出，不是用户新发言）。
+pub(super) const TOOL_IMAGE_USER_NOTE: &str =
+    "（系统自动附图：上面工具输出中引用的工作区图片，非用户发言。）";
+
 /// 按 **`image_url_content_parts`** 改写 `messages`（就地）。应在请求 JSON 序列化之前、日志预览之后调用，避免把 base64 打进日志。
+///
+/// **工具输出的图片**（`role: "tool"` 正文里的 `@路径` 栅格图）在这里会**插入一条合成的 `user` 消息**承载：
+/// OpenAI 兼容协议的 `tool` 角色 `content` 只接受文本，带 `image_url` 会被严格网关拒收；
+/// 插入点还要落在一整块连续 tool 消息之后，否则会打乱 assistant `tool_calls` ↔ tool 的位次。
+/// 这条消息纯出站，不落盘、不进会话历史。
 pub fn rewrite_messages_for_vendor(
-    messages: &mut [Message],
+    messages: &mut Vec<Message>,
     model: &str,
     api_base: &str,
     uploads_dir: Option<&Path>,
@@ -21,9 +33,48 @@ pub fn rewrite_messages_for_vendor(
 ) {
     let allow = resolved_vendor_caps(model, api_base).image_url_content_parts;
     let mut budget = MAX_INLINE_IMAGE_BYTES;
-    for msg in messages {
-        attach_workspace_image_refs(msg, allow, workspace_root, &mut budget);
+    // 本次请求已内联过的图片路径：历史每轮重发，同图重复内联只是白烧上下文。
+    let mut inlined: HashSet<String> = HashSet::new();
+    let mut pending_tool_images: Vec<serde_json::Value> = Vec::new();
+    let mut i = 0;
+    while i < messages.len() {
+        let is_tool = messages[i].role == "tool";
+        let msg = &mut messages[i];
+        if is_tool {
+            pending_tool_images.extend(tool_output_image_parts(
+                msg,
+                allow,
+                workspace_root,
+                &mut budget,
+                &mut inlined,
+            ));
+        } else {
+            attach_workspace_image_refs(msg, allow, workspace_root, &mut budget, &mut inlined);
+        }
         rewrite_one_message(msg, allow, uploads_dir, &mut budget);
+
+        let next_is_tool = messages.get(i + 1).is_some_and(|m| m.role == "tool");
+        if !pending_tool_images.is_empty() && !next_is_tool {
+            let parts = std::mem::take(&mut pending_tool_images);
+            messages.insert(i + 1, tool_image_user_message(parts));
+            i += 1; // 跳过刚插入的合成消息，别对它再跑一遍改写
+        }
+        i += 1;
+    }
+}
+
+fn tool_image_user_message(image_parts: Vec<serde_json::Value>) -> Message {
+    let mut parts = Vec::with_capacity(image_parts.len() + 1);
+    parts.push(serde_json::json!({"type": "text", "text": TOOL_IMAGE_USER_NOTE}));
+    parts.extend(image_parts);
+    Message {
+        role: "user".to_string(),
+        content: Some(MessageContent::Parts(parts)),
+        reasoning_content: None,
+        reasoning_details: None,
+        tool_calls: None,
+        name: None,
+        tool_call_id: None,
     }
 }
 
@@ -499,5 +550,181 @@ mod tests {
                 .and_then(|u| u.as_str())
                 .is_some_and(|u| u.starts_with("data:image/png;base64,"))
         }));
+    }
+
+    fn image_url_count(parts: &[serde_json::Value]) -> usize {
+        parts
+            .iter()
+            .filter(|p| p.get("image_url").is_some())
+            .count()
+    }
+
+    #[test]
+    fn vision_tool_output_image_lands_in_followup_user_message() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("shot.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![crate::cm_types::Message::tool_result(
+            "call_1",
+            "截图已存 @shot.png",
+        )];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 2, "tool 块之后应插入一条合成 user 图片消息");
+        let MessageContent::Text(t) = msgs[0].content.as_ref().expect("tool text") else {
+            panic!("tool 消息 content 必须保持文本（image_url 会被严格网关拒收）");
+        };
+        assert!(t.contains("@shot.png"), "tool 原文不得被改写掉");
+        assert_eq!(msgs[1].role, "user");
+        let MessageContent::Parts(parts) = msgs[1].content.as_ref().expect("parts") else {
+            panic!("expected parts");
+        };
+        assert_eq!(parts[0]["text"].as_str(), Some(TOOL_IMAGE_USER_NOTE));
+        assert_eq!(image_url_count(parts), 1);
+        assert!(parts.iter().any(|p| {
+            p.get("image_url")
+                .and_then(|i| i.get("url"))
+                .and_then(|u| u.as_str())
+                .is_some_and(|u| u.starts_with("data:image/png;base64,"))
+        }));
+    }
+
+    #[test]
+    fn vision_consecutive_tool_messages_get_one_insert_after_the_block() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("shot.png"), PNG_1X1).expect("write");
+        std::fs::write(ws.path().join("shot2.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![
+            crate::cm_types::Message::tool_result("call_1", "无图"),
+            crate::cm_types::Message::tool_result("call_2", "图 @shot.png"),
+            crate::cm_types::Message::tool_result("call_3", "再一张 @shot2.png"),
+            crate::cm_types::Message::user_only("继续".to_string()),
+        ];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 5, "整块 tool 消息之后只插一条");
+        let roles: Vec<&str> = msgs.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["tool", "tool", "tool", "user", "user"]);
+        let MessageContent::Parts(parts) = msgs[3].content.as_ref().expect("parts") else {
+            panic!("expected parts");
+        };
+        assert_eq!(image_url_count(parts), 2, "两条 tool 各带一张图");
+        assert!(
+            matches!(msgs[4].content.as_ref(), Some(MessageContent::Text(t)) if t == "继续"),
+            "插入不得扰动原有后序消息"
+        );
+    }
+
+    #[test]
+    fn vision_tool_output_same_path_inlined_once_per_request() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("shot.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![
+            crate::cm_types::Message::tool_result("call_1", "图 @shot.png"),
+            crate::cm_types::Message::tool_result("call_2", "还是 @shot.png"),
+        ];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 3, "同图只内联一次，仍只插一条合成消息");
+        let MessageContent::Parts(parts) = msgs[2].content.as_ref().expect("parts") else {
+            panic!("expected parts");
+        };
+        assert_eq!(image_url_count(parts), 1, "重复路径不得重复 base64");
+    }
+
+    #[test]
+    fn vision_user_message_repeated_ref_is_inlined_once() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("plot.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![crate::cm_types::Message::user_only(
+            "看 @plot.png，再看 @plot.png".to_string(),
+        )];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        let MessageContent::Parts(parts) = msgs[0].content.as_ref().expect("parts") else {
+            panic!("expected parts");
+        };
+        assert_eq!(image_url_count(parts), 1);
+    }
+
+    #[test]
+    fn text_model_does_not_attach_tool_output_image() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("shot.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![crate::cm_types::Message::tool_result(
+            "call_1",
+            "图 @shot.png",
+        )];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 1, "非视觉网关不得插入合成消息");
+        let MessageContent::Text(t) = msgs[0].content.as_ref().expect("text") else {
+            panic!("expected text");
+        };
+        assert!(t.contains("@shot.png"));
+        assert!(
+            !t.contains("不支持视觉"),
+            "给用户发言写的占位不该套到工具输出上"
+        );
+    }
+
+    #[test]
+    fn vision_tool_output_missing_image_inserts_nothing() {
+        let ws = tempfile::tempdir().expect("tmp");
+        let mut msgs = vec![crate::cm_types::Message::tool_result(
+            "call_1",
+            "图 @gone.png",
+        )];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 1, "没有可附的图时不得插入空壳 user 消息");
+    }
+
+    #[test]
+    fn assistant_message_image_ref_is_not_attached() {
+        let ws = tempfile::tempdir().expect("tmp");
+        std::fs::write(ws.path().join("shot.png"), PNG_1X1).expect("write");
+        let mut msgs = vec![crate::cm_types::Message::assistant_only("图在 @shot.png")];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 1);
+        let MessageContent::Text(t) = msgs[0].content.as_ref().expect("text") else {
+            panic!("expected text");
+        };
+        assert_eq!(t, "图在 @shot.png");
     }
 }
