@@ -10,7 +10,6 @@
 //! | [`upload`] | 上传与 uploads 目录清理 |
 //! | [`auth`] | Web API Bearer 中间件 |
 //! | [`chat`] | `/chat*` 与队列入队 |
-//! | [`workspace_changelog`] | `GET /workspace/changelog` |
 //! | [`health_status`] | `GET /health`、`GET /status` |
 //! | [`tiktoken_baseline`] | 新会话 Token 基线（按角色并行计算） |
 //! | [`config_reload`] | `POST /config/reload` |
@@ -26,7 +25,6 @@ mod rate_limit;
 mod session_conversation_store;
 mod tiktoken_baseline;
 mod upload;
-mod workspace_changelog;
 
 pub(crate) use auth::{WEB_API_X_API_KEY_HEADER, require_web_api_bearer_auth};
 pub(crate) use chat::{
@@ -44,7 +42,6 @@ pub(crate) use session_conversation_store::session_conversation_store_handler;
 pub(crate) use upload::{
     cleanup_uploads_dir, delete_uploads_handler, get_upload_file_handler, upload_handler,
 };
-pub(crate) use workspace_changelog::{state_to_contract, workspace_changelog_handler};
 
 #[cfg(test)]
 mod chat_rate_limit_http_tests;

@@ -56,7 +56,8 @@ This repo is the **Server**: HTTP **`serve`** (always API-only — it never host
   (`added` / `modified` / `deleted` / `unchanged`) + `hunk_count`, capped by **count** (`files_limit` = 500,
   `files_total`, `files_truncated` — never a silent truncation), and **`GET /workspace/changelog/diff?path=`**
   gives one file's unified diff on demand (same generator as the markdown block, so its `@@` count equals
-  `hunk_count`; 6000-char cap with `diff_truncated`; the path is looked up verbatim, miss → 404).
+  `hunk_count` **when not truncated** — a truncated diff may carry fewer hunks than `hunk_count`;
+  6000-char cap with `diff_truncated`; the path is looked up verbatim, miss → 404).
   The git side is writable too: **`POST /workspace/git/stage`** (`paths` **or** `all: true`, never guessed) and
   **`POST /workspace/git/commit`** (`{message}`) commit what is staged and answer with the new `oid` + a fresh
   status projection. Refusals are **distinct** codes — blank message, nothing staged, unusable git identity,

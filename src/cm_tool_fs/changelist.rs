@@ -494,18 +494,12 @@ pub struct ChangelistRestoreItem {
     pub current: Option<String>,
 }
 
+/// 逐条状态（**无上限**）：列出全部条目。
+///
+/// 实现就是 `entries_of_limited(g, usize::MAX)` —— 两处同源，避免「有上限的那条改了、
+/// 没上限的那条没改」这种双实现漂移。
 fn entries_of(g: &ChangelistInner) -> Vec<ChangelistEntry> {
-    g.order
-        .iter()
-        .filter_map(|p| {
-            let t = g.files.get(p)?;
-            Some(ChangelistEntry {
-                path: p.clone(),
-                state: entry_state(t),
-                hunk_count: entry_hunk_count(t),
-            })
-        })
-        .collect()
+    entries_of_limited(g, usize::MAX).0
 }
 
 /// 带条数上限的 [`entries_of`]：返回（前 `limit` 条, 全量条数）。

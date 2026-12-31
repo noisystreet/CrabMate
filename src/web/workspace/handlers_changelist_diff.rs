@@ -3,8 +3,9 @@
 //! 为什么按需而不是塞进 `GET /workspace/changelog`：那会把「点开一个文件才需要」的 diff
 //! 摊到每次列表请求上（默认 markdown 预算只有 12000 **字符**，全量带 diff 也塞不下几个文件）。
 //!
-//! 判据全部来自 [`crate::workspace::changelist`]：**同一个** `unified_diff_for`（所以 `@@`
-//! 段数恒等于列表里的 `hunk_count`）、**同一个**作用域口径、**同一个**「变更集关掉了」判定。
+//! 判据全部来自 [`crate::workspace::changelist`]：**同一个** `unified_diff_for`、**同一个**作用域口径、
+//! **同一个**「变更集关掉了」判定。`diff` 的 `@@` 段数与列表里的 `hunk_count` **未截断时相等**
+//! （截断时 `diff` 只到第 N 个字符，`@@` 可能**少于** `hunk_count`——后者按全文算）。
 //! 与同族的 `POST /workspace/changelog/restore` 一样用 4XX（不是 `GET /workspace/changelog`
 //! 那种 200 + `error` 的历史形状）。
 
@@ -12,13 +13,13 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 
+use super::handlers_changelist_read::state_to_contract;
 use super::handlers_changelist_restore::{changelist_scope, ensure_changelist_enabled};
 use super::handlers_file_raw::{RawErr, raw_err};
 use crate::cm_api_contract::workspace::{
     WorkspaceChangelogDiffQuery, WorkspaceChangelogDiffResponse,
 };
 use crate::web::app_state_facets::WebChangelogAppFacet;
-use crate::web::chat_handlers::state_to_contract;
 use crate::web::normalize_client_conversation_id;
 use crate::workspace::changelist::unified_diff_for;
 

@@ -773,11 +773,12 @@ static WORKSPACE_DECLS: &[RouteDecl] = &[
              那会把「点开一个文件才需要」的东西摊到每次列表请求上，而 markdown 的默认预算只有 12000 字符）。\
              查询参数 `path`（必填，就是 `files[].path` 那个字符串）与 `conversation_id`（可选）。\
              **`path` 不做 trim / 规范化**：变更集的 key 是写工具给的路径，`\" a.txt\"` 与 `\"a.txt\"` 是两个文件，\
-             查不到即 **404** `CHANGELOG_PATH_NOT_FOUND`；空串 → **400** `WORKSPACE_PATH_EMPTY`。\
-             这个端点只做一次 map 查表，**不做路径解析**，所以没有越界面。`diff` 与 markdown 里那块\
-             **同一个生成器**（`unified_diff_for`：`context_radius(3)` + `a/<path>` / `b/<path>` 头），\
-             因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的下标范围）；长度上限\
-             6000 **字符**，超了截断并置 `diff_truncated`（给的是前缀，不是空串）。`revision` 与\
+             查不到即 **404** `CHANGELOG_PATH_NOT_FOUND`；缺省或空串 → **400** `WORKSPACE_PATH_EMPTY`。\
+             这个端点只做一次 map 查表，**不做路径解析**，所以没有越界面（被 `files_limit` 截掉的条目仍可单独取）。\
+             `diff` 与 markdown 里那块**同一个生成器**（`unified_diff_for`：`context_radius(3)` + `a/<path>` / `b/<path>` 头），\
+             所以 `@@` 段数与 `hunk_count` 在**未截断时严格相等**；长度上限 6000 **字符**，超了截断并置\
+             `diff_truncated`（给前缀，不是空串）——**截断时 `@@` 可能少于 `hunk_count`**（后者按全文算），\
+             别拿截断后的段数去对齐 `hunks` 还原的下标。`revision` 与\
              `GET /workspace/changelog` 同一口径（可用来判断「这份 diff 是不是我刚拉的列表那一版」）。\
              其它错误：**400** `INVALID_CONVERSATION_ID` / `WORKSPACE_CHANGELIST_DISABLED`。\
              权限与既有工作区读路由同档（Bearer + 路径沙箱），**不**看 `permission_level`。",
