@@ -319,6 +319,38 @@ pub struct WorkspaceChangelogResponse {
     pub error: Option<String>,
 }
 
+/// `GET /workspace/changelog/diff` 查询参数：`conversation_id`（可选）+ `path`（必填）。
+///
+/// `path` 就是 `GET /workspace/changelog` 的 `files[].path` 那个字符串：**不做 trim / 规范化**
+/// （变更集的 key 是写工具给的路径，`" a.txt"` 与 `"a.txt"` 是两个文件），查不到即 404。
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceChangelogDiffQuery {
+    #[serde(default)]
+    pub conversation_id: Option<String>,
+    /// 变更集里的路径（必填）。
+    pub path: String,
+}
+
+/// `GET /workspace/changelog/diff` 响应（**200**）：单路径 unified diff。
+///
+/// `diff` 与 `markdown` 里的那块**同源同一个生成器**（`unified_diff_for`：`context_radius(3)` +
+/// `a/<path>` / `b/<path>` 头），因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的
+/// 下标范围）。长度上限 6000 **字符**，超了截断并置 `diff_truncated`（截断时给的是前缀，
+/// 不是空串——**不**用文案暗示截断）。`revision` 与 `GET /workspace/changelog` 同一口径。
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WorkspaceChangelogDiffResponse {
+    pub revision: u64,
+    pub path: String,
+    /// 与列表里那条 `status` 同值（`deleted` 的路径磁盘上已不存在）。
+    pub status: WorkspaceChangelistFileStatus,
+    /// 与列表里那条 `hunk_count` 同值（`@@` 段数）。
+    pub hunk_count: u32,
+    pub diff: String,
+    /// `diff` 是否被单文件上限（`UNIFIED_DIFF_MAX_CHARS` = 6000 字符）截断。
+    pub diff_truncated: bool,
+}
+
 /// 变更集里的一个路径（`GET /workspace/changelog` 的 `files` 每项）。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema)]
 pub struct WorkspaceChangelistFile {

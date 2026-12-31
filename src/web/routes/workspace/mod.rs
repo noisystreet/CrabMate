@@ -11,12 +11,12 @@ use axum::{
 use crate::AppState;
 use crate::web::chat_handlers::workspace_changelog_handler;
 use crate::web::workspace::{
-    workspace_changelist_restore_handler, workspace_clone_stream_handler,
-    workspace_dir_archive_handler, workspace_dir_create_handler, workspace_dir_delete_handler,
-    workspace_file_delete_handler, workspace_file_download_handler, workspace_file_move_handler,
-    workspace_file_raw_handler, workspace_file_raw_put_handler, workspace_file_read_handler,
-    workspace_file_write_handler, workspace_git_commit_handler, workspace_git_handler,
-    workspace_git_stage_handler, workspace_handler, workspace_pick_handler,
+    workspace_changelist_restore_handler, workspace_changelog_diff_handler,
+    workspace_clone_stream_handler, workspace_dir_archive_handler, workspace_dir_create_handler,
+    workspace_dir_delete_handler, workspace_file_delete_handler, workspace_file_download_handler,
+    workspace_file_move_handler, workspace_file_raw_handler, workspace_file_raw_put_handler,
+    workspace_file_read_handler, workspace_file_write_handler, workspace_git_commit_handler,
+    workspace_git_handler, workspace_git_stage_handler, workspace_handler, workspace_pick_handler,
     workspace_profile_handler, workspace_projects_list_handler, workspace_projects_post_handler,
     workspace_search_handler, workspace_set_handler,
 };
@@ -66,6 +66,10 @@ pub(crate) fn router() -> Router<Arc<AppState>> {
         .route("/workspace/git/commit", post(workspace_git_commit_handler))
         .route("/workspace/profile", get(workspace_profile_handler))
         .route("/workspace/changelog", get(workspace_changelog_handler))
+        .route(
+            "/workspace/changelog/diff",
+            get(workspace_changelog_diff_handler),
+        )
         .route(
             "/workspace/changelog/restore",
             post(workspace_changelist_restore_handler),

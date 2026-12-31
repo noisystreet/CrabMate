@@ -78,19 +78,25 @@ fn empty_with_error(error: String) -> WorkspaceChangelogResponse {
 
 /// `ChangelistEntryState` → 契约 `WorkspaceChangelistFileStatus`（两边各 match 一遍会漂，
 /// 所以只在这里换一次；取值一致性由 `entry_state_strings_match_contract` 的等价测试钉住）。
-pub(crate) fn entry_to_contract(
-    e: crate::workspace::changelist::ChangelistEntry,
-) -> WorkspaceChangelistFile {
+pub(crate) fn state_to_contract(
+    state: crate::workspace::changelist::ChangelistEntryState,
+) -> WorkspaceChangelistFileStatus {
     use crate::workspace::changelist::ChangelistEntryState as S;
-    let status = match e.state {
+    match state {
         S::Added => WorkspaceChangelistFileStatus::Added,
         S::Modified => WorkspaceChangelistFileStatus::Modified,
         S::Deleted => WorkspaceChangelistFileStatus::Deleted,
         S::Unchanged => WorkspaceChangelistFileStatus::Unchanged,
-    };
+    }
+}
+
+/// 列表里的一条 = `state_to_contract` + 路径 + `hunk_count`。
+pub(crate) fn entry_to_contract(
+    e: crate::workspace::changelist::ChangelistEntry,
+) -> WorkspaceChangelistFile {
     WorkspaceChangelistFile {
         path: e.path,
-        status,
+        status: state_to_contract(e.state),
         hunk_count: e.hunk_count,
     }
 }

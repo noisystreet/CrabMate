@@ -2902,6 +2902,50 @@
           }
         ]
       },
+      "WorkspaceChangelogDiffResponse": {
+        "description": "`GET /workspace/changelog/diff` 响应（**200**）：单路径 unified diff。\n\n`diff` 与 `markdown` 里的那块**同源同一个生成器**（`unified_diff_for`：`context_radius(3)` +\n`a/<path>` / `b/<path>` 头），因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的\n下标范围）。长度上限 6000 **字符**，超了截断并置 `diff_truncated`（截断时给的是前缀，\n不是空串——**不**用文案暗示截断）。`revision` 与 `GET /workspace/changelog` 同一口径。",
+        "properties": {
+          "diff": {
+            "type": "string"
+          },
+          "diff_truncated": {
+            "description": "`diff` 是否被单文件上限（`UNIFIED_DIFF_MAX_CHARS` = 6000 字符）截断。",
+            "type": "boolean"
+          },
+          "hunk_count": {
+            "description": "与列表里那条 `hunk_count` 同值（`@@` 段数）。",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceChangelistFileStatus"
+              }
+            ],
+            "description": "与列表里那条 `status` 同值（`deleted` 的路径磁盘上已不存在）。"
+          }
+        },
+        "required": [
+          "revision",
+          "path",
+          "status",
+          "hunk_count",
+          "diff",
+          "diff_truncated"
+        ],
+        "title": "WorkspaceChangelogDiffResponse",
+        "type": "object"
+      },
       "WorkspaceChangelogResponse": {
         "description": "`GET /workspace/changelog` 响应。\n\n`files` 与 `markdown` **同源、同一次加锁读取**（同一份「会话内首次触碰基线」的变更集），\n但**各自被不同的预算裁剪**：`markdown` 受 `session_workspace_changelist_max_chars`（字符数），\n`files` 受 `files_limit`（**条数**）。两者互不影响——`markdown` 被裁到几乎为空时 `files`\n仍是完整的，反之 `files` 被截断时 `markdown` 照旧。",
         "properties": {
@@ -9173,6 +9217,118 @@
           }
         ],
         "summary": "本会话工作区变更集 Markdown + 结构化文件表",
+        "tags": [
+          "workspace"
+        ]
+      }
+    },
+    "/workspace/changelog/diff": {
+      "get": {
+        "description": "按需取**一个**变更集路径的 unified diff（列表 `GET /workspace/changelog` 默认不带 diff——那会把「点开一个文件才需要」的东西摊到每次列表请求上，而 markdown 的默认预算只有 12000 字符）。查询参数 `path`（必填，就是 `files[].path` 那个字符串）与 `conversation_id`（可选）。**`path` 不做 trim / 规范化**：变更集的 key 是写工具给的路径，`\" a.txt\"` 与 `\"a.txt\"` 是两个文件，查不到即 **404** `CHANGELOG_PATH_NOT_FOUND`；空串 → **400** `WORKSPACE_PATH_EMPTY`。这个端点只做一次 map 查表，**不做路径解析**，所以没有越界面。`diff` 与 markdown 里那块**同一个生成器**（`unified_diff_for`：`context_radius(3)` + `a/<path>` / `b/<path>` 头），因此它的 `@@` 段数**恒等于** `hunk_count`（= `hunks` 还原可用的下标范围）；长度上限6000 **字符**，超了截断并置 `diff_truncated`（给的是前缀，不是空串）。`revision` 与`GET /workspace/changelog` 同一口径（可用来判断「这份 diff 是不是我刚拉的列表那一版」）。其它错误：**400** `INVALID_CONVERSATION_ID` / `WORKSPACE_CHANGELIST_DISABLED`。权限与既有工作区读路由同档（Bearer + 路径沙箱），**不**看 `permission_level`。",
+        "operationId": "getWorkspaceChangelogDiff",
+        "parameters": [
+          {
+            "description": "可选会话 id（与 `x-conversation-id` 同一命名空间，仅字母、数字与 `- _ . :`，长度上限 128）；非法时 400 `INVALID_CONVERSATION_ID`",
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "变更集里的路径（= `files[].path`，**原样**查表、不 trim 不规范化）；不在变更集里 → 404 `CHANGELOG_PATH_NOT_FOUND`",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceChangelogDiffResponse"
+                }
+              }
+            },
+            "description": "单路径 diff（revision / path / status / hunk_count / diff / diff_truncated）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "INVALID_CONVERSATION_ID / WORKSPACE_PATH_EMPTY / WORKSPACE_CHANGELIST_DISABLED",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "CHANGELOG_PATH_NOT_FOUND（该路径不在本会话的变更集里）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "summary": "单路径 unified diff（按需，只读）",
         "tags": [
           "workspace"
         ]

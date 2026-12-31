@@ -115,7 +115,10 @@ async fn restore_whole_files(
 }
 
 /// `conversation_id` → 变更集作用域（空 / 纯空白 / 缺省 → `__default__`，与 `GET /workspace/changelog` 同口径）。
-fn changelist_scope(cid: Option<&str>) -> &str {
+///
+/// `pub(crate)`：`GET /workspace/changelog/diff`（`handlers_changelist_diff.rs`）必须与它取
+/// **同一个**作用域，否则「列表里看到的路径在 diff 端点查不到」。
+pub(crate) fn changelist_scope(cid: Option<&str>) -> &str {
     cid.map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("__default__")
@@ -143,8 +146,8 @@ fn ensure_single_restore_mode(body: &WorkspaceChangelogRestoreBody) -> Result<()
     Ok(())
 }
 
-/// 变更集在配置里关掉时没有可还原的对象 → 400（与 `GET /workspace/changelog` 的 `error` 同口径）。
-fn ensure_changelist_enabled(enabled: bool) -> Result<(), RawErr> {
+/// 变更集在配置里关掉时没有可还原 / 可看 diff 的对象 → 400（两个路由同一句话、同一个码）。
+pub(crate) fn ensure_changelist_enabled(enabled: bool) -> Result<(), RawErr> {
     if enabled {
         return Ok(());
     }

@@ -239,6 +239,23 @@ impl WorkspaceChangelist {
         (g.revision, body, entries, total)
     }
 
+    /// **单路径**的 diff 取数（`GET /workspace/changelog/diff`）：`revision` + 该路径的快照。
+    ///
+    /// 只克隆这一条（`restore_items()` 会把全量内容都复制出来，大变更集下没必要），
+    /// 路径不在本作用域的变更集里 → `None`（调用方按 404 处理）。
+    /// 命中判据是**字符串精确相等**（变更集的 key 就是写工具给的路径，不做 trim / 规范化）。
+    #[must_use]
+    pub fn path_diff(&self, path: &str) -> (u64, Option<ChangelistPathDiff>) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let out = g.files.get(path).map(|t| ChangelistPathDiff {
+            baseline: t.baseline.clone(),
+            current: t.current.clone(),
+            state: entry_state(t),
+            hunk_count: entry_hunk_count(t),
+        });
+        (g.revision, out)
+    }
+
     /// 还原所需的一对快照（`baseline` = 首次触碰前、`current` = 最近一次写入后），同样连 `revision`
     /// 一起读出：调用方据此做 `expected_revision` 的过期判定。
     #[must_use]
@@ -309,6 +326,52 @@ pub fn grouped_hunk_count(baseline: &str, current: &str) -> u32 {
         return 0;
     }
     TextDiff::from_lines(baseline, current).grouped_ops(3).len() as u32
+}
+
+/// 单文件 unified diff 的字符上限（**按字符**，不是字节）。
+///
+/// markdown 里的 diff 块与 `GET /workspace/changelog/diff` 的 `diff` **共用**这个额度：
+/// 两边看到的是同一段文本、同一个截断点，不会一边全一边半。
+pub const UNIFIED_DIFF_MAX_CHARS: usize = 6000;
+
+/// 单文件 unified diff：返回（文本, 是否被 [`UNIFIED_DIFF_MAX_CHARS`] 截断）。
+///
+/// **分组必须与 [`grouped_hunk_count`] 同**（`context_radius(3)` ↔ `grouped_ops(3)`）——
+/// 否则「展示出来的 `@@` 段」与「`hunk_count` / hunk 还原的下标」对不上。
+///
+/// 截断时返回的是**前缀**（不是空串、不是 `None`）：调用方靠第二个返回值说清「这段不是全部」，
+/// 而不是把截断藏进文案里。`baseline` / `current` 为 `None` 分别表示「会话内新建」/「会话内删除」。
+#[must_use]
+pub fn unified_diff_for(
+    path: &str,
+    baseline: Option<&str>,
+    current: Option<&str>,
+) -> (String, bool) {
+    let diff = TextDiff::from_lines(baseline.unwrap_or(""), current.unwrap_or(""));
+    let unified = diff
+        .unified_diff()
+        .context_radius(3)
+        .header(&format!("a/{path}"), &format!("b/{path}"))
+        .to_string();
+    let truncated = unified.chars().count() > UNIFIED_DIFF_MAX_CHARS;
+    let text = if truncated {
+        unified.chars().take(UNIFIED_DIFF_MAX_CHARS).collect()
+    } else {
+        unified
+    };
+    (text, truncated)
+}
+
+/// 单路径的 diff 取数结果（`GET /workspace/changelog/diff` 的判据）。
+///
+/// `baseline` / `current` 与 [`ChangelistRestoreItem`] 同义（`None` = 那时不存在）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangelistPathDiff {
+    pub baseline: Option<String>,
+    pub current: Option<String>,
+    pub state: ChangelistEntryState,
+    /// 与 `GET /workspace/changelog` 的 `files[].hunk_count` **同一口径**（`@@` 段数）。
+    pub hunk_count: u32,
 }
 
 /// 把 `current` 里选中的 hunk 换成 `baseline` 的对应片段，返回**混合后的全文**。
@@ -526,12 +589,10 @@ fn format_inner(inner: &ChangelistInner, max_total_chars: usize) -> Option<Strin
 }
 
 /// 生成单个路径的 unified diff 块（含新建/删除标注与超长截断）。
+///
+/// diff 本体来自 [`unified_diff_for`]（与 `GET /workspace/changelog/diff` 同源、同额度）；
+/// 这里只加 markdown 外壳与**人读**的截断提示。
 fn format_changelist_diff_block(p: &str, t: &TrackedFile) -> String {
-    let left = t.baseline.as_deref().unwrap_or("");
-    let right = match &t.current {
-        Some(s) => s.as_str(),
-        None => "",
-    };
     let header_note = if t.baseline.is_none() && t.current.is_some() {
         "（新建）"
     } else if t.baseline.is_some() && t.current.is_none() {
@@ -539,23 +600,11 @@ fn format_changelist_diff_block(p: &str, t: &TrackedFile) -> String {
     } else {
         ""
     };
-    let diff = TextDiff::from_lines(left, right);
-    let unified = diff
-        .unified_diff()
-        .context_radius(3)
-        .header(&format!("a/{p}"), &format!("b/{p}"))
-        .to_string();
-    const MAX_UNIFIED_BLOCK_CHARS: usize = 6000;
-    let unified = if unified.chars().count() > MAX_UNIFIED_BLOCK_CHARS {
-        format!(
-            "{}…\n（该文件 diff 已截断；请以 read_file 为准）",
-            unified
-                .chars()
-                .take(MAX_UNIFIED_BLOCK_CHARS)
-                .collect::<String>()
-        )
+    let (text, truncated) = unified_diff_for(p, t.baseline.as_deref(), t.current.as_deref());
+    let unified = if truncated {
+        format!("{text}…\n（该文件 diff 已截断；请以 read_file 为准）")
     } else {
-        unified
+        text
     };
     if header_note.is_empty() {
         format!("#### `{p}`\n```diff\n{unified}\n```\n")
