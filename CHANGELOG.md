@@ -12,6 +12,25 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **工作区 git 的受控写入口：`POST /workspace/git/stage` 与 `POST /workspace/git/commit`（#1658）。**
+  补上 `GET /workspace/git` 之后「能看不能写」的那一半：暂存（`paths` 或 `all: true`，**二选一**；都给了 /
+  都没给 / `paths` 空数组 → 400 `GIT_STAGE_REQUEST_INVALID`）与提交（`{message}`，经 **stdin** 交给
+  `git commit --file=- --cleanup=whitespace`，message 以 `-` 开头也不当选项）。**不**做空提交、**不**替你
+  `add -A`、**不**代填身份、**不**在 detached HEAD 上提交，`--no-verify` 永不使用。四类拒绝各有自己的码
+  （`GIT_COMMIT_MESSAGE_EMPTY` / `GIT_COMMIT_NOTHING_STAGED` / `GIT_IDENTITY_UNCONFIGURED` /
+  `GIT_HEAD_DETACHED`，另补 `GIT_INDEX_CONFLICTED` 与 `GIT_OPERATION_IN_PROGRESS`）；`git commit` 非零退出时按
+  「HEAD 动没动」分成「确定未提交」（`GIT_COMMIT_FAILED`）与「可能已提交」（`GIT_COMMIT_UNKNOWN`），
+  钩子输出截断片段（≤800 字符）放在 `ApiError.details[]` 里 `code = GIT_OUTPUT` 那条；超时（300 秒）单独一类
+  `GIT_COMMIT_TIMEOUT`（**结果未知**，重读 `GET /workspace/git` 自证——服务端不会把超时写成「已提交」）。
+  响应分别是 `{staged, status}` 与 `{oid, short_oid, status}`：`status` 是**写后重新探测**的投影（与
+  `GET /workspace/git` 同形状且**恒带** `files`，并回写投影缓存，客户端紧接着的 GET 不会拿到 TTL 内的旧值）。
+  判据取自 `GET` 的**同一份**投影（`git_projection::Projection` 字段放开到 `pub(crate)`），不另跑一套命令；
+  含 U+FFFD 的路径一律 400 `GIT_PATH_UNSUPPORTED`（#1498 的非 UTF-8 lossy 遗留：不回写，请到终端暂存）。
+  权限与既有工作区写路由同档（Bearer + 路径沙箱），**不**看 `permission_level`；**不**暴露成工具
+  （写侧 git 工具此前已按薄封装收敛降级为 `run_command`）。新文件：`src/web/workspace/git_write.rs`
+  （+ `git_write_tests.rs`）、`handlers_git_write.rs`（+ HTTP 冒烟）；设计见
+  `docs/design/workspace_git_write_routes.md`。
+
 - **会话标题：`PATCH /conversation/{conversation_id}` + `GET /conversation/messages` 回带 `title`（#1657）。**
   标题权威从 Client 侧栏挪到 serve 的会话记录（新增 `title` 列，`TEXT NOT NULL DEFAULT ''`，空串 = 从未写过显式标题）：
   Client 侧栏行的 `title` 自此是**缓存**（绑定了 `server_conversation_id` 的行以服务端为准，未绑定或 404 才回落本地）。

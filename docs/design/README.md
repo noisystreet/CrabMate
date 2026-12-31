@@ -92,6 +92,7 @@
 | [web_theme_presets.md](web_theme_presets.md) | Web 前端：多套预设主题（扩展 `data-theme`） |
 | [web_tui_stream_to_opencode_style.md](web_tui_stream_to_opencode_style.md) | Web 聊天：OpenCode / OpenClaw 式流式跟底演进 |
 | [workspace_git_status_projection.md](workspace_git_status_projection.md) | #1457 / #1498：`/workspace/git` 只读 git 状态投影（四态 + 脏摘要 + `?files=true` 文件清单；**已实施**，增补见该文 §12） |
+| [workspace_git_write_routes.md](workspace_git_write_routes.md) | #1658：`POST /workspace/git/stage` 与 `POST /workspace/git/commit` 受控写入口（错误码分档、钩子与超时的三态、与 `GET` 共用投影；**已实施**） |
 
 ## 8. 工程 / 基础设施（8）
 
