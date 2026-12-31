@@ -13,12 +13,14 @@ use crate::llm::{
     complete_chat_retrying, vendor_temperature_for_config,
 };
 use crate::types::{
-    ChatRequest, Message, Tool, is_chat_timeline_marker,
-    is_message_excluded_from_llm_context_except_memory, message_content_as_str,
-    message_content_into_text_lossy,
+    ChatRequest, Message, Tool, is_chat_timeline_marker, message_content_into_text_lossy,
 };
 use log::{info, warn};
 use reqwest::Client;
+
+mod transcript;
+
+use transcript::build_transcript_middle;
 
 /// 用已解析的 user 模板填充占位符。
 ///
@@ -73,53 +75,6 @@ pub(crate) fn build_context_summary_side_messages(
         transcript,
     );
     vec![Message::system_only(system), Message::user_only(user)]
-}
-
-fn format_message_for_transcript(m: &Message) -> String {
-    let role = m.role.as_str();
-    let body = if m.role == "assistant"
-        && m.reasoning_content
-            .as_deref()
-            .is_some_and(|r| !r.trim().is_empty())
-    {
-        let r = m.reasoning_content.as_deref().unwrap_or("").trim();
-        match message_content_as_str(&m.content)
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-        {
-            Some(c) => format!("[reasoning]\n{r}\n\n[answer]\n{c}"),
-            None => format!("[reasoning]\n{r}"),
-        }
-    } else if let Some(c) = crate::types::message_content_as_str(&m.content) {
-        c.to_string()
-    } else if let Some(ref tcs) = m.tool_calls {
-        let args: Vec<String> = tcs
-            .iter()
-            .map(|tc| format!("{}({})", tc.function.name, tc.function.arguments))
-            .collect();
-        format!("[tool_calls] {}", args.join(", "))
-    } else {
-        String::new()
-    };
-    format!("{role}: {body}\n")
-}
-
-fn build_transcript_middle(messages: &[Message], tail: usize, cap: usize) -> Option<String> {
-    if messages.len() <= 1 + tail + 1 {
-        return None;
-    }
-    let end = messages.len() - tail;
-    let mut s: String = messages[1..end]
-        .iter()
-        .filter(|m| !is_message_excluded_from_llm_context_except_memory(m))
-        .map(format_message_for_transcript)
-        .collect();
-    if s.chars().count() > cap {
-        let take = cap.saturating_sub(80);
-        s = s.chars().take(take).collect::<String>();
-        s.push_str("\n[... 摘要输入过长，此处已截断 ...]");
-    }
-    Some(s)
 }
 
 fn complete_turn_group_tail_len(messages: &[Message], requested_tail: usize) -> Option<usize> {
