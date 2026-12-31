@@ -142,17 +142,10 @@ pub(crate) fn output_snippet(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     if joined.is_empty() {
         return None;
     }
-    Some(truncate_chars(&joined, OUTPUT_SNIPPET_MAX_CHARS))
-}
-
-/// 按**字符**截断（不按字节：切在 UTF-8 中间会得到乱码）。
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max).collect();
-    out.push('…');
-    out
+    Some(crate::text_util::truncate_chars_with_ellipsis(
+        &joined,
+        OUTPUT_SNIPPET_MAX_CHARS,
+    ))
 }
 
 /// 跑一条 git 写命令：`stdin_text` 有值时经 stdin 喂进去（`--file=-` 用）。

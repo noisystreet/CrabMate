@@ -241,6 +241,17 @@ fn git_may_fail(dir: &Path, args: &[&str]) {
     );
 }
 
+/// 当前分支名（`git init` 的默认分支名随宿主配置变，测试里别写死 `main`）。
+fn current_branch(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .expect("spawn git");
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 /// `git log -1 --format=%s`（提交标题）。
 fn subject(dir: &Path) -> String {
     let out = std::process::Command::new("git")
@@ -301,12 +312,14 @@ fn precheck_rejects_conflicted_index() {
     std::fs::write(ws.path().join("c.txt"), "base\n").expect("write base");
     git(ws.path(), &["add", "c.txt"]);
     git(ws.path(), &["commit", "-q", "-m", "base"]);
+    // `git init` 的默认分支名随宿主配置变（main / master / 自定义），别写死。
+    let base = current_branch(ws.path());
 
     git(ws.path(), &["checkout", "-q", "-b", "side"]);
     std::fs::write(ws.path().join("c.txt"), "side\n").expect("write side");
     git(ws.path(), &["commit", "-q", "-am", "side"]);
 
-    git(ws.path(), &["checkout", "-q", "main"]);
+    git(ws.path(), &["checkout", "-q", base.as_str()]);
     std::fs::write(ws.path().join("c.txt"), "main\n").expect("write main");
     git(ws.path(), &["commit", "-q", "-am", "main"]);
     git_may_fail(ws.path(), &["merge", "side"]);
