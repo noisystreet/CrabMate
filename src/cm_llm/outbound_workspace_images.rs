@@ -5,14 +5,16 @@
 //! （`tool` 角色 `content` 只收文本，就地塞会被严格网关拒收）。
 //!
 //! 同一次请求里同一路径只内联一次（`seen`）：历史每轮都重发，不设这道闸就会把同一张图
-//! 反复 base64 进上下文。跨回合的「只保留最近 N 张」仍未实现（见 #1683 Q5）。
+//! 反复 base64 进上下文。跨回合的「只保留最近 N 张」在 [`super::outbound_images`] 的
+//! `MAX_INLINE_IMAGES_PER_REQUEST` / `history_image_cutoff` 里（`#1683` Q5）：更旧的图改由
+//! `drop_images` 走占位文本，这里只负责「给不给图」。
 
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::Path;
 
 use crate::cm_llm::outbound_images::{
-    FLATTEN_PLACEHOLDER, InlineFail, bytes_to_data_url, omit_note,
+    FLATTEN_PLACEHOLDER, InlineFail, bytes_to_data_url, history_omit_note, omit_note,
 };
 use crate::cm_tools::tools::resolve_for_read_open;
 use crate::cm_types::{Message, MessageContent};
@@ -26,6 +28,7 @@ pub(super) fn attach_workspace_image_refs(
     workspace_root: Option<&Path>,
     budget: &mut u64,
     seen: &mut HashSet<String>,
+    drop_images: bool,
 ) {
     if msg.role != "user" {
         return;
@@ -39,6 +42,13 @@ pub(super) fn attach_workspace_image_refs(
         if !message_has_image_url_parts(msg) {
             append_text_note(msg, FLATTEN_PLACEHOLDER);
         }
+        return;
+    }
+    if drop_images {
+        // 历史图片降级（`#1683` Q5）：不读盘、不占预算、**不进 `seen`**（后文还有同一路径的新引用时
+        // 仍要能内联），只留带路径的占位文本。
+        let notes = rels.iter().map(|rel| history_omit_part(rel)).collect();
+        append_content_parts(msg, notes);
         return;
     }
     let Some(root) = workspace_root else {
@@ -57,19 +67,27 @@ pub(super) fn attach_workspace_image_refs(
 ///
 /// 返回空 Vec 表示「没有可附的图」，调用方**不**应插入任何消息：
 /// 非视觉网关（占位文案是给用户发言写的，套在工具输出上会说假话，且原文本里的 `@路径` 仍在，
-/// 模型可自行 `read_file`）、未设工作区、或全部读盘失败（原 tool 文本里本就有路径）。
+/// 模型可自行 `read_file`）、未设工作区、历史图降级（`drop_images`，占位文本就地附在本条 tool
+/// 消息里 —— 那条合成 `user` 消息的提示语说的是「附图」，这里并没有图）、或全部读盘失败。
 pub(super) fn tool_output_image_parts(
-    msg: &Message,
+    msg: &mut Message,
     allow_vision: bool,
     workspace_root: Option<&Path>,
     budget: &mut u64,
     seen: &mut HashSet<String>,
+    drop_images: bool,
 ) -> Vec<serde_json::Value> {
     if msg.role != "tool" || !allow_vision {
         return Vec::new();
     }
     let rels = workspace_image_rels_in_message(msg);
     if rels.is_empty() {
+        return Vec::new();
+    }
+    if drop_images {
+        // 历史图片降级（`#1683` Q5）：同 user 路径 —— 不读盘 / 不占预算 / 不进 `seen`。
+        let notes = rels.iter().map(|rel| history_omit_part(rel)).collect();
+        append_content_parts(msg, notes);
         return Vec::new();
     }
     let Some(root) = workspace_root else {
@@ -80,6 +98,38 @@ pub(super) fn tool_output_image_parts(
         return Vec::new();
     }
     parts
+}
+
+/// 「只保留最近 N 张」时降级的那张图的占位 part（文本，带 `@路径` 便于回查）。
+fn history_omit_part(rel: &str) -> serde_json::Value {
+    serde_json::json!({"type": "text", "text": history_omit_note(&format!("@{rel}"))})
+}
+
+/// 一条消息里会变成 `image_url` 的**图片键**：文本里的 `@` / `file://` 栅格图引用 + 已有的
+/// `image_url` part（取其 `url`）。
+///
+/// 文本引用只对 **`user` / `tool`** 角色算 —— 别的角色（`assistant` 等）的 `@路径` 根本不会被内联
+/// （`attach_workspace_image_refs` / `tool_output_image_parts` 都按角色早退），把它们算进 N 会误伤真的图。
+///
+/// 键用于「只保留最近 N 张」的**跨消息去重**计数（`#1683` Q5）：`seen` 只让同一路径内联一次，
+/// 所以「N 张」说的是**不同**的图 —— 同一张图在多条消息里反复提到只算一张。
+pub(super) fn image_keys_in_message(msg: &Message) -> Vec<String> {
+    let mut keys = Vec::new();
+    if msg.role == "user" || msg.role == "tool" {
+        keys.extend(workspace_image_rels_in_message(msg));
+    }
+    if let Some(MessageContent::Parts(parts)) = msg.content.as_ref() {
+        for p in parts.iter().filter(|p| is_image_url_part(p)) {
+            if let Some(url) = p
+                .get("image_url")
+                .and_then(|v| v.get("url"))
+                .and_then(|v| v.as_str())
+            {
+                keys.push(url.trim().to_string());
+            }
+        }
+    }
+    keys
 }
 
 /// 工作区相对路径 → 出站 part（读盘成功给 `image_url`，失败给 `omit_note` 文本）。
