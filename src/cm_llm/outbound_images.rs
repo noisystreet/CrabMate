@@ -309,6 +309,7 @@ fn is_webp_magic(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
 
     const PNG_1X1: &[u8] = &[
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
@@ -726,5 +727,38 @@ mod tests {
             panic!("expected text");
         };
         assert_eq!(t, "图在 @shot.png");
+    }
+
+    /// `#1683` Phase 0 收尾（端到端）：MCP 图像块落盘 → `@路径` 进 tool 文本 → 出站插一条合成
+    /// `user` 图片消息。两段的分界钉在这里 —— `persist_mcp_image` 产出的相对路径必须被出站那条
+    /// `@路径` 扫描认出来（`is_workspace_chat_image_rel` + 读盘策略），否则图照样到不了模型。
+    #[test]
+    fn mcp_image_landed_in_workspace_reaches_vision_channel() {
+        let ws = tempfile::tempdir().expect("tmp");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(PNG_1X1);
+        let rel = crate::mcp::mcp_images::persist_mcp_image(ws.path(), "image/png", &b64)
+            .expect("persist mcp image");
+        let mut msgs = vec![crate::cm_types::Message::tool_result(
+            "call_1",
+            format!("MCP 截图：@{rel}"),
+        )];
+        rewrite_messages_for_vendor(
+            &mut msgs,
+            "deepseek-v4-flash-vision-exp",
+            "https://api.deepseek.com/v1",
+            None,
+            Some(ws.path()),
+        );
+        assert_eq!(msgs.len(), 2, "MCP 图应经 `@路径` 走到合成 user 图片消息");
+        let MessageContent::Parts(parts) = msgs[1].content.as_ref().expect("parts") else {
+            panic!("expected parts");
+        };
+        assert_eq!(image_url_count(parts), 1);
+        assert!(parts.iter().any(|p| {
+            p.get("image_url")
+                .and_then(|i| i.get("url"))
+                .and_then(|u| u.as_str())
+                .is_some_and(|u| u.starts_with("data:image/png;base64,"))
+        }));
     }
 }

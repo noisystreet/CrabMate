@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -75,6 +76,7 @@ pub async fn call_mcp_tool(
     _arguments_json: &str,
     _timeout: Duration,
     _max_out_chars: usize,
+    _workspace_root: Option<&Path>,
 ) -> String {
     "错误：本构建未启用 `mcp` Cargo feature".to_string()
 }

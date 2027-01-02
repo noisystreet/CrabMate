@@ -9,6 +9,7 @@ pub mod server;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -240,9 +241,10 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
 fn format_call_tool_result(
     r: rmcp::model::CallToolResult,
     max_chars: usize,
+    workspace_root: Option<&Path>,
 ) -> Result<String, String> {
     if r.is_error == Some(true) {
-        let body = content_to_text(&r.content);
+        let body = content_to_text(&r.content, workspace_root);
         return Err(if body.is_empty() {
             "MCP 工具返回 is_error".to_string()
         } else {
@@ -250,7 +252,7 @@ fn format_call_tool_result(
         });
     }
     let mut parts = Vec::new();
-    let text = content_to_text(&r.content);
+    let text = content_to_text(&r.content, workspace_root);
     if !text.is_empty() {
         parts.push(text);
     }
@@ -268,7 +270,20 @@ fn format_call_tool_result(
     }
 }
 
-fn content_to_text(contents: &[ContentBlock]) -> String {
+/// `ContentBlock::Image` → 落盘工作区并给出 **`@相对路径`**：出站由
+/// `cm_llm::outbound_workspace_images` 那条「`@路径` → 合成 `user` 图片消息」的通道打成
+/// `image_url`（`#1683`）。没有工作区 / 落盘失败 ⇒ 占位文本（原因写清，不吞错）。
+fn image_block_note(workspace_root: Option<&Path>, mime_type: &str, data: &str) -> String {
+    let Some(root) = workspace_root else {
+        return "[图像内容已省略：未设置工作区]".to_string();
+    };
+    match super::mcp_images::persist_mcp_image(root, mime_type, data) {
+        Ok(rel) => format!("@{rel}"),
+        Err(why) => format!("[图像内容已省略：{why}]"),
+    }
+}
+
+fn content_to_text(contents: &[ContentBlock], workspace_root: Option<&Path>) -> String {
     let mut buf = String::new();
     for c in contents {
         let piece = match c {
@@ -277,7 +292,8 @@ fn content_to_text(contents: &[ContentBlock]) -> String {
                 ResourceContents::TextResourceContents { text, .. } => text.clone(),
                 _ => "[嵌入资源（非文本）已省略]".to_string(),
             },
-            ContentBlock::Image(_) | ContentBlock::Audio(_) => "[图像/音频内容已省略]".to_string(),
+            ContentBlock::Image(img) => image_block_note(workspace_root, &img.mime_type, &img.data),
+            ContentBlock::Audio(_) => "[音频内容已省略]".to_string(),
             ContentBlock::ResourceLink(_) => "[资源链接已省略]".to_string(),
             _ => "[未知内容块已省略]".to_string(),
         };
@@ -290,12 +306,16 @@ fn content_to_text(contents: &[ContentBlock]) -> String {
 }
 
 /// 执行 MCP `tools/call`（须在 async 上下文中持有 `session` 锁）。
+///
+/// `workspace_root` 给 `ContentBlock::Image` 的落盘用（`#1683`：落 `agent_space/mcp_images/` 后
+/// 把 `@相对路径` 写进结果文本，出站再由视觉通道打成 `image_url`）；`None` ⇒ 图像块压成占位文本。
 pub async fn call_mcp_tool(
     session: &McpClientSession,
     remote_name: &str,
     arguments_json: &str,
     timeout: Duration,
     max_out_chars: usize,
+    workspace_root: Option<&Path>,
 ) -> String {
     let args_map: serde_json::Map<String, Value> = match serde_json::from_str(arguments_json) {
         Ok(Value::Object(m)) => m,
@@ -335,7 +355,7 @@ pub async fn call_mcp_tool(
 
     match resp {
         rmcp::model::ServerResult::CallToolResult(r) => {
-            match format_call_tool_result(r, max_out_chars) {
+            match format_call_tool_result(r, max_out_chars, workspace_root) {
                 Ok(s) => s,
                 Err(s) => format!("错误：{s}"),
             }
@@ -707,6 +727,7 @@ pub async fn probe_mcp_server(server: &ResolvedMcpServer) -> McpServerRuntimeSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
 
     #[test]
     fn parse_openai_tool_name_roundtrip() {
@@ -749,5 +770,59 @@ mod tests {
         let mut b = a.clone();
         b.args = vec!["y".into()];
         assert_ne!(server_fingerprint(&a), server_fingerprint(&b));
+    }
+
+    fn image_block(bytes: &[u8], mime: &str) -> ContentBlock {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        ContentBlock::Image(rmcp::model::ImageContent::new(b64, mime))
+    }
+
+    /// `#1683`：MCP 的 `ContentBlock::Image` 落盘工作区并把 `@相对路径` 写进结果文本
+    /// （出站由 `#1684` 那条合成 `user` 图片消息打成 `image_url`）。
+    #[test]
+    fn image_content_block_lands_in_workspace_and_yields_at_path() {
+        let ws = tempfile::tempdir().expect("tmp");
+        let blocks = vec![
+            ContentBlock::Text(rmcp::model::TextContent::new("截图如下")),
+            image_block(b"fake-png-bytes", "image/png"),
+        ];
+        let text = content_to_text(&blocks, Some(ws.path()));
+        assert!(text.contains("截图如下"), "{text}");
+        let rel = text
+            .lines()
+            .find_map(|l| l.strip_prefix('@'))
+            .unwrap_or_else(|| panic!("图像块应给出 `@路径` 行：{text}"));
+        assert!(rel.starts_with("agent_space/mcp_images/"), "{rel}");
+        assert!(ws.path().join(rel).is_file(), "落盘文件须真的存在：{rel}");
+        assert!(!text.contains("已省略"), "落盘成功不该再有占位文案：{text}");
+    }
+
+    /// 没有工作区（Web 未选目录 / CLI 未设 `--workspace`）⇒ 占位文本说明原因，不报错。
+    #[test]
+    fn image_content_block_without_workspace_falls_back_to_placeholder() {
+        let blocks = vec![image_block(b"fake-png-bytes", "image/png")];
+        let text = content_to_text(&blocks, None);
+        assert!(text.contains("未设置工作区"), "{text}");
+        assert!(!text.contains('@'), "没有工作区就不该给路径：{text}");
+    }
+
+    /// 落盘失败（这里是不支持的图片类型）⇒ 占位文本带原因，不让整个 MCP 结果变成错误。
+    #[test]
+    fn image_content_block_persist_failure_keeps_reason_in_placeholder() {
+        let ws = tempfile::tempdir().expect("tmp");
+        let blocks = vec![image_block(b"<svg/>", "image/svg+xml")];
+        let text = content_to_text(&blocks, Some(ws.path()));
+        assert!(text.contains("已省略"), "{text}");
+        assert!(text.contains("不支持的图片类型"), "{text}");
+    }
+
+    /// 音频块仍是占位文本（不落盘、不进视觉通路）。
+    #[test]
+    fn audio_content_block_keeps_its_own_placeholder() {
+        let blocks = vec![ContentBlock::Audio(rmcp::model::AudioContent::new(
+            "AAAA",
+            "audio/wav",
+        ))];
+        assert_eq!(content_to_text(&blocks, None), "[音频内容已省略]");
     }
 }
