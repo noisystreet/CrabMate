@@ -272,8 +272,8 @@ flowchart TB
 |------|------|------|
 | `GET` | `/user-data/prefs` | 读 `prefs.json` |
 | `PUT` | `/user-data/prefs` | 写回；可选 `If-Match` / revision |
-| `GET` | `/user-data/llm-overrides` | 读 `llm_overrides.json` |
-| `PUT` | `/user-data/llm-overrides` | 写回非机密 LLM 字段（剥离 `saved_models[*].api_key`） |
+| `GET` | `/user-data/llm-overrides` | 读 `llm_overrides.json`（响应头 `ETag`） |
+| `PUT` | `/user-data/llm-overrides` | 写回非机密 LLM 字段（剥离 `saved_models[*].api_key`；可选 `If-Match` / revision） |
 | `GET` | `/user-data/secrets/status` | `{ "web_api_bearer": … }`（模型槽已退役，见 `client_shell_split.md`） |
 | `PUT` | `/user-data/secrets/web-api-bearer` | 写 Web API 共享密钥到系统钥匙串 |
 | `GET` | `/user-data/workspaces/current/sessions` | 按当前 `workspace_override` 解析桶 |
@@ -281,11 +281,13 @@ flowchart TB
 | `GET` | `/user-data/workspaces` | 列出 `manifest.json` |
 **工作区未设置**：`current` 映射到 `global/web_sessions.json`。
 
-### 7.1 乐观锁（`#1621`）
+### 7.1 乐观锁（`#1621` / `#1689`）
 
-`prefs.json` 与每个工作区桶的 `web_sessions.json` 都带 **`revision: u64`**（旧文件读成 0，每次成功写 +1）。
+`prefs.json`、`llm_overrides.json`（`#1689`）与每个工作区桶的 `web_sessions.json` 都带 **`revision: u64`**
+（旧文件读成 0，每次成功写 +1）。
 
-- `GET` 回 **`ETag: "<revision>"`**，与 body 的 `revision` 同值（`/user-data/prefs` 与 `.../current/sessions` 一致）；
+- `GET` 回 **`ETag: "<revision>"`**，与 body 的 `revision` 同值（`/user-data/prefs`、`/user-data/llm-overrides`
+  与 `.../current/sessions` 一致）；
 - `PUT` 可带 **`If-Match: "<revision>"`**：与盘上不符 ⇒ **409 `USER_DATA_CONFLICT`** 且**不写盘**（先到者的改动不丢）；
   缺省 / `*` ⇒ 无条件写（旧 Client 行为不变）；弱 ETag / 列表 / 乱码 ⇒ **400 `INVALID_IF_MATCH`**；
 - 写路径在**跨进程排他锁**（`flock`，锁文件 `<文件>.lock`）里做 read-compare-write —— 否则两个并发 PUT
@@ -295,6 +297,10 @@ flowchart TB
   走后者，跨进程写后立刻看到新 `revision`（否则「冲突 → 重读 → 重试」会拿着旧值死循环）；
 - 浏览器侧要 `Access-Control-Expose-Headers: etag` + 预检放行 `If-Match`（见 `cm_web_host::cors`）；
 - **客户端义务**（Client 仓另开 issue）：读回 `ETag` / `revision` → 写时带 `If-Match` → 409 时重读并合并重试。
+- `llm_overrides.json` 的读路径还会**清洗写回**旧的 `saved_models[*].api_key`：同样进锁，**内容变了才** +1
+  `revision`（它也是一次写盘；不进锁 / 不抬版本就等于给「持旧视图的写者」开后门，`#1689`）；
+- **不做部分更新**：`PUT` 仍是整份替换（`#1689` 里「缺席字段 = 不动」那条非阻塞问题，本契约不采纳）；
+  挡住旧视图写者靠的是 `If-Match`，所以 Client 必须先 `GET` 拿 `ETag` 再写。
 
 ---
 

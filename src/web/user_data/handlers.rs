@@ -18,7 +18,7 @@ use crate::user_data::{
 use crate::user_data::{
     append_mcp_json_import, ensure_user_data_tree, list_workspaces, load_llm_overrides,
     load_mcp_servers, load_prefs_fresh, load_web_sessions, mcp_servers_file_public,
-    merge_mcp_commands_from_stored, normalize_mcp_servers_file, save_llm_overrides,
+    merge_mcp_commands_from_stored, normalize_mcp_servers_file, save_llm_overrides_if_revision,
     save_mcp_servers, save_prefs_if_revision, save_web_sessions_if_revision, secrets_status,
     validate_mcp_secret_server_id, validate_sessions_value, write_secret_mcp_bearer,
     write_secret_web_api_bearer,
@@ -156,16 +156,34 @@ pub(crate) async fn put_prefs_handler(
     }
 }
 
-pub(crate) async fn get_llm_overrides_handler() -> Json<LlmOverridesFile> {
+pub(crate) async fn get_llm_overrides_handler() -> Response {
     let _ = ensure_user_data_tree();
-    Json(load_llm_overrides())
+    // 与 prefs 同口径：`ETag: "<revision>"` 与 body 的 `revision` 同值（乐观锁，`#1689`）。
+    let file = load_llm_overrides();
+    let rev = file.revision;
+    json_with_etag(file, rev)
 }
 
+/// 写 LLM 覆盖（`#1689`）：与 prefs / sessions 同一套条件写——带
+/// `If-Match: "<revision>"` 就是条件写（不符 → **409 `USER_DATA_CONFLICT`**，且**不写盘**）；
+/// 不带（旧 Client）则是无条件写，行为与之前一致。
 pub(crate) async fn put_llm_overrides_handler(
+    headers: HeaderMap,
     Json(file): Json<LlmOverridesFile>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    save_llm_overrides(&file).map_err(|e| user_data_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Response {
+    let expected = match parse_if_match_revision(&headers) {
+        Ok(v) => v,
+        Err(msg) => return invalid_if_match_response(msg),
+    };
+    match save_llm_overrides_if_revision(&file, expected) {
+        Ok(revision) => no_content_with_etag(revision),
+        Err(UserDataWriteError::Conflict { expected, actual }) => {
+            user_data_conflict_response(expected, actual)
+        }
+        Err(UserDataWriteError::Other(msg)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response()
+        }
+    }
 }
 
 pub(crate) async fn get_secrets_status_handler() -> Json<SecretsStatusResponse> {
@@ -519,6 +537,97 @@ mod tests {
             // `*` 与缺省等价：无版本约束，照常写。
             let resp = put_prefs_handler(if_match("*"), Json(UserPrefs::default())).await;
             assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        });
+    }
+
+    /// `#1689`：`PUT /user-data/llm-overrides` 与 prefs 同一套条件写 —— 持旧 / 不全视图的写者
+    /// （body 里 `saved_models: []`）拿过期 `If-Match` 必须 409 且**不写盘**，先到者的
+    /// `saved_models` 不丢；`GET` 的 `ETag` 与 body 的 `revision` 同值。
+    #[test]
+    fn llm_overrides_stale_if_match_is_409_and_saved_models_survive() {
+        let _g = lock_prefs();
+        let _root = user_data_root();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current-thread runtime");
+        rt.block_on(async {
+            let base = etag_revision(
+                &put_llm_overrides_handler(HeaderMap::new(), Json(LlmOverridesFile::default()))
+                    .await,
+            )
+            .expect("PUT 成功应带 ETag");
+
+            // 端 A（完整视图）：连 `saved_models` 一起写，带 If-Match。
+            let rich: LlmOverridesFile = serde_json::from_value(serde_json::json!({
+                "client_llm": { "api_base": "https://api.deepseek.com", "model": "deepseek-flash" },
+                "saved_models": [{ "api_base": "https://api.deepseek.com", "model": "gpt-6-luna" }]
+            }))
+            .expect("llm overrides body");
+            let resp =
+                put_llm_overrides_handler(if_match(&format!("\"{base}\"")), Json(rich)).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            let rev = etag_revision(&resp).expect("写后应回 ETag");
+            assert_eq!(rev, base + 1);
+
+            // 端 B（旧视图：`saved_models` 为空）仍拿着 base ⇒ 409，且盘上内容不动。
+            let resp = put_llm_overrides_handler(
+                if_match(&format!("\"{base}\"")),
+                Json(LlmOverridesFile::default()),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::CONFLICT);
+            let body = body_text(resp).await;
+            assert!(
+                body.contains("USER_DATA_CONFLICT"),
+                "冲突码须可机读（Client 据此重读后重试）：{body}"
+            );
+
+            let resp = get_llm_overrides_handler().await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(
+                etag_revision(&resp),
+                Some(rev),
+                "GET 的 ETag 应与 PUT 回的那个一致（`#1689`）"
+            );
+            let loaded: LlmOverridesFile =
+                serde_json::from_str(&body_text(resp).await).expect("llm overrides");
+            assert_eq!(loaded.revision, rev, "body 里的 revision 与 ETag 同值");
+            assert_eq!(
+                loaded.saved_models.len(),
+                1,
+                "过期 If-Match 的写入不得抹掉 saved_models"
+            );
+
+            // 旧 Client（不带 If-Match）⇒ 仍 204，修订号继续 +1。
+            let resp =
+                put_llm_overrides_handler(HeaderMap::new(), Json(LlmOverridesFile::default()))
+                    .await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+            assert_eq!(etag_revision(&resp), Some(rev + 1));
+        });
+    }
+
+    /// `#1689`：llm-overrides 复用 prefs 的 `If-Match` 解析 —— 弱 ETag / 垃圾串 ⇒ 400
+    /// `INVALID_IF_MATCH`；`*` 与缺省等价（无条件写）。
+    #[test]
+    fn llm_overrides_bad_if_match_is_400() {
+        let _g = lock_prefs();
+        let _root = user_data_root();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("current-thread runtime");
+        rt.block_on(async {
+            for raw in ["W/\"1\"", "abc"] {
+                let resp =
+                    put_llm_overrides_handler(if_match(raw), Json(LlmOverridesFile::default()))
+                        .await;
+                assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "If-Match={raw}");
+                let body = body_text(resp).await;
+                assert!(body.contains("INVALID_IF_MATCH"), "{raw}: {body}");
+            }
+            let resp =
+                put_llm_overrides_handler(if_match("*"), Json(LlmOverridesFile::default())).await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT, "`*` = 无条件写");
         });
     }
 }

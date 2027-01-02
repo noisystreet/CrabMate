@@ -189,30 +189,76 @@ fn lock_user_data_file(path: &Path) -> Result<nix::fcntl::Flock<std::fs::File>, 
         .map_err(|(_f, err)| format!("对 {} 加锁失败: {err}", path.display()))
 }
 
+/// 读取 `llm_overrides.json`（非机密 LLM 覆盖；**没有**进程内缓存，每次读盘）。
+///
+/// 命中遗留的 `saved_models[*].api_key` 时会在**跨进程锁**里清洗并写回（内容变了就连
+/// `revision` 一起 +1），返回的是那次锁内重读的**最新**内容 —— 调用方（尤其 `GET` 的 `ETag`）
+/// 不能用最初读到的旧快照（`#1689`）。写回失败只记 warn，读本身不受影响。
 pub fn load_llm_overrides() -> LlmOverridesFile {
     let path = llm_path(&root());
     let mut file: LlmOverridesFile = read_json_file_or_default(&path);
     let before = file.saved_models.clone();
     let _ = super::saved_model_secrets::prepare_saved_model_secrets(&mut file.saved_models);
-    if before != file.saved_models
-        && let Err(error) = write_json_atomic(&path, &file)
-    {
-        tracing::warn!(
-            target: "crabmate",
-            error = %error,
-            "清理 llm_overrides 中的旧 API 密钥字段失败"
-        );
+    if before == file.saved_models {
+        return file;
     }
-    file
+    match scrub_saved_model_keys_on_disk(&path) {
+        Ok(fresh) => fresh,
+        Err(error) => {
+            tracing::warn!(
+                target: "crabmate",
+                error = %error,
+                "清理 llm_overrides 中的旧 API 密钥字段失败"
+            );
+            file
+        }
+    }
 }
 
-pub fn save_llm_overrides(file: &LlmOverridesFile) -> Result<(), String> {
+/// 锁里重读 `llm_overrides.json` 并剥离遗留 `saved_models[*].api_key`；**内容变了才** +1 `revision`
+/// 写回。返回锁里那份（已清洗）—— 它的 `revision` 才是盘上真值。
+///
+/// 为什么要进锁且 `revision` 必须跟着走（`#1689`）：这是**读路径→写盘**，写的是「读到那一刻」的
+/// 快照。不进锁 + 不抬 `revision`，它自己就是「持旧视图的写者」——会把别人刚写进去的字段抹掉、
+/// 还把 `revision` 拽回去，`If-Match` 就白加了。
+fn scrub_saved_model_keys_on_disk(path: &Path) -> Result<LlmOverridesFile, String> {
+    let _lock = lock_user_data_file(path)?;
+    let mut fresh: LlmOverridesFile = read_json_file_or_default(path);
+    let before = fresh.saved_models.clone();
+    super::saved_model_secrets::prepare_saved_model_secrets(&mut fresh.saved_models)?;
+    if before != fresh.saved_models {
+        fresh.revision = fresh.revision.saturating_add(1);
+        write_json_atomic(path, &fresh)?;
+    }
+    Ok(fresh)
+}
+
+/// 写 `llm_overrides.json` 的**条件写**（`#1689`；语义与 [`save_prefs_if_revision`] 一致）。
+///
+/// `saved_models[*].api_key` 落盘前剥离（与读路径同一条清洗）。读-比较-写同样在
+/// [`lock_user_data_file`] 的跨进程排他锁里完成。成功返回写入后的新 `revision`。
+pub fn save_llm_overrides_if_revision(
+    file: &LlmOverridesFile,
+    expected_revision: Option<u64>,
+) -> Result<u64, UserDataWriteError> {
     let r = root();
-    ensure_tree(&r)?;
+    ensure_tree(&r).map_err(UserDataWriteError::Other)?;
     let path = llm_path(&r);
-    let mut sanitized = file.clone();
-    super::saved_model_secrets::prepare_saved_model_secrets(&mut sanitized.saved_models)?;
-    write_json_atomic(&path, &sanitized)
+    let _lock = lock_user_data_file(&path).map_err(UserDataWriteError::Other)?;
+    // 盘上真值：这个文件没有进程内缓存，每次都读盘
+    let actual = read_json_file_or_default::<LlmOverridesFile>(&path).revision;
+    if let Some(expected) = expected_revision
+        && expected != actual
+    {
+        return Err(UserDataWriteError::Conflict { expected, actual });
+    }
+    let next = actual.saturating_add(1);
+    let mut to_write = file.clone();
+    to_write.revision = next;
+    super::saved_model_secrets::prepare_saved_model_secrets(&mut to_write.saved_models)
+        .map_err(UserDataWriteError::Other)?;
+    write_json_atomic(&path, &to_write).map_err(UserDataWriteError::Other)?;
+    Ok(next)
 }
 
 pub fn load_mcp_servers() -> McpServersFile {

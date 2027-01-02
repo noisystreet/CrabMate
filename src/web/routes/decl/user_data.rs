@@ -108,7 +108,7 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "读取 LLM 非机密覆盖",
         description: Some(
-            "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。",
+            "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。\\\n             响应头 **`ETag: \"<revision>\"`** 与 body 的 `revision` 同值（乐观锁，见 #1689）。",
         ),
         protected: true,
         params: &[],
@@ -126,7 +126,10 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         tag: "user_data",
         summary: "写回 LLM 非机密覆盖",
         description: Some(
-            "整体覆盖写回本机 `llm_overrides.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
+            "用请求体整体覆盖写本机 `llm_overrides.json`，成功 204（响应头 `ETag` 为写后的 revision）。\\\
+             可选请求头 **`If-Match: \"<revision>\"`** 做条件写：与盘上不符回 409 `USER_DATA_CONFLICT` \\\
+             且**不写盘**（#1689）；缺省 / `*` = 无条件写（旧 Client 行为不变）。\\\
+             `saved_models[*].api_key` 落盘前剥离（服务端不持有模型密钥）。写盘失败回 500 与 text/plain 错误信息。",
         ),
         protected: true,
         params: &[],
@@ -137,8 +140,18 @@ static USER_DATA_DECLS: &[RouteDecl] = &[
         responses: &[
             RespDecl {
                 status: "204",
-                description: "已保存",
+                description: "已保存（响应头 `ETag` 为写后的 revision）",
                 body: RespBody::None,
+            },
+            RespDecl {
+                status: "400",
+                description: "`If-Match` 形状非法（须是单个强 ETag `\"<revision>\"` 或 `*`；JSON ApiError `INVALID_IF_MATCH`）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
+            },
+            RespDecl {
+                status: "409",
+                description: "`If-Match` 与盘上 `revision` 不符 —— 乐观锁冲突，**未写盘**（JSON ApiError `USER_DATA_CONFLICT`）",
+                body: RespBody::Json(SchemaDecl::Ref("ApiError")),
             },
             RespDecl {
                 status: "500",

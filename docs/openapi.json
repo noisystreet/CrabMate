@@ -7724,7 +7724,7 @@
     },
     "/user-data/llm-overrides": {
       "get": {
-        "description": "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。",
+        "description": "读取本机 `llm_overrides.json`（非机密 LLM 覆盖），供 Client 回显；文件缺失时返回默认值。\\\n             响应头 **`ETag: \"<revision>\"`** 与 body 的 `revision` 同值（乐观锁，见 #1689）。",
         "operationId": "getUserDataLlmOverrides",
         "responses": {
           "200": {
@@ -7778,7 +7778,7 @@
         ]
       },
       "put": {
-        "description": "整体覆盖写回本机 `llm_overrides.json`，成功 204；写盘失败回 500 与 text/plain 错误信息。",
+        "description": "用请求体整体覆盖写本机 `llm_overrides.json`，成功 204（响应头 `ETag` 为写后的 revision）。\\可选请求头 **`If-Match: \"<revision>\"`** 做条件写：与盘上不符回 409 `USER_DATA_CONFLICT` \\且**不写盘**（#1689）；缺省 / `*` = 无条件写（旧 Client 行为不变）。\\`saved_models[*].api_key` 落盘前剥离（服务端不持有模型密钥）。写盘失败回 500 与 text/plain 错误信息。",
         "operationId": "putUserDataLlmOverrides",
         "requestBody": {
           "content": {
@@ -7792,7 +7792,25 @@
         },
         "responses": {
           "204": {
-            "description": "已保存",
+            "description": "已保存（响应头 `ETag` 为写后的 revision）",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`If-Match` 形状非法（须是单个强 ETag `\"<revision>\"` 或 `*`；JSON ApiError `INVALID_IF_MATCH`）",
             "headers": {
               "x-request-id": {
                 "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
@@ -7811,6 +7829,24 @@
               }
             },
             "description": "缺少或无效的 Web API 凭证（`Authorization: Bearer <token>` 或 `X-API-Key: <token>`）；仅在服务端配置了非空共享密钥时触发（`web_api_bearer_token`），否则中间件不校验。",
+            "headers": {
+              "x-request-id": {
+                "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`If-Match` 与盘上 `revision` 不符 —— 乐观锁冲突，**未写盘**（JSON ApiError `USER_DATA_CONFLICT`）",
             "headers": {
               "x-request-id": {
                 "description": "请求关联 id：合法的入站 `x-request-id` 会被沿用，否则由服务端生成；错误体里的 `request_id` 与之同值。",
