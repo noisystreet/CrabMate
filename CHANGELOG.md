@@ -12,6 +12,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **`/user-data/llm-overrides` 也上乐观锁：`revision` + `ETag`/`If-Match` + 409 `USER_DATA_CONFLICT`（#1689）。**
+  `PUT /user-data/llm-overrides` 此前是**整文件替换、无版本**（`#1621` 没覆盖到它）：任何持旧 / 不全视图的
+  写者一次 PUT 就能抹掉别人的字段且不留痕迹——最先中招的是只由 Desktop「模型配置」页维护的 `saved_models[]`
+  （客户端缓存冷启动为空 ⇒ body 带 `saved_models: []` ⇒ 列表消失，界面还提示「保存成功」）。现
+  `LlmOverridesFile` 带 `revision: u64`（旧文件读成 0，每次成功写 +1）：`GET` 回 **`ETag: "<revision>"`**
+  （与 body 的 `revision` 同值），`PUT` 可带 **`If-Match: "<revision>"`**，不符回 **409
+  `USER_DATA_CONFLICT`** 且**不写盘**；缺省 / `*` = 无条件写（**旧 Client 行为不变**）；形状非法回 400
+  `INVALID_IF_MATCH`。写路径换成 `save_llm_overrides_if_revision`（`flock` 跨进程排他锁里的
+  read-compare-write，落盘前照旧剥 `saved_models[*].api_key`；无条件的 `save_llm_overrides` 已删，
+  `None` 即无条件）。
+  **顺带修掉读路径的同类写者**：遗留 `api_key` 的清洗写回原本是「拿读到的快照直接写、`revision` 照抄」——
+  它自己就是持旧视图的写者（会把别人刚写的字段抹掉、还把 `revision` 拽回去）。现在同样进锁、内容变了
+  就 +1 并把新值回给读者。**未做**部分更新（`PUT` 仍是整份替换，「缺席字段 = 不动」那条不采纳）；
+  Client 义务（读 `ETag` → 带 `If-Match` → 409 重读并重试）与 `#1621` 同。测试 5 个（store 条件写冲突 /
+  并发不丢修订号 / 清洗抬版本；handler 过期 `If-Match` 409 且 `saved_models` 不丢 / 形状 400）。文档：
+  `docs/命令行与路由.md`(+en)、`docs/design/user_data_dir.md` §7.1、`docs/命令行契约.md`(+en)、
+  `docs/openapi.json`。
+
 - **工具输出里的图片回灌模型：`tool` 消息附图 → 合成 `user` 图片消息（#1684）。**
   此前只有 `role: "user"` 的 `@路径` 栅格图会被打成 `image_url`（`outbound_workspace_images::attach_workspace_image_refs`
   一进来就 `msg.role != "user"` 返回），工具（截图 / 渲染 / 图表）产出的图只以纯文本路径留在上下文里，模型看不见。

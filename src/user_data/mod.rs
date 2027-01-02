@@ -28,8 +28,8 @@ pub use store::{
     load_llm_overrides, load_mcp_servers, load_meta, load_prefs, load_prefs_fresh,
     load_tool_overrides, load_web_sessions, mcp_servers_file_public,
     merge_mcp_commands_from_stored, normalize_mcp_servers_file, read_secret_mcp_bearer,
-    read_secret_web_api_bearer, save_llm_overrides, save_mcp_servers, save_prefs_if_revision,
-    save_tool_overrides, save_web_sessions_if_revision, secrets_status,
+    read_secret_web_api_bearer, save_llm_overrides_if_revision, save_mcp_servers,
+    save_prefs_if_revision, save_tool_overrides, save_web_sessions_if_revision, secrets_status,
     validate_mcp_secret_server_id, validate_sessions_value, write_secret_mcp_bearer,
     write_secret_web_api_bearer,
 };

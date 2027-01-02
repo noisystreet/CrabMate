@@ -141,6 +141,13 @@ pub struct LlmEndpointOverride {
 pub struct LlmOverridesFile {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    /// 写版本（乐观锁，`#1689`）：`PUT /user-data/llm-overrides` 的 **`If-Match: "<n>"`** 比的就是它。
+    ///
+    /// 每次成功写 +1（文件缺失 / 旧文件读成 0）；`GET` body 与 `ETag` 响应头同值。
+    /// 没有它时，持旧 / 不全视图的写者一次整份 PUT 就能抹掉别人的字段（如只由别的端维护的
+    /// `saved_models`）且不留痕迹；口径与 `UserPrefs` / `WebSessionsFile` 的 `#1621` 一致。
+    #[serde(default)]
+    pub revision: u64,
     #[serde(default)]
     pub client_llm: LlmEndpointOverride,
     #[serde(default)]

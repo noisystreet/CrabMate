@@ -156,6 +156,126 @@ fn save_prefs_if_revision_bumps_revision_and_conflicts() {
     assert_eq!(rev3, base + 3);
 }
 
+/// `#1689`：`llm_overrides.json` 的条件写 —— 过期 `expected_revision` 必须冲突且**不写盘**；
+/// 命中则 +1；不带（旧 Client）＝无条件写，但 revision 仍递增。
+#[test]
+fn save_llm_overrides_if_revision_conflicts_on_stale_revision() {
+    let _g = lock_prefs_tests();
+    let _root = test_root();
+    // 已知起点，避免受其它用例残留影响。
+    let base = save_llm_overrides_if_revision(&LlmOverridesFile::default(), None).expect("seed");
+
+    let with_models = LlmOverridesFile {
+        client_llm: crate::user_data::LlmEndpointOverride {
+            model: Some("deepseek-flash".to_string()),
+            ..Default::default()
+        },
+        saved_models: vec![
+            serde_json::json!({"api_base": "https://example.invalid/v1", "model": "m1"}),
+        ],
+        ..LlmOverridesFile::default()
+    };
+    let rev1 =
+        save_llm_overrides_if_revision(&with_models, Some(base)).expect("命中 revision 应成功");
+    assert_eq!(rev1, base + 1);
+
+    // 持旧视图的写者（`saved_models` 为空）还在用 base ⇒ 冲突，盘上仍是先到者的内容。
+    let stale = LlmOverridesFile::default();
+    let err =
+        save_llm_overrides_if_revision(&stale, Some(base)).expect_err("过期 revision 必须冲突");
+    assert_eq!(
+        err,
+        UserDataWriteError::Conflict {
+            expected: base,
+            actual: rev1
+        }
+    );
+    let loaded = load_llm_overrides();
+    assert_eq!(loaded.revision, rev1);
+    assert_eq!(
+        loaded.saved_models.len(),
+        1,
+        "冲突不得写盘：先到者的 saved_models 必须留着"
+    );
+
+    // 命中当前 revision 才能写；旧 Client（`None`）无条件写，revision 仍 +1。
+    let rev2 =
+        save_llm_overrides_if_revision(&stale, Some(rev1)).expect("命中当前 revision 应成功");
+    assert_eq!(rev2, rev1 + 1);
+    assert!(load_llm_overrides().saved_models.is_empty());
+    let rev3 = save_llm_overrides_if_revision(&with_models, None).expect("无条件写应成功");
+    assert_eq!(rev3, rev2 + 1);
+}
+
+/// `#1689`：新写路径同样在跨进程排他锁里做 read-compare-write（与 prefs 那条同形）。
+/// 两线程各写 N 次，最终 `revision` 必须恰好 +2N —— 少了说明没串行化。
+#[test]
+fn concurrent_llm_overrides_writes_never_lose_a_revision() {
+    let _g = lock_prefs_tests();
+    let _root = test_root();
+    let start = save_llm_overrides_if_revision(&LlmOverridesFile::default(), None).expect("seed");
+    let per_thread = 25usize;
+
+    let handles: Vec<_> = (0..2)
+        .map(|t| {
+            std::thread::spawn(move || {
+                for i in 0..per_thread {
+                    let file = LlmOverridesFile {
+                        execution_mode: Some(format!("t{t}-{i}")),
+                        ..LlmOverridesFile::default()
+                    };
+                    save_llm_overrides_if_revision(&file, None).expect("并发无条件写应成功");
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().expect("join writer thread");
+    }
+
+    assert_eq!(
+        load_llm_overrides().revision,
+        start + 2 * per_thread as u64,
+        "并发写不得丢修订号（丢了说明 read-compare-write 没串行化）"
+    );
+}
+
+/// `#1689`：读路径上的遗留 `api_key` 清洗**也是一次写盘** —— 必须抬 `revision` 并把新值回给读者
+/// （否则持旧 `If-Match` 的写入照样成功，乐观锁形同虚设；且这次写回会把别人刚写的字段抹掉）。
+#[test]
+fn llm_overrides_scrub_bumps_revision() {
+    let _g = lock_prefs_tests();
+    let root = test_root();
+    std::fs::create_dir_all(&root).expect("create user data root");
+    let path = llm_path(&root);
+    std::fs::write(
+        &path,
+        serde_json::json!({
+            "revision": 3,
+            "saved_models": [{
+                "api_base": "https://store-test.invalid/v1",
+                "model": "model-scrub-revision",
+                "api_key": "example-token"
+            }]
+        })
+        .to_string(),
+    )
+    .expect("write legacy overrides");
+
+    let loaded = load_llm_overrides();
+    assert_eq!(
+        loaded.revision, 4,
+        "清洗写回须 +1 且回给读者（GET 的 ETag 与 body 同值）"
+    );
+    let on_disk: LlmOverridesFile =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read overrides"))
+            .expect("parse overrides");
+    assert_eq!(on_disk.revision, 4);
+
+    // 已无遗留 ⇒ 再读不写盘，revision 不动。
+    assert_eq!(load_llm_overrides().revision, 4);
+}
+
 /// `#1621`：sessions 侧同一套条件写（`revision` 按工作区桶各自计数）。
 #[test]
 fn save_web_sessions_if_revision_conflicts_on_stale_revision() {
@@ -221,6 +341,8 @@ fn concurrent_unconditional_writes_never_lose_a_revision() {
 
 #[test]
 fn llm_overrides_migrates_saved_model_key_out_of_json() {
+    // `#1689`：与本文件里的 llm_overrides 条件写用例共用一把锁（同一个 `llm_overrides.json`）。
+    let _g = lock_prefs_tests();
     let root = test_root();
     std::fs::create_dir_all(&root).expect("create user data root");
     let path = llm_path(&root);
