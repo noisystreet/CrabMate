@@ -1,4 +1,4 @@
-//! `[[scheduled_agent_task]]` → 运行态 [`ScheduledAgentTask`]（`serve` 内 `tokio-cron-scheduler` 使用）。
+//! `[[scheduled_agent_task]]` → 运行态 [`ScheduledAgentTask`]（`serve` 内 `web::cron_scheduler` 用 croner 触发）。
 
 use std::collections::HashSet;
 
@@ -68,14 +68,11 @@ fn validate_scheduled_task_agent_role(
 
 #[cfg(feature = "web")]
 fn ensure_schedule_cron_parses(schedule: &str, id: &str) -> Result<(), String> {
-    // 与库内 croner 解析一致：非法 cron 在启动加 job 时也会失败，此处先失败可提前提示用户。
-    let _job =
-        tokio_cron_scheduler::Job::new_async(schedule, |_uuid, _lock| Box::pin(async move {}))
-            .map_err(|e| {
-                format!("scheduled_agent_task id={id}：无效 schedule {schedule:?}（{e}）")
-            })?;
-    drop(_job);
-    Ok(())
+    // 与 `serve` 注册定时任务同一个解析入口（`web::cron_scheduler::parse_schedule_cron`）：
+    // 非法 cron 在配置定稿时就失败，用户不必等到启动调度器才看到原因。
+    crate::web::cron_scheduler::parse_schedule_cron(schedule)
+        .map(|_| ())
+        .map_err(|e| format!("scheduled_agent_task id={id}：无效 schedule {schedule:?}（{e}）"))
 }
 
 #[cfg(not(feature = "web"))]
@@ -142,4 +139,23 @@ pub(super) fn finalize_scheduled_agent_tasks(
         out.push(scheduled_task_row_into_runtime(row, id, schedule, message));
     }
     Ok(out)
+}
+
+#[cfg(all(test, feature = "web"))]
+mod scheduled_agent_task_tests {
+    use super::*;
+
+    #[test]
+    fn schedule_cron_validation_shares_runtime_parser() {
+        assert!(
+            ensure_schedule_cron_parses("0 0 9 * * *", "demo").is_ok(),
+            "合法的六段秒级表达式应通过"
+        );
+        let err = ensure_schedule_cron_parses("0 9 * * *", "demo")
+            .expect_err("五段（无秒）表达式应被拒，避免配置串含义静默改变");
+        assert!(
+            err.contains("无效 schedule") && err.contains("id=demo"),
+            "错误信息应点明任务 id 与字段：{err}"
+        );
+    }
 }

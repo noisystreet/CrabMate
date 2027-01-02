@@ -232,7 +232,7 @@ impl LongTermMemoryVectorBackend {
 pub type AgentRoleCatalog =
     std::sync::Arc<std::collections::HashMap<String, super::agent_role_spec::AgentRoleSpec>>;
 
-/// `[[scheduled_agent_task]]` 经校验后的运行态项（`serve` + `tokio-cron-scheduler`）。
+/// `[[scheduled_agent_task]]` 经校验后的运行态项（`serve` + `web::cron_scheduler`）。
 #[derive(Debug, Clone)]
 pub struct ScheduledAgentTask {
     pub id: String,

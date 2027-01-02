@@ -12,6 +12,8 @@ chardetng = "1.0"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 console = { version = "0.16", default-features = false, features = ["std"] }
+# 定时任务的 cron 表达式：六段、秒必填（原 `tokio-cron-scheduler` 的内部解析器；去掉调度库后直接用它）。
+croner = "3"
 csv = "1.3"
 diffy = "0.5"
 ego-tree = "0.11"
@@ -48,7 +50,6 @@ thiserror = "2"
 tiktoken-rs = { version = "0.12", default-features = false }
 tokei = { version = "15", default-features = false }
 tokio = { version = "1", default-features = false }
-tokio-cron-scheduler = { version = "0.15", default-features = false }
 tokio-stream = { version = "0.1", features = ["sync"] }
 toml = "1.1"
 tracing = "0.1"
@@ -220,7 +221,9 @@ sqlite = [
 web = [
     "sqlite",
     "dep:axum",
-    "dep:tokio-cron-scheduler",
+    # 定时任务触发与 `[[scheduled_agent_task]].schedule` 校验都要 `chrono`（UTC）。
+    "dep:chrono",
+    "dep:croner",
     "dep:tower-http",
     "dep:zip",
 ]
@@ -314,7 +317,7 @@ axum = { workspace = true, optional = true, features = [
     "tokio",
     "tracing",
 ] }
-tokio-cron-scheduler = { workspace = true, optional = true }
+croner = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true, features = ["cors"] }
 clap_mangen = { workspace = true, optional = true }
 rmcp = { workspace = true, optional = true, default-features = false, features = [
