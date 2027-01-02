@@ -116,13 +116,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   不再采信 `parse_tool_output` 的文本兜底 `ok`（它含「没看到错误前缀就算成功」的第 ④ 级 fail-open，
   会把 `expected exit code: 0, got 1` 判成功）。方向是 fail-closed：漏判只多跑一轮，不会谎报完成。
 
-- **`cargo audit` 忽略 `RUSTSEC-2026-0724`（`zbus` 5.x，本地 DoS，CVSS 5.5）。**
-  advisory 的补丁版本只有 `zbus >= 6.9.0`，而本仓这条链仍钉 zbus ^5（`keyring 4.2.0` →
-  `zbus-secret-service-keyring-store 1.0.0` → `secret-service 5.1.0`）：稳定版没有能升的版本
-  （换 zbus 6 要 `keyring 5.0.0-alpha` 或 store 2.0.0，而 `keyring 4.2.0` 要求 store `^1`）。
-  CI（`.github/workflows/dependency-security.yml`）改 `cargo audit --ignore RUSTSEC-2026-0724`，
-  `deny.toml` 的 `[advisories] ignore` 同步一条；移除条件与记账见 `docs/待办清单.md` P0。
-  官方 Client 仓对同一条 advisory 采用同一处理（那边由 tauri 插件链钉 zbus ^5）。
+- **`cargo audit` 恢复裸跑：`zbus` 升到 5.19.3 修 `RUSTSEC-2026-0752`，并撤掉 `RUSTSEC-2026-0724` 的 ignore。**
+  `zbus 5.19.2` 被 2026-12-31 的新 advisory 命中（「A deadlock can stop a D-Bus service from
+  answering calls」，CVSS 5.5，补丁 `^5.19.3` / `>=6.12.0`）。本仓这条链只接受 zbus ^5
+  （`keyring 4.2.0` → `zbus-secret-service-keyring-store 1.0.0` → `secret-service 5.1.0`），
+  故取 `^5.19.3` 这一支，只动锁文件：`zbus` / `zbus_macros` 5.19.2 → **5.19.3**
+  （`cargo update -p zbus --precise 5.19.3` 还会把 `windows-sys` / `getrandom` 的激活依赖记录
+  重新解析一遍，这里手工只改这两条，diff 4 行；`cargo check --locked --all-targets` 通过）。
+  5.19.3 同时满足 `RUSTSEC-2026-0724`（补丁 `^5.19.1`）与 `RUSTSEC-2026-0740`，于是 CI 的
+  `cargo audit --ignore RUSTSEC-2026-0724` 与 `deny.toml` 的 `[advisories] ignore` 已无对象，两处一起删
+  （`docs/待办清单.md` P0 那条同时删）。余下 9 条 `unmaintained` warning 仍是上游无补丁版本，
+  不阻塞 `cargo audit` 退出码。
 
 - **「终答缺失」判据放宽到「非空」——撤掉 24 字符的绝对下限（#1669）。**
   `outer_loop_has_visible_final_answer_since_last_user` / `outer_loop_assistant_lacks_visible_final_answer`
