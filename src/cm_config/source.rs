@@ -24,7 +24,7 @@ pub(super) struct ConfigFile {
 pub(super) struct ScheduledAgentTaskRow {
     /// 任务标识（日志与固定会话 `conversation_id` 派生用）
     pub(super) id: String,
-    /// Cron 表达式：`tokio-cron-scheduler` / **croner** 六段（秒 分 时 日 月 星期），UTC
+    /// Cron 表达式：**croner** 六段（秒 分 时 日 月 星期），UTC
     pub(super) schedule: String,
     /// 每轮注入的用户消息正文（等同 `POST /chat` 的 `message`）
     pub(super) message: String,

@@ -152,6 +152,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **定时任务改用 `croner` + 自建 `tokio` 定时循环，移除调度库 `tokio-cron-scheduler`。**
+  `serve` 只用「按 cron 表达式触发一个 async 闭包」这一件事，调度库捎带的时区库（`chrono-tz`）、
+  任务 uuid、运行时增删与作业锁全是白付成本。解析选项沿用其内部同款
+  （`CronParser::builder().seconds(Seconds::Required).dom_and_dow(true)`）⇒ **配置串语义不变**：
+  六段秒级、UTC、每次触发独立 `spawn`。启动校验（`cm_config::scheduled_agent_task`）改走
+  `web::cron_scheduler::parse_schedule_cron`，与运行时触发同一入口，两处口径不会再漂。
+  `Cargo.lock` 净减 5 个包（`tokio-cron-scheduler` 0.15.1 / `chrono-tz` **0.10.4** / `phf` 0.12.1 /
+  `phf_shared` 0.12.1 / `num-derive` 0.4.2；`chrono-tz` 0.9.0 仍由 `tokei` 构建链保留，另计）；
+  `croner` 原本就在树里（经调度库间接拉入），改为直接依赖。
+  测试 6 个（六段解析与下次触发时刻 / 五段必拒 / `inclusive=false` / 配置定稿期校验 /
+  `sleep_until_utc` 的未来等待与过期立即返回）。文档：`docs/配置说明.md`、`docs/待办清单.md`。
+
 - **非视觉网关下，工具输出里的图片也会有说明（`#1683` 验收第 1 条收口）。**
   此前只有用户发言会补 `FLATTEN_PLACEHOLDER`，工具输出（含 MCP 图像块）在非视觉网关下**什么都不说** ——
   模型只看到 `@路径`，不知道图片没送到。现在 tool 消息**就地**附一句工具口径的 `TOOL_FLATTEN_PLACEHOLDER`
