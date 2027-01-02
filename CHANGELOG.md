@@ -12,6 +12,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- **MCP 工具返回的图片不再被丢掉：`ContentBlock::Image` 落盘工作区 → `@路径` → 进视觉通道（#1683 Phase 0 收尾）。**
+  此前 `content_to_text` 把 MCP 的 `Image` / `Audio` 块一律压成「图像/音频内容已省略」——「截图靠 MCP」
+  的服务器（Playwright / desktop 类）等于让模型闭眼跑。现在图像块解码后落到
+  `<workspace>/agent_space/mcp_images/<内容哈希>.<ext>`（同图只写一份；扩展名只认 png/jpeg/webp/gif，
+  `svg` 仍压占位），结果文本里给 `@相对路径`，由 `#1684` 那条「`@路径` → 合成 `user` 图片消息」的出站
+  通道打成 `image_url`。没有工作区 / 解码失败 / 超 16 MiB ⇒ 占位文本写明原因（不吞错，也不让整个 MCP
+  结果变成错误）；音频块保持原占位。落盘走 `write_bytes_under_root`（`openat2` `RESOLVE_IN_ROOT` +
+  `mkdirat` 链）—— 与 `create_file` 同一条工作区路径策略，`agent_space/` 若是指向工作区外的软链
+  也不会把产物写到外面（AGENTS §4.6）。工作区根由 `try_short_circuit_dispatch` 传进 `call_mcp_tool`
+  （未设工作区即 `None`）。**不**记进会话变更集（工具产物，与 `/uploads/` 附图同档）。
+  新文件 `src/mcp/mcp_images.rs`；测试 10 个（落盘 5 / `content_to_text` 4 / 端到端 1）。
+  文档：`docs/开发文档.md`。
+
 - **`/user-data/llm-overrides` 也上乐观锁：`revision` + `ETag`/`If-Match` + 409 `USER_DATA_CONFLICT`（#1689）。**
   `PUT /user-data/llm-overrides` 此前是**整文件替换、无版本**（`#1621` 没覆盖到它）：任何持旧 / 不全视图的
   写者一次 PUT 就能抹掉别人的字段且不留痕迹——最先中招的是只由 Desktop「模型配置」页维护的 `saved_models[]`

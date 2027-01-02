@@ -212,6 +212,7 @@ async fn try_dispatch_dynamic_tool(
 async fn try_dispatch_mcp_proxy_tool(
     cfg: &Arc<AgentConfig>,
     mcp_turn: Option<&crate::mcp::McpTurnHandle>,
+    workspace_root: Option<&Path>,
     name: &str,
     args: &str,
 ) -> Option<(String, Option<serde_json::Value>)> {
@@ -238,6 +239,7 @@ async fn try_dispatch_mcp_proxy_tool(
         mcp_args.as_str(),
         Duration::from_secs(turn.tool_timeout_secs.max(1)),
         cfg.command_exec.command_max_output_len,
+        workspace_root,
     )
     .await;
     Some((out, None))
@@ -513,7 +515,10 @@ async fn try_short_circuit_dispatch(
         return Some(ToolRunOutcome::from_body_and_payload(name, out, payload));
     }
 
-    let (out, payload) = try_dispatch_mcp_proxy_tool(cfg, mcp_turn, name, args).await?;
+    // 未设工作区时不给落盘根（MCP 图像块只能压成占位文本）—— 与工具输出内联的口径一致。
+    let mcp_workspace = workspace_is_set.then_some(effective_working_dir);
+    let (out, payload) =
+        try_dispatch_mcp_proxy_tool(cfg, mcp_turn, mcp_workspace, name, args).await?;
     Some(ToolRunOutcome::from_body_and_payload(name, out, payload))
 }
 

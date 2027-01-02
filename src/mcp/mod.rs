@@ -17,6 +17,9 @@ pub use schema_sanitize::sanitize_mcp_json_schema;
 mod resolve_config;
 pub use resolve_config::resolve_mcp_config;
 
+/// MCP 图像内容块 → 落盘工作区 → `@路径`（`#1683`）：只被 `mcp_impl` 用，`pub(crate)` 便于单测直连。
+#[cfg(feature = "mcp")]
+pub(crate) mod mcp_images;
 #[cfg(feature = "mcp")]
 mod mcp_impl;
 #[cfg(feature = "mcp")]
