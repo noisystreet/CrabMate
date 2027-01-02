@@ -1,7 +1,6 @@
 # 依赖安全：已知漏洞（RustSec）与许可证/来源策略（cargo-deny）。
 # 本地：cargo install cargo-audit cargo-deny &&
-#   cargo audit --ignore RUSTSEC-2026-0724 && cargo deny check licenses bans sources
-# （`--ignore` 的来由与移除条件见下面 cargo audit 步骤的注释；deny.toml 的 [advisories] ignore 同一条。）
+#   cargo audit && cargo deny check licenses bans sources
 name: Dependency security
 
 on:
@@ -29,13 +28,11 @@ jobs:
         with:
           tool: cargo-audit@0.22,cargo-deny@0.19
 
-      # RUSTSEC-2026-0724：zbus 5.18.0（本地 DoS，CVSS 5.5，2026-12-26 发布）。修法只有 zbus >= 6.9.0，
-      # 而本仓这条链仍钉 zbus ^5：keyring 4.2.0 → zbus-secret-service-keyring-store 1.0.0 →
-      # secret-service 5.1.0 → zbus 5。稳定版没有能升的版本（换 zbus 6 要 keyring 5.0.0-alpha 或
-      # store 2.0.0，而 keyring 4.2.0 要求 store ^1）。等 keyring 稳定版放行 zbus 6 后升到 >= 6.9.0，
-      # 本行与 deny.toml 的 [advisories] ignore 一起删（记账见 docs/待办清单.md P0）。
+      # 不加 `--ignore`：zbus 5.x 的 RUSTSEC-2026-0724 / -0740 / -0752 在 5.19.3 已全部覆盖
+      # （余下命中都是上游无补丁版本的 unmaintained warning，不影响退出码）。
+      # 出现新 advisory 时先升锁文件里的补丁版本；确无补丁版本才考虑 ignore，并同步 deny.toml。
       - name: cargo audit (RustSec)
-        run: cargo audit --ignore RUSTSEC-2026-0724
+        run: cargo audit
 
       # 不含 advisories：避免与 cargo audit 重复且将「unmaintained」与漏洞混为一谈；策略见仓库根 deny.toml。
       - name: cargo deny (licenses / bans / sources)

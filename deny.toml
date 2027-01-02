@@ -6,12 +6,8 @@ all-features = true
 
 [advisories]
 version = 2
-# `zbus 5.18.0`（RUSTSEC-2026-0724，本地 DoS，CVSS 5.5）：修法只有 zbus >= 6.9.0，而本仓这条链仍钉
-# zbus ^5（keyring 4.2.0 → zbus-secret-service-keyring-store 1.0.0 → secret-service 5.1.0），
-# 稳定版没有能升的版本。CI 的 `cargo audit --ignore RUSTSEC-2026-0724`
-# （`.github/workflows/dependency-security.yml`）有同一条，等 keyring 放行 zbus 6 后两处一起删
-# （记账见 `docs/待办清单.md` P0）。
-ignore = ["RUSTSEC-2026-0724"]
+# 无 ignore：zbus 5.x 的 RUSTSEC-2026-0724 / -0740 / -0752 在 5.19.3 已全部覆盖（CI 的 `cargo audit`
+# 同样裸跑，见 `.github/workflows/dependency-security.yml`）。真需要 ignore 时才加，并写明移除条件。
 
 [licenses]
 version = 2
