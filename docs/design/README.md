@@ -30,7 +30,7 @@
 | [background_tool_jobs_output_streaming_contract.md](background_tool_jobs_output_streaming_contract.md) | 实时输出流：字段级接口规格 |
 | [long_running_tool_execution_todo.md](long_running_tool_execution_todo.md) | 长耗时工具执行：待办（文末「仍开放」为现行口径） |
 
-## 3. 工具系统（6）
+## 3. 工具系统（7）
 
 | 文档 | 说明 |
 |---|---|
@@ -40,6 +40,7 @@
 | [tool_outcome_pipeline.md](tool_outcome_pipeline.md) | 工具结果管线：用 `ToolOutcome` 消除「Typed → String → 启发式再解析」回环。**设计稿（#1143），未实现**。核心判断：`crabmate_tool_output` 头的「进程内通道」身份交给结构体，**线格式一字不改** |
 | [tool_management_api.md](tool_management_api.md) | 设计草案：工具管理 API 补齐 |
 | [permission_levels.md](permission_levels.md) | 工具权限等级（L0–L4）：S1–S8 已落地（S7 覆盖文件轴与命令轴）；**Client S5d 未做**；见该文头部状态与 §12 |
+| [computer_use.md](computer_use.md) | `#1683` computer use：**Phase 0 已落地**（工具 / MCP 图片回灌 + 最近 N 张），Phase 1–3 为**草案**（等 Q1–Q4 拍板） |
 
 ## 4. 回合 / Agent 运行时（12）
 

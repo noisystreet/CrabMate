@@ -22,6 +22,9 @@ const MAX_INLINE_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 /// `N = 3` 下会被整条丢光。N 是常量而不是配置键：要按部署调，先看有没有第二个场景需要它。
 const MAX_INLINE_IMAGES_PER_REQUEST: usize = 4;
 pub(super) const FLATTEN_PLACEHOLDER: &str = "（用户发送了图片，但当前模型不支持视觉输入。）";
+/// 非视觉网关下**工具输出**里的图片：用工具自己的措辞（`FLATTEN_PLACEHOLDER` 说的是「用户发送了图片」，
+/// 套在工具输出上是假话）。就地附在本条 tool 消息里，不插合成 `user` 消息（`#1683` 验收第 1 条）。
+pub(super) const TOOL_FLATTEN_PLACEHOLDER: &str = "（工具输出了图片，但当前模型不支持视觉输入。）";
 
 /// 合成 `user` 图片消息的提示语（告诉模型：图来自上面的工具输出，不是用户新发言）。
 pub(super) const TOOL_IMAGE_USER_NOTE: &str =
