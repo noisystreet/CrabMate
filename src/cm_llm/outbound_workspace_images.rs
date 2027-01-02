@@ -14,7 +14,8 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::cm_llm::outbound_images::{
-    FLATTEN_PLACEHOLDER, InlineFail, bytes_to_data_url, history_omit_note, omit_note,
+    FLATTEN_PLACEHOLDER, InlineFail, TOOL_FLATTEN_PLACEHOLDER, bytes_to_data_url,
+    history_omit_note, omit_note,
 };
 use crate::cm_tools::tools::resolve_for_read_open;
 use crate::cm_types::{Message, MessageContent};
@@ -66,9 +67,9 @@ pub(super) fn attach_workspace_image_refs(
 /// 插入一条合成的 `user` 消息（纯出站，不落盘、不进会话历史）。
 ///
 /// 返回空 Vec 表示「没有可附的图」，调用方**不**应插入任何消息：
-/// 非视觉网关（占位文案是给用户发言写的，套在工具输出上会说假话，且原文本里的 `@路径` 仍在，
-/// 模型可自行 `read_file`）、未设工作区、历史图降级（`drop_images`，占位文本就地附在本条 tool
-/// 消息里 —— 那条合成 `user` 消息的提示语说的是「附图」，这里并没有图）、或全部读盘失败。
+/// 非视觉网关（改用 [`TOOL_FLATTEN_PLACEHOLDER`] **就地**附一条工具口径的说明 —— 不套用户发言那
+/// 句「用户发送了图片」）、未设工作区、历史图降级（`drop_images`，占位文本就地附在本条 tool 消息里
+/// —— 那条合成 `user` 消息的提示语说的是「附图」，这里并没有图）、或全部读盘失败。
 pub(super) fn tool_output_image_parts(
     msg: &mut Message,
     allow_vision: bool,
@@ -77,11 +78,20 @@ pub(super) fn tool_output_image_parts(
     seen: &mut HashSet<String>,
     drop_images: bool,
 ) -> Vec<serde_json::Value> {
-    if msg.role != "tool" || !allow_vision {
+    if msg.role != "tool" {
         return Vec::new();
     }
     let rels = workspace_image_rels_in_message(msg);
     if rels.is_empty() {
+        return Vec::new();
+    }
+    if !allow_vision {
+        // `#1683` 验收第 1 条：非视觉网关下要有「说明且不报错」。原文本里的 `@路径` 仍在
+        // （模型可自行 `read_file`），这里补一句它看不见图的实话。
+        append_content_parts(
+            msg,
+            vec![serde_json::json!({"type": "text", "text": TOOL_FLATTEN_PLACEHOLDER})],
+        );
         return Vec::new();
     }
     if drop_images {

@@ -152,6 +152,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- **非视觉网关下，工具输出里的图片也会有说明（`#1683` 验收第 1 条收口）。**
+  此前只有用户发言会补 `FLATTEN_PLACEHOLDER`，工具输出（含 MCP 图像块）在非视觉网关下**什么都不说** ——
+  模型只看到 `@路径`，不知道图片没送到。现在 tool 消息**就地**附一句工具口径的 `TOOL_FLATTEN_PLACEHOLDER`
+  （「工具输出了图片，但当前模型不支持视觉输入。」）：不复用用户那句（「用户发送了图片」套在工具输出上是
+  假话），也不插合成 `user` 图片消息。非视觉下的用户发言行为不变（仍 `FLATTEN_PLACEHOLDER`）。
+  另补 `docs/design/computer_use.md`（`#1683` Phase 1–3 草案：开关 / 审批 / 沙盒冲突 / 坐标约定 + 待拍
+  Q1–Q4）与 `docs/待办清单.md` 的 `#1683` 记账。
+
 - **完成判定的「本窗口有没有成功的工具」收敛到单一真源（#1681）。**
   `outer_loop_window_has_any_successful_tool` 不再自备文本判据 `text_reports_zero_exit_code`
   （「正文里出现过 `退出码：0` 就算成功」），改读第 ① 层 `EvidenceSet::collect(window)`——

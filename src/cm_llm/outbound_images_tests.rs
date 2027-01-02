@@ -378,13 +378,15 @@ fn text_model_does_not_attach_tool_output_image() {
         Some(ws.path()),
     );
     assert_eq!(msgs.len(), 1, "非视觉网关不得插入合成消息");
-    let MessageContent::Text(t) = msgs[0].content.as_ref().expect("text") else {
-        panic!("expected text");
-    };
-    assert!(t.contains("@shot.png"));
+    let t = text_of(&msgs[0]);
+    assert!(t.contains("@shot.png"), "原文本里的路径要留着：{t}");
     assert!(
-        !t.contains("不支持视觉"),
-        "给用户发言写的占位不该套到工具输出上"
+        t.contains("工具输出了图片"),
+        "非视觉网关下要有工具口径的说明（`#1683` 验收第 1 条）：{t}"
+    );
+    assert!(
+        !t.contains("用户发送了图片"),
+        "给用户发言写的占位不该套到工具输出上：{t}"
     );
 }
 
